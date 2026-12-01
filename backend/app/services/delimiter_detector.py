@@ -1,10 +1,12 @@
-
 from __future__ import annotations
 
 from collections import Counter
 from io import StringIO
 from typing import Any
 import csv
+
+
+PREVIEW_ROW_LIMIT = 5
 
 
 SUPPORTED_DELIMITERS = {
@@ -30,6 +32,7 @@ def detect_delimiter(
             "confidence": 0.0,
             "needs_confirmation": True,
             "sample_rows": 0,
+            "preview_rows": [],
         }
 
     candidates = dict(SUPPORTED_DELIMITERS)
@@ -89,6 +92,7 @@ def detect_delimiter(
             "confidence": 0.0,
             "needs_confirmation": True,
             "sample_rows": len(sample_lines),
+            "preview_rows": sample_lines[:PREVIEW_ROW_LIMIT],
         }
 
     return {
@@ -97,6 +101,7 @@ def detect_delimiter(
         "confidence": round(best_score * 100, 2),
         "needs_confirmation": best_score < 0.75,
         "sample_rows": best_row_count,
+        "preview_rows": sample_lines[:PREVIEW_ROW_LIMIT],
     }
 
 

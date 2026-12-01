@@ -599,10 +599,9 @@ async function detectTextDelimiter() {
     }
 
     const preview = firstDefined(data, [
-      "sample_rows",
+      "preview_rows",
       "sample",
       "preview",
-      "preview_rows",
       "sample_data",
     ]);
 
@@ -645,12 +644,19 @@ function formatPreview(preview) {
   if (typeof preview === "string") return preview;
 
   if (Array.isArray(preview)) {
-    return preview.map((row) =>
-      Array.isArray(row) ? row.join(" | ") : JSON.stringify(row)
-    ).join("\n");
+    if (preview.length === 0) return "No rows to preview.";
+
+    return preview
+      .map((row) => {
+        if (typeof row === "string") return row;
+        if (Array.isArray(row)) return row.join(" | ");
+        return JSON.stringify(row);
+      })
+      .join("\n");
   }
 
-  return JSON.stringify(preview, null, 2);
+  // A number, such as a row count, is not a preview.
+  return "No preview was returned by the API.";
 }
 
 // ------------------------------------------------------------

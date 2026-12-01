@@ -133,3 +133,21 @@ def test_ordinary_text_with_spaces_does_not_detect_delimiter():
     assert result["delimiter"] is None
     assert result["name"] == "Unknown"
     assert result["needs_confirmation"] is True
+
+def test_detection_returns_preview_lines_not_only_a_count():
+    text = "name score\nAlice 10\nBob 20\nCara 30\nDan 40\nEve 50\nFay 60"
+
+    result = detect_delimiter(text)
+
+    assert result["sample_rows"] == 7
+    assert result["preview_rows"] == [
+        "name score",
+        "Alice 10",
+        "Bob 20",
+        "Cara 30",
+        "Dan 40",
+    ]
+
+
+def test_empty_text_has_empty_preview():
+    assert detect_delimiter("")["preview_rows"] == []
