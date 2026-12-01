@@ -1,5 +1,5 @@
-
 import polars as pl
+import pytest
 
 from backend.app.core.profiler import profile_dataframe
 
@@ -438,3 +438,31 @@ def test_mixed_decimal_column_reports_type_and_invalid_value():
     assert column["numeric_max"] == 120.5
     assert column["numeric_invalid_count"] == 1
 
+
+@pytest.mark.parametrize(
+    "column_name",
+    ["amount_paid", "is_paid", "valid", "android", "liquid", "grid"],
+)
+def test_words_ending_in_id_are_not_identifiers(column_name):
+    df = pl.DataFrame({column_name: ["10.5", "20.0", "30.25"]})
+    column = profile_dataframe(df)["columns"][0]
+
+    assert column["inferred_type"] != "Identifier"
+
+
+def test_boolean_column_with_id_like_suffix_is_boolean():
+    df = pl.DataFrame({"is_paid": ["yes", "no", "yes"]})
+    column = profile_dataframe(df)["columns"][0]
+
+    assert column["inferred_type"] == "Boolean"
+
+
+@pytest.mark.parametrize(
+    "column_name",
+    ["CustomerID", "customer-id", "Customer ID", "id", "uuid"],
+)
+def test_identifier_names_in_other_formats(column_name):
+    df = pl.DataFrame({column_name: ["A1", "B2", "C3"]})
+    column = profile_dataframe(df)["columns"][0]
+
+    assert column["inferred_type"] == "Identifier"

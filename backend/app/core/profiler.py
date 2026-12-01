@@ -1,9 +1,43 @@
-
 from __future__ import annotations
 
 from typing import Any
 
+import re
+
 import polars as pl
+
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_NAME_SEPARATORS = re.compile(r"[^A-Za-z0-9]+")
+IDENTIFIER_NAME_HINTS = (
+    "identifier",
+    "uuid",
+    "customerid",
+    "accountid",
+    "recordid",
+    "employeeid",
+    "productid",
+)
+
+
+def is_identifier_name(column_name: str) -> bool:
+    """Return True when a column name looks like an identifier.
+
+    Names are split into words (snake_case, kebab-case, CamelCase), so a
+    trailing word "id" matches, while words that merely end in "id"
+    (for example amount_paid, is_paid, valid) do not.
+    """
+    spaced = _CAMEL_BOUNDARY.sub(" ", column_name)
+    tokens = [t for t in _NAME_SEPARATORS.split(spaced.lower()) if t]
+
+    if not tokens:
+        return False
+
+    if tokens[-1] == "id":
+        return True
+
+    compact = "".join(tokens)
+    return any(hint in compact for hint in IDENTIFIER_NAME_HINTS)
+
 
 
 
@@ -154,17 +188,7 @@ def infer_string_type(
             return "Phone Number"
 
     # Identifier detection
-    identifier_hints = (
-        "identifier",
-        "customerid",
-        "accountid",
-        "recordid",
-        "employeeid",
-        "productid",
-        "uuid",
-    )
-
-    if any(hint in name for hint in identifier_hints) or name.endswith("id"):
+    if is_identifier_name(column_name):
         return "Identifier"
 
     # Boolean detection
