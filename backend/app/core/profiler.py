@@ -209,6 +209,90 @@ def calculate_distinct_variants(values: pl.Series | None) -> dict[str, int]:
     }
 
 
+TOP_PATTERN_LIMIT = 10
+
+
+def _ranked_counts(series: pl.Series, key: str, total: int, limit: int) -> list[dict[str, Any]]:
+    """Most frequent values first; ties broken by value for stable output."""
+    counts = (
+        series.rename(key)
+        .value_counts()
+        .sort(["count", key], descending=[True, False])
+        .head(limit)
+    )
+    return [
+        {
+            key: row[key],
+            "count": int(row["count"]),
+            "percentage": round(int(row["count"]) / total * 100, 2),
+        }
+        for row in counts.to_dicts()
+    ]
+
+
+def calculate_patterns(values: pl.Series | None) -> dict[str, Any]:
+    """Character types, length distribution and format masks.
+
+    Masks replace upper-case letters with A, lower-case letters with a and
+    digits with 9, so a PAN such as AAZCS5796D becomes AAAAA9999A.
+    """
+
+    result: dict[str, Any] = {
+        "character_class_counts": None,
+        "length_distribution": [],
+        "distinct_length_count": 0,
+        "top_patterns": [],
+        "distinct_pattern_count": 0,
+    }
+
+    if values is None or values.dtype != pl.String:
+        return result
+
+    non_null = values.drop_nulls()
+    usable = non_null.filter(non_null.str.strip_chars() != "")
+
+    if len(usable) == 0:
+        return result
+
+    stripped = usable.str.strip_chars()
+    total = len(usable)
+
+    numeric = stripped.str.contains(r"^[0-9]+$")
+    alphabetic = stripped.str.contains(r"^[\p{L} ]+$")
+    alphanumeric = (
+        stripped.str.contains(r"^[\p{L}\p{N} ]+$")
+        & stripped.str.contains(r"\p{L}")
+        & stripped.str.contains(r"\p{N}")
+    )
+
+    def count(mask: pl.Series) -> int:
+        return int(mask.sum() or 0)
+
+    classified = count(numeric) + count(alphabetic) + count(alphanumeric)
+
+    masks = (
+        stripped.str.replace_all(r"\p{N}", "9")
+        .str.replace_all(r"\p{Lu}", "A")
+        .str.replace_all(r"\p{Ll}", "a")
+    )
+    lengths = usable.str.len_chars()
+
+    result.update({
+        "character_class_counts": {
+            "numeric": count(numeric),
+            "alphabetic": count(alphabetic),
+            "alphanumeric": count(alphanumeric),
+            "other": total - classified,
+        },
+        "length_distribution": _ranked_counts(lengths, "length", total, TOP_PATTERN_LIMIT),
+        "distinct_length_count": lengths.n_unique(),
+        "top_patterns": _ranked_counts(masks, "pattern", total, TOP_PATTERN_LIMIT),
+        "distinct_pattern_count": masks.n_unique(),
+    })
+
+    return result
+
+
 def calculate_text_quality(
     values: pl.Series | None,
     inferred_type: str,
@@ -579,12 +663,14 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
             text_quality = calculate_text_quality(non_null, inferred_type)
             distinct_variants = calculate_distinct_variants(non_null)
             date_statistics = calculate_date_statistics(non_null, inferred_type)
+            patterns = calculate_patterns(non_null)
         else:
             inferred_type = str(dtype)
             distinct_usable_count = distinct_count
             text_quality = calculate_text_quality(None, inferred_type)
             distinct_variants = calculate_distinct_variants(None)
             date_statistics = calculate_date_statistics(None, inferred_type)
+            patterns = calculate_patterns(None)
             distinct_variants["trimmed_distinct_count"] = distinct_count
             distinct_variants["case_insensitive_distinct_count"] = distinct_count
 
@@ -665,6 +751,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 **text_quality,
                 **distinct_variants,
                 **date_statistics,
+                **patterns,
             }
         )
 

@@ -383,6 +383,9 @@ th:first-child, td:first-child { padding-left: 20px; }
 .badge-good { background: var(--green-soft); color: var(--green); }
 .section-caption { margin: -4px 0 9px; color: #9a9eb0; font-size: 9px; }
 .check-list { display: grid; gap: 5px; }
+.subsection-title { margin: 12px 0 7px; color: #6f758b; font-size: 10px; font-weight: 700; }
+.mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .5px; }
+html[data-theme="dark"] .subsection-title { color: var(--muted); }
 .check-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 7px 9px; border-radius: 6px; background: #f8f9fc; font-size: 10px; }
 .check-label { color: #6f758b; }
 .check-row strong { color: #444a61; font-weight: 700; text-align: right; }

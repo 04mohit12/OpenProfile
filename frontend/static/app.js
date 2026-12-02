@@ -253,6 +253,13 @@ const el = {
   dateFormat: $("dateFormat"),
   dateChecks: $("dateChecks"),
 
+  patternSection: $("patternSection"),
+  characterClassList: $("characterClassList"),
+  formatTitle: $("formatTitle"),
+  formatList: $("formatList"),
+  lengthTitle: $("lengthTitle"),
+  lengthList: $("lengthList"),
+
   uniquenessSection: $("uniquenessSection"),
   uniquenessList: $("uniquenessList"),
   topValuesTitle: $("topValuesTitle"),
@@ -1177,6 +1184,13 @@ function normalizeColumn(raw, index, totalRows) {
     invalidCount: firstDefined(raw, ["invalid_count"]),
     validityPercentage: firstDefined(raw, ["validity_percentage"]),
     isCandidateKey: raw.is_candidate_key === true,
+    patterns: {
+      classes: raw.character_class_counts ?? null,
+      formats: Array.isArray(raw.top_patterns) ? raw.top_patterns : [],
+      distinctFormats: raw.distinct_pattern_count ?? 0,
+      lengths: Array.isArray(raw.length_distribution) ? raw.length_distribution : [],
+      distinctLengths: raw.distinct_length_count ?? 0,
+    },
     dates: {
       format: raw.date_format ?? null,
       ambiguous: raw.date_format_ambiguous === true,
@@ -1464,6 +1478,7 @@ function clearColumnDetails() {
   el.textQualitySection.classList.add("hidden");
   el.uniquenessSection.classList.add("hidden");
   el.dateSection.classList.add("hidden");
+  el.patternSection.classList.add("hidden");
 }
 
 function showColumnDetails(column) {
@@ -1535,6 +1550,7 @@ function showColumnDetails(column) {
   renderDates(column);
   renderUniqueness(column);
   renderTextQuality(column);
+  renderPatterns(column);
   renderTopValues(column);
   renderNumericStats(column);
 
@@ -1705,6 +1721,64 @@ function renderTextQuality(column) {
       parts.length > 1 ? "issue" : "info"
     );
   }
+}
+
+function appendFrequencyRow(list, label, count, percentage, monospace = false) {
+  const row = document.createElement("div");
+  row.className = "top-value-row";
+
+  const name = document.createElement("span");
+  if (monospace) name.className = "mono";
+  name.textContent = label;
+  name.title = label;
+
+  const value = document.createElement("strong");
+  value.textContent = `${formatNumber(count)} \u00b7 ${formatPercent(percentage)}`;
+
+  row.append(name, value);
+  list.appendChild(row);
+}
+
+function renderPatterns(column) {
+  const patterns = column.patterns;
+  el.characterClassList.replaceChildren();
+  el.formatList.replaceChildren();
+  el.lengthList.replaceChildren();
+
+  const hasPatterns = Boolean(patterns.classes);
+  el.patternSection.classList.toggle("hidden", !hasPatterns);
+  if (!hasPatterns) return;
+
+  const classes = patterns.classes;
+  const total = ["numeric", "alphabetic", "alphanumeric", "other"]
+    .reduce((sum, key) => sum + (Number(classes[key]) || 0), 0);
+
+  [
+    ["Digits only", classes.numeric],
+    ["Letters only", classes.alphabetic],
+    ["Letters and digits", classes.alphanumeric],
+    ["Other characters", classes.other],
+  ].forEach(([label, count]) => {
+    if (!count) return;
+    appendCheckRow(el.characterClassList, label,
+      `${formatNumber(count)}${shareOf(count, total)}`, "info");
+  });
+
+  const shownFormats = patterns.formats.length;
+  el.formatTitle.textContent = patterns.distinctFormats > shownFormats
+    ? `Formats (top ${shownFormats} of ${formatNumber(patterns.distinctFormats)})`
+    : `Formats (${formatNumber(patterns.distinctFormats)})`;
+  patterns.formats.forEach(item =>
+    appendFrequencyRow(el.formatList, item.pattern, item.count, item.percentage, true));
+
+  const shownLengths = patterns.lengths.length;
+  el.lengthTitle.textContent = patterns.distinctLengths > shownLengths
+    ? `Lengths (top ${shownLengths} of ${formatNumber(patterns.distinctLengths)})`
+    : `Lengths (${formatNumber(patterns.distinctLengths)})`;
+  patterns.lengths.forEach(item =>
+    appendFrequencyRow(el.lengthList,
+      `${formatNumber(item.length)} character${item.length === 1 ? "" : "s"}`,
+      item.count, item.percentage));
 }
 
 function renderNumericStats(column) {

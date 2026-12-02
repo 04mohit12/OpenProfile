@@ -654,3 +654,56 @@ def test_non_date_columns_have_no_date_statistics():
     assert column["date_min"] is None
     assert column["date_format"] is None
     assert column["future_date_count"] is None
+
+
+# ------------------------------------------------------------
+# Patterns
+# ------------------------------------------------------------
+
+def test_character_class_breakdown():
+    column = _column(["600001", "ABC", "AB12", "A-1", "JOHN SMITH"], "code")
+
+    assert column["character_class_counts"] == {
+        "numeric": 1,
+        "alphabetic": 2,
+        "alphanumeric": 1,
+        "other": 1,
+    }
+
+
+def test_pattern_masks():
+    column = _column(["AAZCS5796D", "ABCDE1234F", "abc12", "ABCDE1234F"], "pan")
+
+    top = column["top_patterns"][0]
+    assert top["pattern"] == "AAAAA9999A"
+    assert top["count"] == 3
+    assert top["percentage"] == 75.0
+    assert column["distinct_pattern_count"] == 2
+    assert column["top_patterns"][1]["pattern"] == "aaa99"
+
+
+def test_length_distribution():
+    column = _column(["123456789"] * 3 + ["12345678"], "account_no")
+
+    assert column["length_distribution"] == [
+        {"length": 9, "count": 3, "percentage": 75.0},
+        {"length": 8, "count": 1, "percentage": 25.0},
+    ]
+    assert column["distinct_length_count"] == 2
+
+
+def test_patterns_ignore_nulls_and_blanks():
+    column = _column(["AB1", None, "  ", "CD2"], "code")
+
+    assert column["character_class_counts"]["alphanumeric"] == 2
+    assert column["top_patterns"] == [
+        {"pattern": "AA9", "count": 2, "percentage": 100.0}
+    ]
+
+
+def test_empty_column_has_no_patterns():
+    column = _column([None, None], "value")
+
+    assert column["character_class_counts"] is None
+    assert column["top_patterns"] == []
+    assert column["length_distribution"] == []
