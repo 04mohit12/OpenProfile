@@ -238,6 +238,14 @@ const el = {
   detailDuplicateCount: $("detailDuplicateCount"),
   detailMinLength: $("detailMinLength"),
   detailMaxLength: $("detailMaxLength"),
+  detailAvgLength: $("detailAvgLength"),
+  detailBadges: $("detailBadges"),
+
+  validationSection: $("validationSection"),
+  validationTitle: $("validationTitle"),
+  validationValid: $("validationValid"),
+  validationInvalid: $("validationInvalid"),
+  validationPercent: $("validationPercent"),
   detailNote: $("detailNote"),
   topValues: $("topValues"),
 
@@ -1131,11 +1139,6 @@ function normalizeColumn(raw, index, totalRows) {
           ? Number(duplicateRaw)
           : null;
 
-  console.log("Duplicate count check:", {
-      column: name,
-      backendValue: raw.duplicate_value_count,
-      normalizedValue: duplicateCount,
-  });
   return {
     raw,
     name: String(name),
@@ -1152,6 +1155,13 @@ function normalizeColumn(raw, index, totalRows) {
       : Math.max(0, Math.min(100, completeness)),
     minLength: firstDefined(raw, ["min_length", "minimum_length", "min_len"]),
     maxLength: firstDefined(raw, ["max_length", "maximum_length", "max_len"]),
+    avgLength: firstDefined(raw, ["avg_length", "average_length", "mean_length"]),
+    isConstant: raw.is_constant === true,
+    isEmpty: raw.is_empty === true,
+    validationType: firstDefined(raw, ["validation_type"]) ?? null,
+    validCount: firstDefined(raw, ["valid_count"]),
+    invalidCount: firstDefined(raw, ["invalid_count"]),
+    validityPercentage: firstDefined(raw, ["validity_percentage"]),
     topValues: firstDefined(raw, [
       "top_values", "value_counts", "frequencies",
       "top_value_counts", "distribution", "most_common",
@@ -1409,6 +1419,7 @@ function clearColumnDetails() {
   el.detailsEmpty.classList.remove("hidden");
   el.detailsContent.classList.add("hidden");
   el.numericStatsSection.classList.add("hidden");
+  el.validationSection.classList.add("hidden");
 }
 
 function showColumnDetails(column) {
@@ -1434,6 +1445,7 @@ function showColumnDetails(column) {
     column.duplicateCount == null ? "—" : formatNumber(column.duplicateCount);
   el.detailMinLength.textContent = formatNumber(column.minLength);
   el.detailMaxLength.textContent = formatNumber(column.maxLength);
+  el.detailAvgLength.textContent = formatNumber(column.avgLength);
 
   // Completeness percentage and progress bar
   el.detailCompleteness.textContent = formatPercent(column.completeness);
@@ -1474,6 +1486,8 @@ function showColumnDetails(column) {
     }
   }
 
+  renderBadges(column);
+  renderValidation(column);
   renderTopValues(column.topValues);
   renderNumericStats(column);
 
@@ -1484,6 +1498,32 @@ function showColumnDetails(column) {
   if (isStackedLayout()) {
     panel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
+}
+
+function renderBadges(column) {
+  el.detailBadges.replaceChildren();
+
+  const badges = [];
+  if (column.isEmpty) badges.push(["Empty column", "badge-warning"]);
+  else if (column.isConstant) badges.push(["Single value", "badge-warning"]);
+
+  badges.forEach(([text, className]) => {
+    const badge = document.createElement("span");
+    badge.className = `detail-badge ${className}`;
+    badge.textContent = text;
+    el.detailBadges.appendChild(badge);
+  });
+}
+
+function renderValidation(column) {
+  const hasValidation = Boolean(column.validationType);
+  el.validationSection.classList.toggle("hidden", !hasValidation);
+  if (!hasValidation) return;
+
+  el.validationTitle.textContent = `${column.validationType} format validation`;
+  el.validationValid.textContent = formatNumber(column.validCount);
+  el.validationInvalid.textContent = formatNumber(column.invalidCount);
+  el.validationPercent.textContent = formatPercent(column.validityPercentage);
 }
 
 function renderNumericStats(column) {
@@ -1513,7 +1553,6 @@ function renderNumericStats(column) {
 
 function renderTopValues(values) {
   el.topValues.replaceChildren();
-  console.log("RENDER TOP VALUES FIRED:", values);
   if (
     values === undefined ||
     values === null ||

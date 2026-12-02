@@ -266,7 +266,7 @@
             <div class="details-header"><div><div class="section-kicker">FIELD INSPECTOR</div><h2>Column details</h2></div><button class="icon-button" id="closeColumnDetails" type="button" aria-label="Close column details">×</button></div>
             <div class="details-empty" id="detailsEmpty"><div class="empty-icon">⌕</div><strong>Select a column</strong><p>Choose a field in the explorer to inspect its available statistics.</p></div>
             <div class="details-content hidden" id="detailsContent">
-              <div class="detail-column-title"><span class="type-mark">Aa</span><div><h3 id="detailColumnName">Column</h3><span id="detailColumnType" class="type-label">String</span></div></div>
+              <div class="detail-column-title"><span class="type-mark">Aa</span><div><h3 id="detailColumnName">Column</h3><span id="detailColumnType" class="type-label">String</span><div id="detailBadges" class="detail-badges"></div></div></div>
               <div class="completeness-section">
                 <div class="completeness-label"><span>Completeness</span><strong id="detailCompleteness">—</strong></div>
                 <div class="progress-track"><div class="progress-fill" id="detailCompletenessFill"></div></div>
@@ -280,8 +280,17 @@
                 <div class="detail-card"><span>Duplicate values</span><strong id="detailDuplicateCount">—</strong></div>
                 <div class="detail-card"><span>Minimum length</span><strong id="detailMinLength">—</strong></div>
                 <div class="detail-card"><span>Maximum length</span><strong id="detailMaxLength">—</strong></div>
+                <div class="detail-card"><span>Average length</span><strong id="detailAvgLength">—</strong></div>
               </div>
-              <section id="numericStatsSection" class="numeric-stats-section hidden" aria-label="Numeric analysis">
+              <section id="validationSection" class="detail-section hidden" aria-label="Format validation">
+                <h4 id="validationTitle">Format validation</h4>
+                <div class="detail-grid">
+                  <div class="detail-card"><span>Valid values</span><strong id="validationValid">—</strong></div>
+                  <div class="detail-card"><span>Invalid values</span><strong id="validationInvalid">—</strong></div>
+                  <div class="detail-card"><span>Validity</span><strong id="validationPercent">—</strong></div>
+                </div>
+              </section>
+              <section id="numericStatsSection" class="numeric-stats-section detail-section hidden" aria-label="Numeric analysis">
                 <h4>Numeric analysis</h4>
                 <div class="detail-grid numeric-stats-grid">
                   <div class="detail-card"><span>Minimum</span><strong id="numericMin">—</strong></div>
