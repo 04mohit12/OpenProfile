@@ -541,3 +541,56 @@ def test_empty_column_text_checks():
     assert column["leading_trailing_space_count"] == 0
     assert column["placeholder_count"] == 0
     assert column["special_character_count"] is None
+
+
+# ------------------------------------------------------------
+# Uniqueness and value frequency
+# ------------------------------------------------------------
+
+def test_distinct_counts_after_trimming_and_ignoring_case():
+    column = _column(["Chennai", " Chennai", "CHENNAI", "Delhi", None, ""], "city")
+
+    assert column["trimmed_distinct_count"] == 3
+    assert column["case_insensitive_distinct_count"] == 2
+    # " Chennai" merges with "Chennai" once spaces are trimmed.
+    assert column["whitespace_variant_count"] == 1
+    # "CHENNAI" merges with "Chennai" once case is ignored.
+    assert column["case_variant_count"] == 1
+
+
+def test_candidate_key_requires_complete_unique_values():
+    assert _column(["1", "2", "3"], "customer_id")["is_candidate_key"] is True
+    assert _column(["1", "2", "2"], "customer_id")["is_candidate_key"] is False
+    assert _column(["1", "2", None], "customer_id")["is_candidate_key"] is False
+    assert _column(["1", "2", " "], "customer_id")["is_candidate_key"] is False
+
+
+def test_top_values_include_percentage_of_rows():
+    column = _column(["A", "A", "B", None], "grade")
+
+    top = {item["value"]: item for item in column["top_values"]}
+    assert top["A"]["count"] == 2
+    assert top["A"]["percentage"] == 50.0
+    assert top["B"]["percentage"] == 25.0
+
+
+def test_low_cardinality_columns_list_every_value():
+    values = [f"CODE{i:02d}" for i in range(15)] * 2
+    column = _column(values, "code")
+
+    assert column["all_values_listed"] is True
+    assert len(column["top_values"]) == 15
+
+
+def test_high_cardinality_columns_list_top_ten():
+    values = [f"V{i:02d}" for i in range(30)]
+    column = _column(values, "code")
+
+    assert column["all_values_listed"] is False
+    assert len(column["top_values"]) == 10
+
+
+def test_candidate_key_rejects_values_that_differ_only_by_spaces():
+    column = _column(["1", " 1", "2"], "customer_id")
+
+    assert column["is_candidate_key"] is False

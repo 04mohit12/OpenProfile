@@ -247,6 +247,10 @@ const el = {
   validationInvalid: $("validationInvalid"),
   validationPercent: $("validationPercent"),
 
+  uniquenessSection: $("uniquenessSection"),
+  uniquenessList: $("uniquenessList"),
+  topValuesTitle: $("topValuesTitle"),
+
   textQualitySection: $("textQualitySection"),
   textQualityCaption: $("textQualityCaption"),
   textQualityList: $("textQualityList"),
@@ -1166,6 +1170,12 @@ function normalizeColumn(raw, index, totalRows) {
     validCount: firstDefined(raw, ["valid_count"]),
     invalidCount: firstDefined(raw, ["invalid_count"]),
     validityPercentage: firstDefined(raw, ["validity_percentage"]),
+    isCandidateKey: raw.is_candidate_key === true,
+    allValuesListed: raw.all_values_listed === true,
+    trimmedDistinct: raw.trimmed_distinct_count ?? null,
+    caseInsensitiveDistinct: raw.case_insensitive_distinct_count ?? null,
+    whitespaceVariants: raw.whitespace_variant_count ?? null,
+    caseVariants: raw.case_variant_count ?? null,
     textQuality: {
       checked: raw.text_checked_count ?? null,
       leadingTrailing: raw.leading_trailing_space_count ?? null,
@@ -1438,6 +1448,7 @@ function clearColumnDetails() {
   el.numericStatsSection.classList.add("hidden");
   el.validationSection.classList.add("hidden");
   el.textQualitySection.classList.add("hidden");
+  el.uniquenessSection.classList.add("hidden");
 }
 
 function showColumnDetails(column) {
@@ -1506,8 +1517,9 @@ function showColumnDetails(column) {
 
   renderBadges(column);
   renderValidation(column);
+  renderUniqueness(column);
   renderTextQuality(column);
-  renderTopValues(column.topValues);
+  renderTopValues(column);
   renderNumericStats(column);
 
   const panel = $("columnDetailsPanel");
@@ -1525,6 +1537,7 @@ function renderBadges(column) {
   const badges = [];
   if (column.isEmpty) badges.push(["Empty column", "badge-warning"]);
   else if (column.isConstant) badges.push(["Single value", "badge-warning"]);
+  if (column.isCandidateKey) badges.push(["Candidate key", "badge-good"]);
 
   badges.forEach(([text, className]) => {
     const badge = document.createElement("span");
@@ -1573,6 +1586,26 @@ function appendCheckRow(list, label, valueText, state, detail = "") {
   list.appendChild(row);
 }
 
+function renderUniqueness(column) {
+  el.uniquenessList.replaceChildren();
+
+  const hasData = column.trimmedDistinct !== null && column.trimmedDistinct > 0 &&
+    column.whitespaceVariants !== null;
+  el.uniquenessSection.classList.toggle("hidden", !hasData);
+  if (!hasData) return;
+
+  appendCheckRow(el.uniquenessList, "Distinct after trimming spaces",
+    formatNumber(column.trimmedDistinct), "info");
+  appendCheckRow(el.uniquenessList, "Distinct ignoring case",
+    formatNumber(column.caseInsensitiveDistinct), "info");
+  appendCheckRow(el.uniquenessList, "Values differing only by spaces",
+    column.whitespaceVariants ? formatNumber(column.whitespaceVariants) : "None",
+    column.whitespaceVariants ? "issue" : "ok");
+  appendCheckRow(el.uniquenessList, "Values differing only by case",
+    column.caseVariants ? formatNumber(column.caseVariants) : "None",
+    column.caseVariants ? "issue" : "ok");
+}
+
 function renderTextQuality(column) {
   const tq = column.textQuality;
   const checked = Number(tq.checked) || 0;
@@ -1619,7 +1652,7 @@ function renderTextQuality(column) {
     const parts = [
       [tq.upper, "upper"],
       [tq.lower, "lower"],
-      [tq.mixed, "mixed"],
+      [tq.mixed, "mixed or title"],
     ].filter(([count]) => count > 0);
 
     // More than one casing style usually means inconsistent entry.
@@ -1659,8 +1692,15 @@ function renderNumericStats(column) {
   });
 }
 
-function renderTopValues(values) {
+function renderTopValues(column) {
+  const values = column.topValues;
   el.topValues.replaceChildren();
+
+  const listed = Array.isArray(values) ? values.length : 0;
+  el.topValuesTitle.textContent = column.allValuesListed
+    ? `All values (${formatNumber(listed)})`
+    : listed ? `Top ${formatNumber(listed)} values` : "Top values";
+
   if (
     values === undefined ||
     values === null ||
@@ -1676,26 +1716,27 @@ function renderTopValues(values) {
   let entries = [];
 
   if (Array.isArray(values)) {
-    entries = values.slice(0, 8).map(item => {
+    entries = values.slice(0, 20).map(item => {
       if (Array.isArray(item)) return [item[0], item[1]];
 
       if (item && typeof item === "object") {
         return [
           firstDefined(item, ["value", "name", "label", "key"]) ?? "Unknown",
           firstDefined(item, ["count", "frequency", "total", "n"]),
+          firstDefined(item, ["percentage", "percent"]),
         ];
       }
 
       return [String(item), undefined];
     });
   } else if (typeof values === "object") {
-    entries = Object.entries(values).slice(0, 8);
+    entries = Object.entries(values).slice(0, 20);
   } else {
     entries = [[String(values), undefined]];
   }
 
 
-  entries.forEach(([value, count]) => {
+  entries.forEach(([value, count, percentage]) => {
     const row = document.createElement("div");
     row.className = "top-value-row";
 
@@ -1717,7 +1758,9 @@ function renderTopValues(values) {
 
     if (count !== undefined && count !== null) {
       const number = document.createElement("strong");
-      number.textContent = formatNumber(count);
+      number.textContent = percentage === undefined || percentage === null
+        ? formatNumber(count)
+        : `${formatNumber(count)} \u00b7 ${formatPercent(percentage)}`;
       row.appendChild(number);
     }
 

@@ -57,6 +57,41 @@ CHARACTER_CHECK_TYPES = frozenset({
 })
 
 
+# Columns with at most this many distinct values list every value;
+# others list their most frequent values only.
+LOW_CARDINALITY_LIMIT = 20
+TOP_VALUE_LIMIT = 10
+
+
+def calculate_distinct_variants(values: pl.Series | None) -> dict[str, int]:
+    """Distinct counts of non-blank text after trimming and ignoring case."""
+
+    if values is None or values.dtype != pl.String:
+        return {
+            "trimmed_distinct_count": 0,
+            "case_insensitive_distinct_count": 0,
+            "whitespace_variant_count": 0,
+            "case_variant_count": 0,
+        }
+
+    non_null = values.drop_nulls()
+    usable = non_null.filter(non_null.str.strip_chars() != "")
+    stripped = usable.str.strip_chars()
+
+    raw_distinct = usable.n_unique()
+    trimmed_distinct = stripped.n_unique()
+    case_insensitive_distinct = stripped.str.to_lowercase().n_unique()
+
+    return {
+        "trimmed_distinct_count": trimmed_distinct,
+        "case_insensitive_distinct_count": case_insensitive_distinct,
+        # Distinct values that become identical once spaces are trimmed.
+        "whitespace_variant_count": raw_distinct - trimmed_distinct,
+        # Distinct trimmed values that become identical ignoring case.
+        "case_variant_count": trimmed_distinct - case_insensitive_distinct,
+    }
+
+
 def calculate_text_quality(
     values: pl.Series | None,
     inferred_type: str,
@@ -454,10 +489,14 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 inferred_type,
             )
             text_quality = calculate_text_quality(non_null, inferred_type)
+            distinct_variants = calculate_distinct_variants(non_null)
         else:
             inferred_type = str(dtype)
             distinct_usable_count = distinct_count
             text_quality = calculate_text_quality(None, inferred_type)
+            distinct_variants = calculate_distinct_variants(None)
+            distinct_variants["trimmed_distinct_count"] = distinct_count
+            distinct_variants["case_insensitive_distinct_count"] = distinct_count
 
             validation = {
                 "validation_type": None,
@@ -469,16 +508,19 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
         # Calculate top values using non-null values only.
         # This prevents actual nulls from appearing as "None"
         # and ensures top-value counts exclude missing records.
+        all_values_listed = 0 < distinct_count <= LOW_CARDINALITY_LIMIT
+
         if filled_count:
             counts_df = (
                 non_null.value_counts(sort=True)
-                .head(5)
+                .head(LOW_CARDINALITY_LIMIT if all_values_listed else TOP_VALUE_LIMIT)
             )
 
             top_values = [
                 {
                     "value": str(row[name]),
                     "count": int(row["count"]),
+                    "percentage": round(int(row["count"]) / row_count * 100, 2),
                 }
                 for row in counts_df.to_dicts()
             ]
@@ -515,6 +557,15 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 "duplicate_value_count": duplicate_value_count,
                 "is_constant": distinct_count == 1,
                 "is_empty": usable_count == 0,
+                # Every row has a usable value and no value repeats,
+                # even after trimming surrounding spaces.
+                "is_candidate_key": (
+                    row_count > 0
+                    and null_count == 0
+                    and blank_count == 0
+                    and distinct_variants["trimmed_distinct_count"] == row_count
+                ),
+                "all_values_listed": all_values_listed,
                 "min_length": min_length,
                 "max_length": max_length,
                 "avg_length": avg_length,
@@ -522,6 +573,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 **validation,
                 **numeric_statistics,
                 **text_quality,
+                **distinct_variants,
             }
         )
 
