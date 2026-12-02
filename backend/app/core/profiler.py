@@ -258,9 +258,10 @@ def calculate_patterns(values: pl.Series | None) -> dict[str, Any]:
     total = len(usable)
 
     numeric = stripped.str.contains(r"^[0-9]+$")
-    alphabetic = stripped.str.contains(r"^[\p{L} ]+$")
+    # \p{M} covers combining marks such as Devanagari and Tamil vowel signs.
+    alphabetic = stripped.str.contains(r"^[\p{L}\p{M} ]+$")
     alphanumeric = (
-        stripped.str.contains(r"^[\p{L}\p{N} ]+$")
+        stripped.str.contains(r"^[\p{L}\p{M}\p{N} ]+$")
         & stripped.str.contains(r"\p{L}")
         & stripped.str.contains(r"\p{N}")
     )
@@ -272,8 +273,11 @@ def calculate_patterns(values: pl.Series | None) -> dict[str, Any]:
 
     masks = (
         stripped.str.replace_all(r"\p{N}", "9")
+        .str.replace_all(r"\p{M}", "")
         .str.replace_all(r"\p{Lu}", "A")
         .str.replace_all(r"\p{Ll}", "a")
+        # Letters from scripts without case (e.g. Devanagari, Tamil).
+        .str.replace_all(r"[^\P{L}Aa]", "A")
     )
     lengths = usable.str.len_chars()
 
@@ -352,7 +356,7 @@ def calculate_text_quality(
 
         result.update({
             "special_character_count": count(
-                stripped.str.contains(r"[^\p{L}\p{N}\s]")
+                stripped.str.contains(r"[^\p{L}\p{M}\p{N}\s]")
             ),
             "contains_digit_count": count(stripped.str.contains(r"[0-9]")),
             "uppercase_count": count(has_upper & ~has_lower),

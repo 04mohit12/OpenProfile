@@ -707,3 +707,22 @@ def test_empty_column_has_no_patterns():
     assert column["character_class_counts"] is None
     assert column["top_patterns"] == []
     assert column["length_distribution"] == []
+
+
+# ------------------------------------------------------------
+# Indian-language text
+# ------------------------------------------------------------
+
+def test_indic_vowel_signs_are_not_special_characters():
+    column = _column(["चेन्नई", "निधि", "தமிழ்"], "city")
+
+    assert column["special_character_count"] == 0
+    assert column["non_ascii_count"] == 3
+    assert column["character_class_counts"]["alphabetic"] == 3
+
+
+def test_masks_hide_letters_from_scripts_without_case():
+    column = _column(["निधि", "निधि"], "name")
+
+    # Letters become A and vowel signs are dropped, so no raw text leaks.
+    assert column["top_patterns"][0]["pattern"] == "AA"
