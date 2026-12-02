@@ -381,6 +381,8 @@ th:first-child, td:first-child { padding-left: 20px; }
 .detail-badge { padding: 3px 7px; border-radius: 5px; font-size: 9px; font-weight: 700; }
 .badge-warning { background: var(--amber-soft); color: var(--amber); }
 .badge-good { background: var(--green-soft); color: var(--green); }
+.badge-info { background: #f1f1fb; color: #6e69bc; }
+html[data-theme="dark"] .badge-info { background: var(--primary-soft); color: #d0caff; }
 .section-caption { margin: -4px 0 9px; color: #9a9eb0; font-size: 9px; }
 .check-list { display: grid; gap: 5px; }
 .subsection-title { margin: 12px 0 7px; color: #6f758b; font-size: 10px; font-weight: 700; }

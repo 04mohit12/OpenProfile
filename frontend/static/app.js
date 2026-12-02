@@ -1184,6 +1184,7 @@ function normalizeColumn(raw, index, totalRows) {
     invalidCount: firstDefined(raw, ["invalid_count"]),
     validityPercentage: firstDefined(raw, ["validity_percentage"]),
     isCandidateKey: raw.is_candidate_key === true,
+    isUnique: raw.is_unique === true,
     patterns: {
       classes: raw.character_class_counts ?? null,
       formats: Array.isArray(raw.top_patterns) ? raw.top_patterns : [],
@@ -1570,6 +1571,7 @@ function renderBadges(column) {
   if (column.isEmpty) badges.push(["Empty column", "badge-warning"]);
   else if (column.isConstant) badges.push(["Single value", "badge-warning"]);
   if (column.isCandidateKey) badges.push(["Candidate key", "badge-good"]);
+  else if (column.isUnique) badges.push(["All values unique", "badge-info"]);
 
   badges.forEach(([text, className]) => {
     const badge = document.createElement("span");

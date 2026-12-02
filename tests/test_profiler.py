@@ -761,3 +761,25 @@ def test_ordinary_text_still_reports_special_characters():
     column = _column(["O'NEIL", "SMITH"], "surname")
 
     assert column["special_character_count"] == 1
+
+
+def test_unique_non_identifier_columns_are_not_candidate_keys():
+    column = _column(["Chennai", "Pune", "Delhi"], "city")
+
+    # Every value differs, but a city is not an identifier.
+    assert column["is_unique"] is True
+    assert column["is_candidate_key"] is False
+
+
+def test_identifier_columns_with_unique_values_are_candidate_keys():
+    column = _column(["C001", "C002", "C003"], "customer_id")
+
+    assert column["is_unique"] is True
+    assert column["is_candidate_key"] is True
+
+
+def test_columns_with_repeats_are_not_unique():
+    column = _column(["A", "A", "B"], "grade")
+
+    assert column["is_unique"] is False
+    assert column["is_candidate_key"] is False

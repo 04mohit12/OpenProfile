@@ -727,6 +727,15 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
         # whether a column contains usable data.
         usable_count = filled_count - blank_count
 
+        # Every row has a usable value and no value repeats,
+        # even after trimming surrounding spaces.
+        is_unique = (
+            row_count > 0
+            and null_count == 0
+            and blank_count == 0
+            and distinct_variants["trimmed_distinct_count"] == row_count
+        )
+
         columns.append(
             {
                 "name": name,
@@ -752,14 +761,10 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 "duplicate_value_count": duplicate_value_count,
                 "is_constant": distinct_count == 1,
                 "is_empty": usable_count == 0,
-                # Every row has a usable value and no value repeats,
-                # even after trimming surrounding spaces.
-                "is_candidate_key": (
-                    row_count > 0
-                    and null_count == 0
-                    and blank_count == 0
-                    and distinct_variants["trimmed_distinct_count"] == row_count
-                ),
+                "is_unique": is_unique,
+                # Only identifier-like columns are suggested as keys: in a
+                # small file a city or a price can be unique by chance.
+                "is_candidate_key": is_unique and inferred_type == "Identifier",
                 "all_values_listed": all_values_listed,
                 "min_length": min_length,
                 "max_length": max_length,
