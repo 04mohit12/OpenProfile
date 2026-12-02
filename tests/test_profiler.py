@@ -594,3 +594,63 @@ def test_candidate_key_rejects_values_that_differ_only_by_spaces():
     column = _column(["1", " 1", "2"], "customer_id")
 
     assert column["is_candidate_key"] is False
+
+
+# ------------------------------------------------------------
+# Date analysis
+# ------------------------------------------------------------
+
+def test_date_statistics_range_future_and_dummy_dates():
+    column = _column(
+        ["2020-01-15", "2021-06-30", "2999-01-01", "0001-01-01", None],
+        "created_on",
+    )
+
+    assert column["inferred_type"] == "Date"
+    assert column["date_format"] == "YYYY-MM-DD"
+    assert column["date_min"] == "0001-01-01"
+    assert column["date_max"] == "2999-01-01"
+    assert column["future_date_count"] == 1
+    assert column["dummy_date_count"] == 1
+    assert column["date_format_ambiguous"] is False
+
+
+def test_common_dummy_dates_are_flagged():
+    column = _column(["1900-01-01", "9999-12-31", "2020-05-05"], "start_date")
+
+    assert column["dummy_date_count"] == 2
+
+
+def test_ambiguous_day_month_dates_are_flagged():
+    column = _column(["01/02/2020", "03/04/2021"], "join_date")
+
+    assert column["inferred_type"] == "Date"
+    assert column["date_format"] == "DD/MM/YYYY"
+    assert column["date_format_ambiguous"] is True
+
+
+def test_unambiguous_day_first_dates_are_not_flagged():
+    column = _column(["25/12/2020", "01/02/2020"], "join_date")
+
+    assert column["date_format"] == "DD/MM/YYYY"
+    assert column["date_format_ambiguous"] is False
+
+
+def test_datetime_statistics():
+    column = _column(
+        ["2026-10-10 09:30:00", "2026-10-11 10:45:00"],
+        "created_at",
+    )
+
+    assert column["inferred_type"] == "Datetime"
+    assert column["date_min"] == "2026-10-10 09:30:00"
+    assert column["date_max"] == "2026-10-11 10:45:00"
+    assert column["future_date_count"] == 0
+
+
+def test_non_date_columns_have_no_date_statistics():
+    column = _column(["Chennai", "Delhi"], "city")
+
+    assert column["date_min"] is None
+    assert column["date_format"] is None
+    assert column["future_date_count"] is None

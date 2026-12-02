@@ -247,6 +247,12 @@ const el = {
   validationInvalid: $("validationInvalid"),
   validationPercent: $("validationPercent"),
 
+  dateSection: $("dateSection"),
+  dateMin: $("dateMin"),
+  dateMax: $("dateMax"),
+  dateFormat: $("dateFormat"),
+  dateChecks: $("dateChecks"),
+
   uniquenessSection: $("uniquenessSection"),
   uniquenessList: $("uniquenessList"),
   topValuesTitle: $("topValuesTitle"),
@@ -1171,6 +1177,14 @@ function normalizeColumn(raw, index, totalRows) {
     invalidCount: firstDefined(raw, ["invalid_count"]),
     validityPercentage: firstDefined(raw, ["validity_percentage"]),
     isCandidateKey: raw.is_candidate_key === true,
+    dates: {
+      format: raw.date_format ?? null,
+      ambiguous: raw.date_format_ambiguous === true,
+      min: raw.date_min ?? null,
+      max: raw.date_max ?? null,
+      future: raw.future_date_count ?? null,
+      dummy: raw.dummy_date_count ?? null,
+    },
     allValuesListed: raw.all_values_listed === true,
     trimmedDistinct: raw.trimmed_distinct_count ?? null,
     caseInsensitiveDistinct: raw.case_insensitive_distinct_count ?? null,
@@ -1449,6 +1463,7 @@ function clearColumnDetails() {
   el.validationSection.classList.add("hidden");
   el.textQualitySection.classList.add("hidden");
   el.uniquenessSection.classList.add("hidden");
+  el.dateSection.classList.add("hidden");
 }
 
 function showColumnDetails(column) {
@@ -1517,6 +1532,7 @@ function showColumnDetails(column) {
 
   renderBadges(column);
   renderValidation(column);
+  renderDates(column);
   renderUniqueness(column);
   renderTextQuality(column);
   renderTopValues(column);
@@ -1584,6 +1600,30 @@ function appendCheckRow(list, label, valueText, state, detail = "") {
   }
 
   list.appendChild(row);
+}
+
+function renderDates(column) {
+  const dates = column.dates;
+  el.dateChecks.replaceChildren();
+
+  const hasDates = Boolean(dates.format);
+  el.dateSection.classList.toggle("hidden", !hasDates);
+  if (!hasDates) return;
+
+  el.dateMin.textContent = dates.min ?? "-";
+  el.dateMax.textContent = dates.max ?? "-";
+  el.dateFormat.textContent = dates.format;
+
+  appendCheckRow(el.dateChecks, "Future dates",
+    dates.future ? formatNumber(dates.future) : "None",
+    dates.future ? "issue" : "ok");
+  appendCheckRow(el.dateChecks, "Dummy dates",
+    dates.dummy ? formatNumber(dates.dummy) : "None",
+    dates.dummy ? "issue" : "ok",
+    "Before 1900, or 1900-01-01 / 9999-12-31");
+  appendCheckRow(el.dateChecks, "Day and month order",
+    dates.ambiguous ? "Unclear, read as day-first" : "Clear",
+    dates.ambiguous ? "issue" : "ok");
 }
 
 function renderUniqueness(column) {

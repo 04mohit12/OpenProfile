@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import re
@@ -55,6 +56,122 @@ PLACEHOLDER_VALUES = frozenset({
 CHARACTER_CHECK_TYPES = frozenset({
     "String", "Identifier", "Postal Code", "Phone Number",
 })
+
+
+# Formats tried in order. Day-first is tried before month-first.
+DATE_FORMATS = (
+    "%Y-%m-%d",
+    "%d-%m-%Y",
+    "%d/%m/%Y",
+    "%m/%d/%Y",
+    "%Y/%m/%d",
+)
+
+DATETIME_FORMATS = (
+    "%Y-%m-%d %H:%M:%S",
+    "%d-%m-%Y %H:%M:%S",
+    "%Y-%m-%dT%H:%M:%S",
+)
+
+# When every value parses both ways, day and month cannot be told apart.
+AMBIGUOUS_DATE_ALTERNATIVES = {
+    "%d-%m-%Y": "%m-%d-%Y",
+    "%d/%m/%Y": "%m/%d/%Y",
+    "%d-%m-%Y %H:%M:%S": "%m-%d-%Y %H:%M:%S",
+}
+
+FORMAT_LABELS = {
+    "%Y": "YYYY", "%m": "MM", "%d": "DD",
+    "%H": "HH", "%M": "MI", "%S": "SS",
+}
+
+# Dates commonly used as "unknown" or "no end date" markers.
+DUMMY_DATES = (date(1900, 1, 1), date(9999, 12, 31))
+
+
+def describe_date_format(date_format: str) -> str:
+    """Turn a strftime format into a readable mask such as DD/MM/YYYY."""
+    label = date_format
+    for token, text in FORMAT_LABELS.items():
+        label = label.replace(token, text)
+    return label
+
+
+def detect_temporal_format(usable: pl.Series) -> tuple[str, str] | None:
+    """Return ("Date" | "Datetime", format) when every value parses."""
+
+    for date_format in DATE_FORMATS:
+        if usable.str.to_date(format=date_format, strict=False).is_not_null().all():
+            return "Date", date_format
+
+    for datetime_format in DATETIME_FORMATS:
+        parsed = usable.str.to_datetime(format=datetime_format, strict=False)
+        if parsed.is_not_null().all():
+            return "Datetime", datetime_format
+
+    return None
+
+
+def calculate_date_statistics(
+    values: pl.Series | None,
+    inferred_type: str,
+    today: date | None = None,
+) -> dict[str, Any]:
+    """Range, future dates and dummy dates for date-like columns."""
+
+    result: dict[str, Any] = {
+        "date_format": None,
+        "date_format_ambiguous": None,
+        "date_min": None,
+        "date_max": None,
+        "future_date_count": None,
+        "dummy_date_count": None,
+    }
+
+    if values is None or inferred_type not in ("Date", "Datetime"):
+        return result
+
+    non_null = values.drop_nulls().str.strip_chars()
+    usable = non_null.filter(non_null != "")
+    detected = detect_temporal_format(usable)
+
+    if detected is None:
+        return result
+
+    kind, temporal_format = detected
+    today = today or date.today()
+
+    if kind == "Date":
+        parsed = usable.str.to_date(format=temporal_format, strict=False)
+        days = parsed
+    else:
+        parsed = usable.str.to_datetime(format=temporal_format, strict=False)
+        days = parsed.dt.date()
+
+    alternative = AMBIGUOUS_DATE_ALTERNATIVES.get(temporal_format)
+    ambiguous = False
+    if alternative:
+        parser = usable.str.to_date if kind == "Date" else usable.str.to_datetime
+        ambiguous = bool(parser(format=alternative, strict=False).is_not_null().all())
+
+    dummy_mask = (days.dt.year() < 1900) | days.is_in(list(DUMMY_DATES))
+
+    def as_text(value: Any) -> str:
+        # isoformat zero-pads years such as 0001 on every platform.
+        if kind == "Date":
+            return value.isoformat()
+        return value.isoformat(sep=" ", timespec="seconds")
+
+    result.update({
+        "date_format": describe_date_format(temporal_format),
+        "date_format_ambiguous": ambiguous,
+        "date_min": as_text(parsed.min()),
+        "date_max": as_text(parsed.max()),
+        "future_date_count": int((days > today).sum() or 0),
+        "dummy_date_count": int(dummy_mask.sum() or 0),
+    })
+
+    return result
 
 
 # Columns with at most this many distinct values list every value;
@@ -330,39 +447,10 @@ def infer_string_type(
     if decimals.is_not_null().all():
         return "Decimal"
 
-    # Date detection
-    date_formats = [
-        "%Y-%m-%d",
-        "%d-%m-%Y",
-        "%d/%m/%Y",
-        "%m/%d/%Y",
-        "%Y/%m/%d",
-    ]
-
-    for date_format in date_formats:
-        parsed_dates = usable.str.to_date(
-            format=date_format,
-            strict=False,
-        )
-
-        if parsed_dates.is_not_null().all():
-            return "Date"
-
-    # Datetime detection
-    datetime_formats = [
-        "%Y-%m-%d %H:%M:%S",
-        "%d-%m-%Y %H:%M:%S",
-        "%Y-%m-%dT%H:%M:%S",
-    ]
-
-    for datetime_format in datetime_formats:
-        parsed_datetimes = usable.str.to_datetime(
-            format=datetime_format,
-            strict=False,
-        )
-
-        if parsed_datetimes.is_not_null().all():
-            return "Datetime"
+    # Date and datetime detection
+    detected = detect_temporal_format(usable)
+    if detected is not None:
+        return detected[0]
 
     return "String"
 
@@ -490,11 +578,13 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
             )
             text_quality = calculate_text_quality(non_null, inferred_type)
             distinct_variants = calculate_distinct_variants(non_null)
+            date_statistics = calculate_date_statistics(non_null, inferred_type)
         else:
             inferred_type = str(dtype)
             distinct_usable_count = distinct_count
             text_quality = calculate_text_quality(None, inferred_type)
             distinct_variants = calculate_distinct_variants(None)
+            date_statistics = calculate_date_statistics(None, inferred_type)
             distinct_variants["trimmed_distinct_count"] = distinct_count
             distinct_variants["case_insensitive_distinct_count"] = distinct_count
 
@@ -574,6 +664,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 **numeric_statistics,
                 **text_quality,
                 **distinct_variants,
+                **date_statistics,
             }
         )
 
