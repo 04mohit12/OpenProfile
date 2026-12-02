@@ -171,7 +171,15 @@ const state = {
   excelFilename: null,
   profile: null,
   columns: [],
+  selectedColumnName: null,
 };
+
+// Must match the single-column breakpoint in styles.css.
+const STACKED_LAYOUT_QUERY = "(max-width: 980px)";
+
+function isStackedLayout() {
+  return window.matchMedia(STACKED_LAYOUT_QUERY).matches;
+}
 
 const el = {
   fileInput: $("fileInput"),
@@ -1303,6 +1311,10 @@ function renderColumnTable() {
 
   columns.forEach(column => {
     const row = document.createElement("tr");
+    row.className = "column-row";
+    row.dataset.column = column.name;
+    row.classList.toggle("is-selected", column.name === state.selectedColumnName);
+    row.addEventListener("click", () => showColumnDetails(column));
 
     const nameCell = document.createElement("td");
     const name = document.createElement("div");
@@ -1347,7 +1359,8 @@ function renderColumnTable() {
     button.className = "details-button";
     button.type = "button";
     button.textContent = "View";
-    button.addEventListener("click", () => showColumnDetails(column));
+    button.setAttribute("aria-label", `View details for ${column.name}`);
+    // The click bubbles to the row, which opens the inspector.
 
     actionCell.appendChild(button);
 
@@ -1381,14 +1394,26 @@ function compareNullable(a, b) {
 // Column details
 // ------------------------------------------------------------
 
+function highlightSelectedRow() {
+  el.columnsTable.querySelectorAll("tr.column-row").forEach(row => {
+    row.classList.toggle(
+      "is-selected",
+      row.dataset.column === state.selectedColumnName
+    );
+  });
+}
+
 function clearColumnDetails() {
+  state.selectedColumnName = null;
+  highlightSelectedRow();
   el.detailsEmpty.classList.remove("hidden");
   el.detailsContent.classList.add("hidden");
   el.numericStatsSection.classList.add("hidden");
 }
 
 function showColumnDetails(column) {
-  console.log("SHOW COLUMN DETAILS FIRED:", column.name);
+  state.selectedColumnName = column.name;
+  highlightSelectedRow();
   el.detailsEmpty.classList.add("hidden");
   el.detailsContent.classList.remove("hidden");
 
@@ -1449,10 +1474,16 @@ function showColumnDetails(column) {
     }
   }
 
-  console.log("Selected column:", column.name);
-  console.log("Top values received by frontend:", column.topValues);
   renderTopValues(column.topValues);
   renderNumericStats(column);
+
+  const panel = $("columnDetailsPanel");
+  panel.scrollTop = 0;
+
+  // On narrow screens the inspector sits below the table, so bring it into view.
+  if (isStackedLayout()) {
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
 function renderNumericStats(column) {
@@ -1629,7 +1660,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("headerUploadButton").addEventListener("click", () => navigateTo("upload"));
   $("newFileButton").addEventListener("click", resetWorkspace);
-  $("closeColumnDetails").addEventListener("click", clearColumnDetails);
+  $("closeColumnDetails").addEventListener("click", () => {
+    clearColumnDetails();
+    if (isStackedLayout()) {
+      $("explorerSection").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
 
   el.fileInput.addEventListener("change", event => {
     setFile(event.target.files?.[0]);

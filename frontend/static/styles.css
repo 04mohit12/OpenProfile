@@ -1,4 +1,3 @@
-
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
 
 :root {
@@ -343,7 +342,11 @@ th:first-child, td:first-child { padding-left: 20px; }
 .empty-state { padding: 35px 18px; color: #9a9eb0; text-align: center; white-space: normal; }
 .table-footer { display: flex; justify-content: space-between; gap: 12px; padding: 13px 20px; border-top: 1px solid var(--border); color: #a0a4b5; font-size: 10px; }
 
-.details-panel { position: sticky; top: 18px; min-width: 0; padding: 19px; }
+.details-panel { position: sticky; top: 18px; min-width: 0; max-height: calc(100vh - 36px); overflow-y: auto; padding: 19px; scroll-margin-top: 12px; }
+.column-row { cursor: pointer; }
+.column-row:hover td { background: #fafaff; }
+.column-row.is-selected td { background: #f4f2ff; }
+.column-row.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
 .details-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .details-header h2 { margin-bottom: 0; }
 .icon-button { display: grid; place-items: center; width: 29px; height: 29px; border: 1px solid var(--border); border-radius: 7px; background: #fff; color: #777d91; font-size: 20px; }
@@ -398,7 +401,7 @@ th:first-child, td:first-child { padding-left: 20px; }
   .sidebar-footnote { display: none; }
   .main-content { margin-left: 76px; }
   .content-grid { grid-template-columns: minmax(0, 1fr); }
-  .details-panel { position: static; }
+  .details-panel { position: static; max-height: none; overflow-y: visible; }
   .details-content { max-width: 100%; }
   .detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -748,6 +751,14 @@ html[data-theme="dark"] th {
 
 html[data-theme="dark"] tr:hover {
   background: var(--hover-bg);
+}
+
+html[data-theme="dark"] .column-row:hover td {
+  background: var(--hover-bg);
+}
+
+html[data-theme="dark"] .column-row.is-selected td {
+  background: var(--primary-soft);
 }
 
 html[data-theme="dark"] .type-pill {
