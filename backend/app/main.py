@@ -42,6 +42,27 @@ STORAGE_DIR = Path(
     os.environ.get("STORAGE_PATH", "data/sources")
 ).resolve()
 
+# Largest accepted upload. Profiling needs roughly 8x the file size in
+# memory, so keep this well below the host's RAM (512 MB on Render free).
+DEFAULT_MAX_UPLOAD_MB = 25
+UPLOAD_CHUNK_BYTES = 1024 * 1024
+
+
+def read_max_upload_bytes() -> int:
+    """Read MAX_UPLOAD_MB from the environment, falling back to the default."""
+    try:
+        megabytes = int(os.getenv("MAX_UPLOAD_MB", ""))
+    except ValueError:
+        megabytes = DEFAULT_MAX_UPLOAD_MB
+
+    if megabytes <= 0:
+        megabytes = DEFAULT_MAX_UPLOAD_MB
+
+    return megabytes * 1024 * 1024
+
+
+MAX_UPLOAD_BYTES = read_max_upload_bytes()
+
 
 # --------------------------------------------------
 # Frontend routes
@@ -290,6 +311,32 @@ def get_original_filename(source_id: str, source_path: Path) -> str:
     return source_path.name
 
 
+async def save_upload(file: UploadFile, destination) -> int:
+    """Stream an upload to an open binary file, enforcing MAX_UPLOAD_BYTES.
+
+    Raises HTTP 413 as soon as the limit is passed. The caller removes the
+    partly written file.
+    """
+    limit = MAX_UPLOAD_BYTES
+    written = 0
+
+    while chunk := await file.read(UPLOAD_CHUNK_BYTES):
+        written += len(chunk)
+
+        if written > limit:
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    f"The file is larger than the {limit // (1024 * 1024) or 1} MB "
+                    "upload limit. Please upload a smaller file."
+                ),
+            )
+
+        destination.write(chunk)
+
+    return written
+
+
 def profile_csv_dataframe(df: pl.DataFrame) -> dict:
     """Run the existing profiler on an already parsed DataFrame."""
     return profile_dataframe(df)
@@ -334,9 +381,7 @@ async def profile_uploaded_csv(
             delete=False,
         ) as temp_file:
             temp_path = Path(temp_file.name)
-
-            while chunk := await file.read(1024 * 1024):
-                temp_file.write(chunk)
+            await save_upload(file, temp_file)
 
         return profile_csv(str(temp_path))
 
@@ -393,8 +438,7 @@ async def upload_excel(
         source_path = STORAGE_DIR / f"{source_id}{extension}"
 
         with source_path.open("wb") as destination:
-            while chunk := await file.read(1024 * 1024):
-                destination.write(chunk)
+            await save_upload(file, destination)
 
         import pandas as pd
 
@@ -576,8 +620,7 @@ async def detect_uploaded_txt_delimiter(
         source_path = STORAGE_DIR / f"{source_id}{extension}"
 
         with source_path.open("wb") as destination:
-            while chunk := await file.read(1024 * 1024):
-                destination.write(chunk)
+            await save_upload(file, destination)
 
         result = detect_delimiter_from_file(
             str(source_path),

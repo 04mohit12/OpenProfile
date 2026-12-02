@@ -270,3 +270,75 @@ def test_confirm_space_delimiter_preserves_ordinary_text_as_one_column(
     assert result["profiling"]["total_rows"] == 3
     assert result["profiling"]["total_columns"] == 1
     assert result["confirmed_delimiter"] is None
+
+
+# ------------------------------------------------------------
+# Upload size limit
+# ------------------------------------------------------------
+
+SMALL_LIMIT = 1024  # 1 KB keeps these tests fast.
+
+
+def test_upload_exactly_at_limit_is_accepted(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", SMALL_LIMIT)
+
+    content = b"a|b\n" * (SMALL_LIMIT // 4)
+    assert len(content) == SMALL_LIMIT
+
+    response = client.post(
+        "/api/v1/delimiters/detect",
+        files={"file": ("at_limit.txt", content, "text/plain")},
+    )
+
+    assert response.status_code == 200
+
+
+def test_text_upload_over_limit_is_rejected_and_removed(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", SMALL_LIMIT)
+
+    response = client.post(
+        "/api/v1/delimiters/detect",
+        files={"file": ("too_big.txt", b"a|b\n" * 300, "text/plain")},
+    )
+
+    assert response.status_code == 413
+    assert "limit" in response.json()["detail"]
+    # Neither the partial upload nor its metadata is left on disk.
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_excel_upload_over_limit_is_rejected_and_removed(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", SMALL_LIMIT)
+
+    response = client.post(
+        "/api/v1/excel/upload",
+        files={"file": ("too_big.xlsx", b"x" * 2048, "application/octet-stream")},
+    )
+
+    assert response.status_code == 413
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_csv_profile_upload_over_limit_is_rejected(monkeypatch):
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", SMALL_LIMIT)
+
+    response = client.post(
+        "/api/v1/profile/csv",
+        files={"file": ("too_big.csv", b"a,b\n" * 600, "text/csv")},
+    )
+
+    assert response.status_code == 413
+
+
+def test_upload_limit_is_read_from_environment(monkeypatch):
+    monkeypatch.setenv("MAX_UPLOAD_MB", "5")
+    assert main.read_max_upload_bytes() == 5 * 1024 * 1024
+
+
+def test_invalid_upload_limit_falls_back_to_default(monkeypatch):
+    for value in ("abc", "0", "-3", ""):
+        monkeypatch.setenv("MAX_UPLOAD_MB", value)
+        assert main.read_max_upload_bytes() == main.DEFAULT_MAX_UPLOAD_MB * 1024 * 1024
