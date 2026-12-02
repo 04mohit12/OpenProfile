@@ -381,6 +381,20 @@ th:first-child, td:first-child { padding-left: 20px; }
 .detail-badge { padding: 3px 7px; border-radius: 5px; font-size: 9px; font-weight: 700; }
 .badge-warning { background: var(--amber-soft); color: var(--amber); }
 .badge-good { background: var(--green-soft); color: var(--green); }
+.section-caption { margin: -4px 0 9px; color: #9a9eb0; font-size: 9px; }
+.check-list { display: grid; gap: 5px; }
+.check-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 7px 9px; border-radius: 6px; background: #f8f9fc; font-size: 10px; }
+.check-label { color: #6f758b; }
+.check-row strong { color: #444a61; font-weight: 700; text-align: right; }
+.check-detail { grid-column: 1 / -1; overflow: hidden; color: #9196aa; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.check-ok strong { color: var(--green); font-weight: 600; }
+.check-issue { background: var(--amber-soft); }
+.check-issue .check-label, .check-issue strong { color: var(--amber); }
+html[data-theme="dark"] .check-row { background: var(--surface-soft); }
+html[data-theme="dark"] .check-label, html[data-theme="dark"] .check-row strong { color: var(--text); }
+html[data-theme="dark"] .check-ok strong { color: var(--green); }
+html[data-theme="dark"] .check-issue { background: var(--amber-soft); }
+html[data-theme="dark"] .check-issue .check-label, html[data-theme="dark"] .check-issue strong { color: var(--amber); }
 .top-values { display: grid; gap: 7px; }
 .top-value-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 9px; border-radius: 6px; background: #f8f9fc; color: #6f758b; font-size: 10px; }
 .top-value-row span:first-child { overflow: hidden; text-overflow: ellipsis; }

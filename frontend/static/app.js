@@ -246,6 +246,10 @@ const el = {
   validationValid: $("validationValid"),
   validationInvalid: $("validationInvalid"),
   validationPercent: $("validationPercent"),
+
+  textQualitySection: $("textQualitySection"),
+  textQualityCaption: $("textQualityCaption"),
+  textQualityList: $("textQualityList"),
   detailNote: $("detailNote"),
   topValues: $("topValues"),
 
@@ -1162,6 +1166,19 @@ function normalizeColumn(raw, index, totalRows) {
     validCount: firstDefined(raw, ["valid_count"]),
     invalidCount: firstDefined(raw, ["invalid_count"]),
     validityPercentage: firstDefined(raw, ["validity_percentage"]),
+    textQuality: {
+      checked: raw.text_checked_count ?? null,
+      leadingTrailing: raw.leading_trailing_space_count ?? null,
+      doubleSpace: raw.double_space_count ?? null,
+      nonAscii: raw.non_ascii_count ?? null,
+      placeholder: raw.placeholder_count ?? null,
+      placeholderValues: Array.isArray(raw.placeholder_values) ? raw.placeholder_values : [],
+      special: raw.special_character_count ?? null,
+      digits: raw.contains_digit_count ?? null,
+      upper: raw.uppercase_count ?? null,
+      lower: raw.lowercase_count ?? null,
+      mixed: raw.mixed_case_count ?? null,
+    },
     topValues: firstDefined(raw, [
       "top_values", "value_counts", "frequencies",
       "top_value_counts", "distribution", "most_common",
@@ -1420,6 +1437,7 @@ function clearColumnDetails() {
   el.detailsContent.classList.add("hidden");
   el.numericStatsSection.classList.add("hidden");
   el.validationSection.classList.add("hidden");
+  el.textQualitySection.classList.add("hidden");
 }
 
 function showColumnDetails(column) {
@@ -1488,6 +1506,7 @@ function showColumnDetails(column) {
 
   renderBadges(column);
   renderValidation(column);
+  renderTextQuality(column);
   renderTopValues(column.topValues);
   renderNumericStats(column);
 
@@ -1524,6 +1543,95 @@ function renderValidation(column) {
   el.validationValid.textContent = formatNumber(column.validCount);
   el.validationInvalid.textContent = formatNumber(column.invalidCount);
   el.validationPercent.textContent = formatPercent(column.validityPercentage);
+}
+
+function shareOf(count, total) {
+  return total ? ` (${formatPercent((count / total) * 100)})` : "";
+}
+
+function appendCheckRow(list, label, valueText, state, detail = "") {
+  const row = document.createElement("div");
+  row.className = `check-row check-${state}`;
+
+  const name = document.createElement("span");
+  name.className = "check-label";
+  name.textContent = label;
+
+  const value = document.createElement("strong");
+  value.textContent = valueText;
+
+  row.append(name, value);
+
+  if (detail) {
+    const extra = document.createElement("small");
+    extra.className = "check-detail";
+    extra.textContent = detail;
+    extra.title = detail;
+    row.appendChild(extra);
+  }
+
+  list.appendChild(row);
+}
+
+function renderTextQuality(column) {
+  const tq = column.textQuality;
+  const checked = Number(tq.checked) || 0;
+
+  el.textQualityList.replaceChildren();
+  el.textQualitySection.classList.toggle("hidden", checked === 0);
+  if (checked === 0) return;
+
+  el.textQualityCaption.textContent =
+    `Checked ${formatNumber(checked)} non-blank value${checked === 1 ? "" : "s"}.`;
+
+  const issue = (label, count, detail = "") => {
+    if (count === null || count === undefined) return;
+    appendCheckRow(
+      el.textQualityList,
+      label,
+      count === 0 ? "None" : `${formatNumber(count)}${shareOf(count, checked)}`,
+      count === 0 ? "ok" : "issue",
+      detail
+    );
+  };
+
+  const placeholderDetail = tq.placeholderValues
+    .slice(0, 6)
+    .map(item => `${item.value} \u00d7${formatNumber(item.count)}`)
+    .join(", ");
+
+  issue("Placeholder values", tq.placeholder, placeholderDetail);
+  issue("Leading or trailing spaces", tq.leadingTrailing);
+  issue("Repeated spaces inside", tq.doubleSpace);
+  issue("Special characters", tq.special);
+  issue("Non-ASCII characters", tq.nonAscii);
+
+  if (tq.digits !== null && tq.digits !== undefined) {
+    appendCheckRow(
+      el.textQualityList,
+      "Contains digits",
+      `${formatNumber(tq.digits)}${shareOf(tq.digits, checked)}`,
+      "info"
+    );
+  }
+
+  if (tq.upper !== null && tq.upper !== undefined) {
+    const parts = [
+      [tq.upper, "upper"],
+      [tq.lower, "lower"],
+      [tq.mixed, "mixed"],
+    ].filter(([count]) => count > 0);
+
+    // More than one casing style usually means inconsistent entry.
+    appendCheckRow(
+      el.textQualityList,
+      "Letter case",
+      parts.length
+        ? parts.map(([count, label]) => `${formatNumber(count)} ${label}`).join(" \u00b7 ")
+        : "No letters",
+      parts.length > 1 ? "issue" : "info"
+    );
+  }
 }
 
 function renderNumericStats(column) {

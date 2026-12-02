@@ -41,6 +41,92 @@ def is_identifier_name(column_name: str) -> bool:
 
 
 
+# Values commonly used to mean "no real value". Compared after trimming,
+# case-insensitively. "0" is deliberately excluded: it is a valid number.
+PLACEHOLDER_VALUES = frozenset({
+    "NA", "N/A", "N.A.", "N.A", "#N/A", "NULL", "NONE", "NIL", "NAN",
+    "-", "--", ".", "?", "XXX", "XXXX", "TBD", "TBA", "UNKNOWN",
+    "NOT AVAILABLE", "NOT APPLICABLE", "DUMMY",
+})
+
+# Character-content checks (case, digits, special characters) are only
+# meaningful for text-like columns. Signs, decimal points and date
+# separators would otherwise be reported as special characters.
+CHARACTER_CHECK_TYPES = frozenset({
+    "String", "Identifier", "Postal Code", "Phone Number",
+})
+
+
+def calculate_text_quality(
+    values: pl.Series | None,
+    inferred_type: str,
+) -> dict[str, Any]:
+    """Count formatting issues in non-null, non-blank text values."""
+
+    result: dict[str, Any] = {
+        "text_checked_count": 0,
+        "leading_trailing_space_count": 0,
+        "double_space_count": 0,
+        "non_ascii_count": 0,
+        "placeholder_count": 0,
+        "placeholder_values": [],
+        "special_character_count": None,
+        "contains_digit_count": None,
+        "uppercase_count": None,
+        "lowercase_count": None,
+        "mixed_case_count": None,
+    }
+
+    if values is None or values.dtype != pl.String:
+        return result
+
+    non_null = values.drop_nulls()
+    usable = non_null.filter(non_null.str.strip_chars() != "")
+
+    if len(usable) == 0:
+        return result
+
+    def count(mask: pl.Series) -> int:
+        return int(mask.sum() or 0)
+
+    stripped = usable.str.strip_chars()
+    upper_stripped = stripped.str.to_uppercase()
+    placeholder_mask = upper_stripped.is_in(sorted(PLACEHOLDER_VALUES))
+
+    placeholder_values: list[dict[str, Any]] = []
+    if placeholder_mask.any():
+        counts = stripped.filter(placeholder_mask).value_counts(sort=True)
+        placeholder_values = [
+            {"value": str(row[counts.columns[0]]), "count": int(row["count"])}
+            for row in counts.to_dicts()
+        ]
+
+    result.update({
+        "text_checked_count": len(usable),
+        "leading_trailing_space_count": count(usable != stripped),
+        "double_space_count": count(stripped.str.contains(r"\s{2,}")),
+        "non_ascii_count": count(usable.str.contains(r"[^\x00-\x7F]")),
+        "placeholder_count": count(placeholder_mask),
+        "placeholder_values": placeholder_values,
+    })
+
+    if inferred_type in CHARACTER_CHECK_TYPES:
+        has_upper = stripped.str.contains(r"\p{Lu}")
+        has_lower = stripped.str.contains(r"\p{Ll}")
+
+        result.update({
+            "special_character_count": count(
+                stripped.str.contains(r"[^\p{L}\p{N}\s]")
+            ),
+            "contains_digit_count": count(stripped.str.contains(r"[0-9]")),
+            "uppercase_count": count(has_upper & ~has_lower),
+            "lowercase_count": count(has_lower & ~has_upper),
+            "mixed_case_count": count(has_upper & has_lower),
+        })
+
+    return result
+
+
 def calculate_numeric_statistics(
     values: pl.Series,
     inferred_type: str,
@@ -367,9 +453,11 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 non_null,
                 inferred_type,
             )
+            text_quality = calculate_text_quality(non_null, inferred_type)
         else:
             inferred_type = str(dtype)
             distinct_usable_count = distinct_count
+            text_quality = calculate_text_quality(None, inferred_type)
 
             validation = {
                 "validation_type": None,
@@ -433,6 +521,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 "top_values": top_values,
                 **validation,
                 **numeric_statistics,
+                **text_quality,
             }
         )
 

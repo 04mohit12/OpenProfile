@@ -466,3 +466,78 @@ def test_identifier_names_in_other_formats(column_name):
     column = profile_dataframe(df)["columns"][0]
 
     assert column["inferred_type"] == "Identifier"
+
+# ------------------------------------------------------------
+# Text quality checks
+# ------------------------------------------------------------
+
+def _column(values, name="value"):
+    return profile_dataframe(pl.DataFrame({name: values}))["columns"][0]
+
+
+def test_text_quality_whitespace_checks():
+    column = _column(
+        ["ARUN KUMAR", "  DEVI", "FARAH  KHAN", "RAVI ", "", None],
+        "name",
+    )
+
+    # Nulls and blank strings are excluded from text checks.
+    assert column["text_checked_count"] == 4
+    assert column["leading_trailing_space_count"] == 2
+    assert column["double_space_count"] == 1
+
+
+def test_text_quality_case_and_digit_checks():
+    column = _column(["CHENNAI", "chennai", "Chennai", "600001A"], "city")
+
+    assert column["uppercase_count"] == 2
+    assert column["lowercase_count"] == 1
+    assert column["mixed_case_count"] == 1
+    assert column["contains_digit_count"] == 1
+
+
+def test_text_quality_special_and_non_ascii_characters():
+    column = _column(["O'NEIL", "JOSÉ", "ABC", "A&B"], "name")
+
+    # Accented letters are letters, not special characters.
+    assert column["special_character_count"] == 2
+    assert column["non_ascii_count"] == 1
+
+
+def test_text_quality_placeholder_values():
+    column = _column(
+        ["N/A", "null", "Chennai", " NA ", "-", "Unknown", "N/A"],
+        "city",
+    )
+
+    assert column["placeholder_count"] == 6
+    placeholders = {item["value"]: item["count"] for item in column["placeholder_values"]}
+    assert placeholders["N/A"] == 2
+    assert placeholders["null"] == 1
+
+
+def test_zero_is_not_a_placeholder():
+    column = _column(["0", "5", "10"], "quantity")
+
+    assert column["placeholder_count"] == 0
+    assert column["placeholder_values"] == []
+
+
+def test_numeric_columns_skip_character_checks():
+    column = _column(["-5.00", "10.50", " 7.25"], "amount")
+
+    assert column["inferred_type"] == "Decimal"
+    # Signs and decimal points are not special characters for numbers.
+    assert column["special_character_count"] is None
+    assert column["uppercase_count"] is None
+    # Whitespace still matters for numeric text.
+    assert column["leading_trailing_space_count"] == 1
+
+
+def test_empty_column_text_checks():
+    column = _column([None, None], "value")
+
+    assert column["text_checked_count"] == 0
+    assert column["leading_trailing_space_count"] == 0
+    assert column["placeholder_count"] == 0
+    assert column["special_character_count"] is None
