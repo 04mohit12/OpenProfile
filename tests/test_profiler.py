@@ -726,3 +726,38 @@ def test_masks_hide_letters_from_scripts_without_case():
 
     # Letters become A and vowel signs are dropped, so no raw text leaks.
     assert column["top_patterns"][0]["pattern"] == "AA"
+
+
+# ------------------------------------------------------------
+# Special characters that are normal for the column
+# ------------------------------------------------------------
+
+def test_email_columns_skip_special_character_check():
+    column = _column(["arun@example.com", "devi@test.org", "N/A"], "email")
+
+    # "@" and "." are part of every email address.
+    assert column["special_character_count"] is None
+    # Placeholders are still reported.
+    assert column["placeholder_count"] == 1
+
+
+def test_phone_columns_skip_special_character_check():
+    column = _column(["+91 98765 43210", "98765-43210", "9876543210"], "mobile")
+
+    assert column["inferred_type"] == "Phone Number"
+    assert column["special_character_count"] is None
+
+
+def test_mostly_numeric_text_columns_skip_character_checks():
+    column = _column(["120.50", "-5.00", "99.00", "invalid"], "amount")
+
+    assert column["inferred_type"] == "String"
+    assert column["numeric_invalid_count"] == 1
+    assert column["special_character_count"] is None
+    assert column["uppercase_count"] is None
+
+
+def test_ordinary_text_still_reports_special_characters():
+    column = _column(["O'NEIL", "SMITH"], "surname")
+
+    assert column["special_character_count"] == 1

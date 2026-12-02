@@ -300,8 +300,16 @@ def calculate_patterns(values: pl.Series | None) -> dict[str, Any]:
 def calculate_text_quality(
     values: pl.Series | None,
     inferred_type: str,
+    skip_special_characters: bool = False,
+    skip_character_checks: bool = False,
 ) -> dict[str, Any]:
-    """Count formatting issues in non-null, non-blank text values."""
+    """Count formatting issues in non-null, non-blank text values.
+
+    skip_special_characters: the column's format legitimately uses symbols
+    (email "@" and ".", phone "+" and "-").
+    skip_character_checks: the column is mostly numeric, so signs and
+    decimal points are expected and letter case is meaningless.
+    """
 
     result: dict[str, Any] = {
         "text_checked_count": 0,
@@ -350,12 +358,12 @@ def calculate_text_quality(
         "placeholder_values": placeholder_values,
     })
 
-    if inferred_type in CHARACTER_CHECK_TYPES:
+    if inferred_type in CHARACTER_CHECK_TYPES and not skip_character_checks:
         has_upper = stripped.str.contains(r"\p{Lu}")
         has_lower = stripped.str.contains(r"\p{Ll}")
 
         result.update({
-            "special_character_count": count(
+            "special_character_count": None if skip_special_characters else count(
                 stripped.str.contains(r"[^\p{L}\p{M}\p{N}\s]")
             ),
             "contains_digit_count": count(stripped.str.contains(r"[0-9]")),
@@ -664,7 +672,14 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 non_null,
                 inferred_type,
             )
-            text_quality = calculate_text_quality(non_null, inferred_type)
+            text_quality = calculate_text_quality(
+                non_null,
+                inferred_type,
+                skip_special_characters=validation["validation_type"] is not None,
+                skip_character_checks=(
+                    numeric_statistics["numeric_invalid_count"] is not None
+                ),
+            )
             distinct_variants = calculate_distinct_variants(non_null)
             date_statistics = calculate_date_statistics(non_null, inferred_type)
             patterns = calculate_patterns(non_null)
