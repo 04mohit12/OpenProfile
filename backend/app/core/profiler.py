@@ -414,7 +414,9 @@ def calculate_numeric_statistics(
         return result
 
     numeric = usable.cast(pl.Float64, strict=False)
-    valid_numeric = numeric.drop_nulls()
+    # "inf", "-inf" and "nan" parse as floats but are not usable numbers;
+    # count them as invalid so statistics stay finite and JSON-safe.
+    valid_numeric = numeric.filter(numeric.is_finite())
 
     valid_count = len(valid_numeric)
     invalid_count = len(usable) - valid_count
@@ -537,10 +539,10 @@ def infer_string_type(
     if integers.is_not_null().all():
         return "Integer"
 
-    # Decimal detection
+    # Decimal detection ("inf" and "nan" are not decimals)
     decimals = usable.cast(pl.Float64, strict=False)
 
-    if decimals.is_not_null().all():
+    if decimals.is_finite().fill_null(False).all():
         return "Decimal"
 
     # Date and datetime detection

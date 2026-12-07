@@ -783,3 +783,30 @@ def test_columns_with_repeats_are_not_unique():
 
     assert column["is_unique"] is False
     assert column["is_candidate_key"] is False
+
+
+# ------------------------------------------------------------
+# Non-finite numbers (inf, nan)
+# ------------------------------------------------------------
+
+def test_infinite_and_nan_text_are_invalid_numbers():
+    import json
+
+    result = profile_dataframe(
+        pl.DataFrame({"amount": ["10", "20", "inf", "nan", "-inf", "30"]})
+    )
+    column = result["columns"][0]
+
+    # Only real numbers are used for the statistics.
+    assert column["numeric_invalid_count"] == 3
+    assert column["numeric_min"] == 10.0
+    assert column["numeric_max"] == 30.0
+    assert column["numeric_mean"] == 20.0
+    # The profile must be valid JSON (no Infinity / NaN).
+    json.dumps(result, allow_nan=False)
+
+
+def test_column_of_only_inf_and_nan_is_not_decimal():
+    column = _column(["inf", "nan", "-inf"], "amount")
+
+    assert column["inferred_type"] != "Decimal"
