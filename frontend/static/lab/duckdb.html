@@ -107,6 +107,9 @@ async function startEngine() {
     mvp: { mainModule: `${DIST}/duckdb-mvp.wasm`, mainWorker: `${DIST}/duckdb-browser-mvp.worker.js` },
     eh: { mainModule: `${DIST}/duckdb-eh.wasm`, mainWorker: `${DIST}/duckdb-browser-eh.worker.js` },
   });
+  // The multi-threaded build ("coi") is deliberately not offered: in testing
+  // with DuckDB-WASM 1.32.0 it returned 0 rows for a 101-column file read from
+  // disk, and was slower. A silently wrong profile is worse than a slow one.
   // Absolute URL so the worker resolves it from inside a blob.
   const workerSource = new URL(bundle.mainWorker, location.href).href;
   const workerUrl = URL.createObjectURL(
@@ -187,6 +190,14 @@ function uniqueNames(names) {
   });
 }
 
+// Round half to even, like Python's round(), so results match the main app.
+function round2(value) {
+  const scaled = value * 100;
+  let rounded = Math.round(scaled);
+  if (Math.abs(scaled % 1) === 0.5) rounded = 2 * Math.round(scaled / 2);
+  return rounded / 100;
+}
+
 const sqlString = (text) => `'${text.replace(/'/g, "''")}'`;
 const sqlIdent = (text) => `"${text.replace(/"/g, '""')}"`;
 const delimiterLabel = (d) => ({ ",": "Comma", ";": "Semicolon", "|": "Pipe", "\t": "Tab", " ": "Space" }[d] || "None (single column)");
@@ -237,32 +248,46 @@ async function profile(file, chosenDelimiter) {
     const loaded = performance.now();
 
     setStatus("Profiling columns…");
+    // Each column is grouped into (value, count) first, and every metric is
+    // computed from the groups: the same results as row by row, but a column
+    // with few distinct values needs only a few trims instead of one per row.
     // Whitespace = space, tab, line feed, carriage return, vertical tab, form feed.
-    // trim() with these characters is much faster than regular expressions.
     const WS = "' ' || chr(9) || chr(10) || chr(13) || chr(11) || chr(12)";
-    const parts = ["count(*) AS total_rows"];
-    columns.forEach((name, i) => {
-      const c = sqlIdent(name);
-      const trimmed = `trim(${c}, ${WS})`;
-      parts.push(
-        `count(*) FILTER (WHERE ${c} IS NULL) AS n${i}`,
-        `count(*) FILTER (WHERE ${c} IS NOT NULL AND ${trimmed} = '') AS b${i}`,
-        `count(DISTINCT ${c}) AS d${i}`,
-        `min(length(${c})) AS mn${i}`, `max(length(${c})) AS mx${i}`, `avg(length(${c})) AS av${i}`,
-        `count(*) FILTER (WHERE ${trimmed} <> '' AND ${c} <> ${trimmed}) AS lt${i}`,
-      );
-    });
-    const stats = (await conn.query(`SELECT ${parts.join(", ")} FROM data`)).toArray()[0].toJSON();
-
-    // Top 5 values per column: one small query each on the in-memory table.
+    const totalRows = (await conn.query("SELECT count(*) AS n FROM data")).toArray()[0].toJSON().n;
+    const stats = { total_rows: totalRows };
     const topRows = [];
-    for (const name of columns) {
-      const c = sqlIdent(name);
-      const rows = (await conn.query(`SELECT ${c} AS val, count(*) AS n FROM data
-          WHERE ${c} IS NOT NULL GROUP BY ${c} ORDER BY n DESC, val LIMIT 5`)).toArray();
-      for (const row of rows) topRows.push({ col: name, ...row.toJSON() });
-    }
 
+    for (const [i, name] of columns.entries()) {
+      const c = sqlIdent(name);
+      const row = (await conn.query(`
+        WITH g AS (SELECT ${c} AS val, count(*) AS n FROM data GROUP BY ${c}),
+             t AS (SELECT val, n, trim(val, ${WS}) AS trimmed FROM g)
+        SELECT
+          coalesce(sum(n) FILTER (WHERE val IS NULL), 0) AS nulls,
+          coalesce(sum(n) FILTER (WHERE val IS NOT NULL AND trimmed = ''), 0) AS blanks,
+          count(*) FILTER (WHERE val IS NOT NULL) AS distinct_values,
+          min(length(val)) AS min_len,
+          max(length(val)) AS max_len,
+          sum(length(val) * n) FILTER (WHERE val IS NOT NULL) / sum(n) FILTER (WHERE val IS NOT NULL) AS avg_len,
+          coalesce(sum(n) FILTER (WHERE trimmed <> '' AND val <> trimmed), 0) AS lead_trail,
+          list_slice(
+            list({'value': val, 'count': n} ORDER BY n DESC, val) FILTER (WHERE val IS NOT NULL), 1, 5
+          ) AS top
+        FROM t`)).toArray()[0].toJSON();
+
+      Object.assign(stats, {
+        [`n${i}`]: row.nulls, [`b${i}`]: row.blanks, [`d${i}`]: row.distinct_values,
+        [`mn${i}`]: row.min_len, [`mx${i}`]: row.max_len, [`av${i}`]: row.avg_len, [`lt${i}`]: row.lead_trail,
+      });
+      // Native DuckDB list (no JSON extension needed: it would be downloaded).
+      for (const item of Array.from(row.top ?? [])) {
+        const entry = item && typeof item.toJSON === "function" ? item.toJSON() : item;
+        topRows.push({ col: name, val: entry.value, n: entry.count });
+      }
+      if (i % 10 === 9) setStatus(`Profiling columns… ${i + 1} of ${columns.length}`);
+    }
+    const statsDone = performance.now();
+    const topDone = performance.now();
     const rejects = (await conn.query(
       "SELECT line, error_type, csv_line FROM reject_errors ORDER BY line LIMIT 5")).toArray().map((r) => r.toJSON());
     const rejectCount = Number((await conn.query("SELECT count(*) AS n FROM reject_errors")).toArray()[0].toJSON().n);
@@ -274,6 +299,8 @@ async function profile(file, chosenDelimiter) {
       total_rows: num(stats.total_rows),
       total_columns: columns.length,
       seconds_read: (loaded - started) / 1000,
+      seconds_stats: (statsDone - loaded) / 1000,
+      seconds_top: (topDone - statsDone) / 1000,
       seconds_total: (performance.now() - started) / 1000,
       rejected_rows: rejectCount + extraFieldRows,
       extra_field_rows: extraFieldRows,
@@ -286,7 +313,7 @@ async function profile(file, chosenDelimiter) {
         distinct_count: num(stats[`d${i}`]),
         min_length: num(stats[`mn${i}`]),
         max_length: num(stats[`mx${i}`]),
-        avg_length: stats[`av${i}`] === null ? null : Math.round(Number(stats[`av${i}`]) * 100) / 100,
+        avg_length: stats[`av${i}`] === null ? null : round2(Number(stats[`av${i}`])),
         leading_trailing_space_count: num(stats[`lt${i}`]),
         top_values: topRows.filter((r) => r.col === name).map((r) => ({ value: r.val, count: num(r.n) })),
       })),
