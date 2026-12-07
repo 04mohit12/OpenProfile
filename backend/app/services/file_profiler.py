@@ -135,20 +135,23 @@ def profile_excel(
                 f"Available worksheets: {available_sheets}"
             )
 
+        # Empty cells become nulls, as empty CSV fields do. Text such as
+        # "NULL" or "N/A" stays text and is reported as a placeholder.
         pandas_df = pd.read_excel(
             excel_file,
             sheet_name=sheet_name,
-            dtype=str,
+            dtype=object,
             keep_default_na=False,
+            na_values=[""],
         )
 
         # Build Polars columns directly to preserve strings and blanks.
         columns = {
             str(name): pl.Series(
                 str(name),
-                pandas_df[name].tolist(),
+                [None if pd.isna(value) else str(value)
+                 for value in pandas_df[name].tolist()],
                 dtype=pl.String,
-                strict=False,
             )
             for name in pandas_df.columns
         }

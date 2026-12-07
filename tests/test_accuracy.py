@@ -159,3 +159,47 @@ def test_malformed_rows_are_refused_not_misread(monkeypatch, tmp_path):
 
     assert profiled.status_code == 400
     assert "inconsistent" in profiled.json()["detail"]
+
+
+# ------------------------------------------------------------
+# Excel: same meaning of null and blank as CSV
+# ------------------------------------------------------------
+
+def profile_excel_through_app(monkeypatch, tmp_path, workbook):
+    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    uploaded = client.post(
+        "/api/v1/excel/upload",
+        files={"file": ("data.xlsx", buffer.getvalue(), "application/octet-stream")},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+
+    profiled = client.post(
+        "/api/v1/excel/profile",
+        json={"source_id": uploaded.json()["source_id"]},
+    )
+    assert profiled.status_code == 200, profiled.text
+    return {c["name"]: c for c in profiled.json()["profiling"]["columns"]}, profiled.json()["profiling"]
+
+
+def test_excel_empty_cells_are_nulls_like_csv(monkeypatch, tmp_path):
+    import openpyxl
+
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.append(["code", "name", "qty"])
+    sheet.append(["00123", "Ada", 1])
+    sheet.append([None, "   ", None])       # empty cells and a spaces-only cell
+    sheet.append(["NULL", "N/A", 3])        # placeholder text is text, not a null
+    sheet.append(["00126", None, 4])
+
+    columns, profile = profile_excel_through_app(monkeypatch, tmp_path, workbook)
+
+    assert profile["total_rows"] == 4
+    assert (columns["code"]["null_count"], columns["code"]["blank_count"]) == (1, 0)
+    assert (columns["name"]["null_count"], columns["name"]["blank_count"]) == (1, 1)
+    assert (columns["qty"]["null_count"], columns["qty"]["blank_count"]) == (1, 0)
+    assert columns["code"]["placeholder_count"] == 1
+    assert columns["name"]["placeholder_count"] == 1
