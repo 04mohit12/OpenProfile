@@ -1,4 +1,5 @@
 ﻿import csv
+from datetime import date, datetime
 from pathlib import Path
 
 import polars as pl
@@ -105,6 +106,42 @@ def profile_csv(file_path: str) -> dict:
 
 
 
+def excel_column_to_text(values: list) -> list[str | None]:
+    """Convert one Excel column's cell values to text, as Excel shows them.
+
+    - Empty cells become None (null).
+    - A column whose date cells all fall at midnight is a date column:
+      2020-02-01. If any cell has a time, every cell keeps its time.
+    - Whole numbers stored as decimals (2.0, common in .xls) become "2".
+    """
+
+    datetimes = [v for v in values if isinstance(v, datetime) and not pd.isna(v)]
+    date_only = all(
+        (v.hour, v.minute, v.second, v.microsecond) == (0, 0, 0, 0)
+        for v in datetimes
+    )
+
+    text: list[str | None] = []
+
+    for value in values:
+        if value is None or (not isinstance(value, str) and pd.isna(value)):
+            text.append(None)
+        elif isinstance(value, datetime):
+            text.append(
+                value.date().isoformat()
+                if date_only
+                else value.isoformat(sep=" ", timespec="seconds")
+            )
+        elif isinstance(value, date):
+            text.append(value.isoformat())
+        elif isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
+            text.append(str(int(value)))
+        else:
+            text.append(str(value))
+
+    return text
+
+
 def profile_excel(
     file_path: str,
     sheet_name: str | None = None,
@@ -149,8 +186,7 @@ def profile_excel(
         columns = {
             str(name): pl.Series(
                 str(name),
-                [None if pd.isna(value) else str(value)
-                 for value in pandas_df[name].tolist()],
+                excel_column_to_text(pandas_df[name].tolist()),
                 dtype=pl.String,
             )
             for name in pandas_df.columns

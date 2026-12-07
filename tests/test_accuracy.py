@@ -203,3 +203,53 @@ def test_excel_empty_cells_are_nulls_like_csv(monkeypatch, tmp_path):
     assert (columns["qty"]["null_count"], columns["qty"]["blank_count"]) == (1, 0)
     assert columns["code"]["placeholder_count"] == 1
     assert columns["name"]["placeholder_count"] == 1
+
+
+# ------------------------------------------------------------
+# Excel: dates and numbers appear as Excel shows them
+# ------------------------------------------------------------
+
+def test_excel_date_cells_are_dates_without_time(monkeypatch, tmp_path):
+    import datetime
+    import openpyxl
+
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.append(["joined", "logged_at", "mixed"])
+    sheet.append([datetime.date(2020, 2, 1), datetime.datetime(2022, 8, 15, 10, 30), datetime.date(2021, 1, 1)])
+    sheet.append([datetime.date(2021, 12, 25), datetime.datetime(2022, 8, 16, 9, 5, 7), datetime.datetime(2021, 1, 2, 18, 0)])
+    # An empty date cell in a row that has other values. (A fully empty last
+    # row is not stored in an .xlsx file at all, so it cannot be a null.)
+    sheet.append([None, datetime.datetime(2022, 8, 17, 23, 59, 59), datetime.date(2021, 1, 3)])
+
+    columns, _ = profile_excel_through_app(monkeypatch, tmp_path, workbook)
+
+    joined = columns["joined"]
+    assert {t["value"] for t in joined["top_values"]} == {"2020-02-01", "2021-12-25"}
+    assert joined["inferred_type"] == "Date"
+    assert (joined["date_min"], joined["date_max"]) == ("2020-02-01", "2021-12-25")
+    assert joined["null_count"] == 1
+
+    logged = columns["logged_at"]
+    assert {t["value"] for t in logged["top_values"]} == {
+        "2022-08-15 10:30:00", "2022-08-16 09:05:07", "2022-08-17 23:59:59",
+    }
+    assert logged["inferred_type"] == "Datetime"
+
+    # One value has a time, so every value keeps one: a consistent format.
+    mixed = columns["mixed"]
+    assert {t["value"] for t in mixed["top_values"]} == {
+        "2021-01-01 00:00:00", "2021-01-02 18:00:00", "2021-01-03 00:00:00",
+    }
+
+
+def test_excel_value_text_matches_what_excel_shows():
+    import datetime
+    from backend.app.services.file_profiler import excel_column_to_text
+
+    assert excel_column_to_text([2.0, 1.5, 10, None, float("nan"), "  text ", True]) == [
+        "2", "1.5", "10", None, None, "  text ", "True",
+    ]
+    assert excel_column_to_text([datetime.datetime(2020, 1, 5), datetime.date(2020, 1, 6)]) == [
+        "2020-01-05", "2020-01-06",
+    ]
