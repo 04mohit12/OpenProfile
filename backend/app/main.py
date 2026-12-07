@@ -436,6 +436,18 @@ def profile_csv_dataframe(df: pl.DataFrame) -> dict:
 # Health check
 # --------------------------------------------------
 
+@app.get("/api/v1/upload-limits")
+def upload_limits():
+    """Upload size limits, so the browser can refuse a file before sending it.
+
+    Not secret, so no login is needed: the page can check sizes at once.
+    """
+    return {
+        "max_upload_bytes": MAX_UPLOAD_BYTES,
+        "max_excel_upload_bytes": excel_upload_limit(),
+    }
+
+
 @app.get("/health")
 def health():
     return {

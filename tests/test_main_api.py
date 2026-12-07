@@ -502,3 +502,29 @@ def test_excel_limit_is_read_from_environment(monkeypatch):
     for value in ("abc", "0", "-2", ""):
         monkeypatch.setenv("MAX_EXCEL_UPLOAD_MB", value)
         assert main.read_max_excel_upload_bytes() == main.DEFAULT_MAX_EXCEL_UPLOAD_MB * 1024 * 1024
+
+
+# ------------------------------------------------------------
+# The browser reads the limits to check sizes before uploading
+# ------------------------------------------------------------
+
+def test_upload_limits_route_returns_configured_limits(monkeypatch):
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 25 * 1024 * 1024)
+    monkeypatch.setattr(main, "MAX_EXCEL_UPLOAD_BYTES", 10 * 1024 * 1024)
+
+    response = client.get("/api/v1/upload-limits")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "max_upload_bytes": 25 * 1024 * 1024,
+        "max_excel_upload_bytes": 10 * 1024 * 1024,
+    }
+
+
+def test_upload_limits_route_caps_excel_at_general_limit(monkeypatch):
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 5 * 1024 * 1024)
+    monkeypatch.setattr(main, "MAX_EXCEL_UPLOAD_BYTES", 10 * 1024 * 1024)
+
+    response = client.get("/api/v1/upload-limits")
+
+    assert response.json()["max_excel_upload_bytes"] == 5 * 1024 * 1024

@@ -172,7 +172,50 @@ const state = {
   profile: null,
   columns: [],
   selectedColumnName: null,
+  uploadLimits: null,
 };
+
+// Load the server's upload limits so oversized files are refused in the
+// browser, before any data is sent. The server still checks every upload.
+async function loadUploadLimits() {
+  try {
+    const response = await fetch(`${API_BASE}/upload-limits`);
+    if (response.ok) state.uploadLimits = await response.json();
+  } catch {
+    state.uploadLimits = null;
+  }
+  return state.uploadLimits;
+}
+
+function isExcelType(fileType) {
+  return fileType === "xlsx" || fileType === "xls";
+}
+
+// Returns a message when the file is over the limit for its type, else "".
+function uploadSizeProblem(file, fileType) {
+  const limits = state.uploadLimits;
+  if (!file || !limits) return "";
+
+  const toMb = (bytes) => Math.max(1, Math.floor(bytes / (1024 * 1024)));
+  const general = Number(limits.max_upload_bytes);
+  const excel = Number(limits.max_excel_upload_bytes);
+
+  if (isExcelType(fileType)) {
+    if (Number.isFinite(excel) && file.size > excel) {
+      return `The Excel file is ${formatBytes(file.size)}, larger than the ` +
+        `${toMb(excel)} MB Excel upload limit. Excel needs far more memory ` +
+        `than CSV: save the sheet as CSV (up to ${toMb(general)} MB) or ` +
+        "choose a smaller workbook.";
+    }
+    return "";
+  }
+
+  if (Number.isFinite(general) && file.size > general) {
+    return `The file is ${formatBytes(file.size)}, larger than the ` +
+      `${toMb(general)} MB upload limit. Please choose a smaller file.`;
+  }
+  return "";
+}
 
 // Must match the single-column breakpoint in styles.css.
 const STACKED_LAYOUT_QUERY = "(max-width: 980px)";
@@ -508,6 +551,19 @@ function setFile(file) {
     return;
   }
 
+  const sizeProblem = uploadSizeProblem(file, extension);
+
+  if (sizeProblem) {
+    state.file = null;
+    state.fileType = null;
+    el.fileLabel.textContent = `${file.name} | ${formatBytes(file.size)}`;
+    el.detectButton.disabled = true;
+    el.detectionPanel.classList.add("hidden");
+    el.excelPanel.classList.add("hidden");
+    showMessage(el.uploadMessage, sizeProblem, "error");
+    return;
+  }
+
   state.file = file;
   state.fileType = extension;
   state.detection = null;
@@ -535,6 +591,16 @@ function setFile(file) {
 async function analyzeSelectedFile() {
   if (!state.file) {
     showMessage(el.uploadMessage, "Please select a file first.", "error");
+    return;
+  }
+
+  // Limits may not have loaded yet if the file was chosen very quickly.
+  if (!state.uploadLimits) await loadUploadLimits();
+
+  const sizeProblem = uploadSizeProblem(state.file, state.fileType);
+  if (sizeProblem) {
+    showMessage(el.uploadMessage, sizeProblem, "error");
+    el.detectButton.disabled = true;
     return;
   }
 
@@ -2022,4 +2088,6 @@ document.addEventListener("DOMContentLoaded", () => {
     el.uploadMessage,
     "Choose a CSV, TXT, XLSX, or XLS file to begin."
   );
+
+  loadUploadLimits();
 });
