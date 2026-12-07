@@ -64,6 +64,31 @@ def read_max_upload_bytes() -> int:
 
 MAX_UPLOAD_BYTES = read_max_upload_bytes()
 
+# Excel needs far more memory than CSV for the same data (measured: about
+# 140 MB plus 20x the .xlsx size), so it has its own, smaller limit.
+DEFAULT_MAX_EXCEL_UPLOAD_MB = 10
+
+
+def read_max_excel_upload_bytes() -> int:
+    """Read MAX_EXCEL_UPLOAD_MB, falling back to the default."""
+    try:
+        megabytes = int(os.getenv("MAX_EXCEL_UPLOAD_MB", ""))
+    except ValueError:
+        megabytes = DEFAULT_MAX_EXCEL_UPLOAD_MB
+
+    if megabytes <= 0:
+        megabytes = DEFAULT_MAX_EXCEL_UPLOAD_MB
+
+    return megabytes * 1024 * 1024
+
+
+MAX_EXCEL_UPLOAD_BYTES = read_max_excel_upload_bytes()
+
+
+def excel_upload_limit() -> int:
+    """The Excel limit, never above the general upload limit."""
+    return min(MAX_EXCEL_UPLOAD_BYTES, MAX_UPLOAD_BYTES)
+
 # Stored uploads older than this are deleted on the next upload.
 DEFAULT_UPLOAD_RETENTION_MINUTES = 60
 
@@ -367,13 +392,22 @@ def get_original_filename(source_id: str, source_path: Path) -> str:
     return source_path.name
 
 
-async def save_upload(file: UploadFile, destination) -> int:
-    """Stream an upload to an open binary file, enforcing MAX_UPLOAD_BYTES.
+def megabytes_label(limit: int) -> int:
+    return limit // (1024 * 1024) or 1
 
-    Raises HTTP 413 as soon as the limit is passed. The caller removes the
-    partly written file.
+
+async def save_upload(
+    file: UploadFile,
+    destination,
+    limit: int | None = None,
+    too_large_detail: str | None = None,
+) -> int:
+    """Stream an upload to an open binary file, enforcing a size limit.
+
+    Uses MAX_UPLOAD_BYTES unless another limit is given. Raises HTTP 413 as
+    soon as the limit is passed. The caller removes the partly written file.
     """
-    limit = MAX_UPLOAD_BYTES
+    limit = MAX_UPLOAD_BYTES if limit is None else limit
     written = 0
 
     while chunk := await file.read(UPLOAD_CHUNK_BYTES):
@@ -382,8 +416,8 @@ async def save_upload(file: UploadFile, destination) -> int:
         if written > limit:
             raise HTTPException(
                 status_code=413,
-                detail=(
-                    f"The file is larger than the {limit // (1024 * 1024) or 1} MB "
+                detail=too_large_detail or (
+                    f"The file is larger than the {megabytes_label(limit)} MB "
                     "upload limit. Please upload a smaller file."
                 ),
             )
@@ -494,8 +528,21 @@ async def upload_excel(
 
         source_path = STORAGE_DIR / f"{source_id}{extension}"
 
+        limit = excel_upload_limit()
+
         with source_path.open("wb") as destination:
-            await save_upload(file, destination)
+            await save_upload(
+                file,
+                destination,
+                limit=limit,
+                too_large_detail=(
+                    f"The Excel file is larger than the {megabytes_label(limit)} MB "
+                    "Excel upload limit. Excel needs far more memory than CSV: "
+                    "save the sheet as CSV "
+                    f"(up to {megabytes_label(MAX_UPLOAD_BYTES)} MB) "
+                    "or upload a smaller workbook."
+                ),
+            )
 
         import pandas as pd
 

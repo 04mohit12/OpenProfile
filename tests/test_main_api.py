@@ -453,3 +453,52 @@ def test_upload_retention_is_read_from_environment(monkeypatch):
     for value in ("abc", "0", "-1", ""):
         monkeypatch.setenv("UPLOAD_RETENTION_MINUTES", value)
         assert main.read_upload_retention_seconds() == main.DEFAULT_UPLOAD_RETENTION_MINUTES * 60
+
+
+# ------------------------------------------------------------
+# Excel has its own, smaller upload limit
+# ------------------------------------------------------------
+
+def test_excel_upload_over_excel_limit_is_rejected(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 10_000)
+    monkeypatch.setattr(main, "MAX_EXCEL_UPLOAD_BYTES", 1024)
+
+    response = client.post(
+        "/api/v1/excel/upload",
+        files={"file": ("big.xlsx", b"x" * 2048, "application/octet-stream")},
+    )
+
+    assert response.status_code == 413
+    detail = response.json()["detail"]
+    assert "Excel" in detail and "CSV" in detail
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_csv_upload_is_not_affected_by_excel_limit(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 10_000)
+    monkeypatch.setattr(main, "MAX_EXCEL_UPLOAD_BYTES", 1024)
+
+    response = client.post(
+        "/api/v1/delimiters/detect",
+        files={"file": ("data.csv", b"a,b\n" * 512, "text/csv")},
+    )
+
+    assert response.status_code == 200
+
+
+def test_excel_limit_never_exceeds_general_limit(monkeypatch):
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024)
+    monkeypatch.setattr(main, "MAX_EXCEL_UPLOAD_BYTES", 10_000)
+
+    assert main.excel_upload_limit() == 1024
+
+
+def test_excel_limit_is_read_from_environment(monkeypatch):
+    monkeypatch.setenv("MAX_EXCEL_UPLOAD_MB", "3")
+    assert main.read_max_excel_upload_bytes() == 3 * 1024 * 1024
+
+    for value in ("abc", "0", "-2", ""):
+        monkeypatch.setenv("MAX_EXCEL_UPLOAD_MB", value)
+        assert main.read_max_excel_upload_bytes() == main.DEFAULT_MAX_EXCEL_UPLOAD_MB * 1024 * 1024
