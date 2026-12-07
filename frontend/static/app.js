@@ -1641,6 +1641,7 @@ function renderBadges(column) {
   const badges = [];
   if (column.isEmpty) badges.push(["Empty column", "badge-warning"]);
   else if (column.isConstant) badges.push(["Single value", "badge-warning"]);
+  if (column.dates.ambiguous) badges.push(["Ambiguous dates", "badge-warning"]);
   if (column.isCandidateKey) badges.push(["Candidate key", "badge-good"]);
   else if (column.isUnique) badges.push(["All values unique", "badge-info"]);
 
