@@ -578,7 +578,12 @@ async function profileCsv() {
 }
 
 
-// TXT only: upload, save source_id, then show delimiter detection.
+// "CSV" or "TXT", from the selected file, for messages.
+function textFileLabel() {
+  return (state.fileType || "file").toUpperCase();
+}
+
+// TXT and CSV: upload, save source_id, then show delimiter detection.
 async function detectTextDelimiter() {
   setBusy(el.detectButton, true, "Detecting...");
   showMessage(el.uploadMessage, `Uploading ${state.fileType.toUpperCase()} and detecting delimiter...`);
@@ -665,7 +670,7 @@ async function detectTextDelimiter() {
   } catch (error) {
     showMessage(
       el.uploadMessage,
-      `TXT Delimiter detection failed: ${error.message}`,
+      `Could not read the ${textFileLabel()} file: ${error.message}`,
       "error"
     );
   } finally {
@@ -697,7 +702,7 @@ function formatPreview(preview) {
 }
 
 // ------------------------------------------------------------
-// TXT profiling: matches ConfirmDelimiterRequest in main.py
+// TXT and CSV profiling: matches ConfirmDelimiterRequest in main.py
 // ------------------------------------------------------------
 
 
@@ -707,7 +712,7 @@ async function profileTextWithDelimiter(confirmMismatch = false) {
   if (!state.detection?.source_id) {
     showMessage(
       el.profileMessage,
-      "Missing source ID. Please upload the TXT file and detect its delimiter again.",
+      `Missing source ID. Please upload the ${textFileLabel()} file and detect its delimiter again.`,
       "error"
     );
     return;
@@ -716,7 +721,7 @@ async function profileTextWithDelimiter(confirmMismatch = false) {
   setBusy(el.profileButton, true, "Profiling...");
   showMessage(
     el.profileMessage,
-    "Profiling TXT using the selected delimiter..."
+    `Profiling ${textFileLabel()} using the selected delimiter...`
   );
 
   try {
@@ -784,7 +789,7 @@ async function profileTextWithDelimiter(confirmMismatch = false) {
     } else {
       showMessage(
         el.profileMessage,
-        "TXT profiling completed.",
+        `${textFileLabel()} profiling completed.`,
         "success"
       );
     }
@@ -799,7 +804,7 @@ async function profileTextWithDelimiter(confirmMismatch = false) {
 
     showMessage(
       el.profileMessage,
-      `TXT profiling failed: ${error.message}`,
+      `${textFileLabel()} profiling failed: ${error.message}`,
       "error"
     );
   } finally {
