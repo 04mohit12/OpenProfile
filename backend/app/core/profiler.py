@@ -54,7 +54,7 @@ PLACEHOLDER_VALUES = frozenset({
 # meaningful for text-like columns. Signs, decimal points and date
 # separators would otherwise be reported as special characters.
 CHARACTER_CHECK_TYPES = frozenset({
-    "String", "Identifier", "Postal Code", "Phone Number",
+    "String", "Identifier", "Postal Code", "Phone Number", "Code",
 })
 
 
@@ -395,6 +395,7 @@ def calculate_numeric_statistics(
     }
 
     excluded_types = {
+        "Code",
         "Identifier",
         "Postal Code",
         "Phone Number",
@@ -532,6 +533,16 @@ def infer_string_type(
 
     if lowered.is_in(["true", "false", "yes", "no"]).all():
         return "Boolean"
+
+    # Code detection: numbers never start with a zero followed by another
+    # digit, so values such as 00123 or 002901591 are codes (account
+    # numbers, branch codes), not quantities. "0" and "0.5" are numbers.
+    stripped_usable = usable.str.strip_chars()
+    if (
+        stripped_usable.str.contains(r"^-?[0-9]+$").all()
+        and stripped_usable.str.contains(r"^-?0[0-9]").any()
+    ):
+        return "Code"
 
     # Integer detection
     integers = usable.cast(pl.Int64, strict=False)

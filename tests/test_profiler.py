@@ -810,3 +810,41 @@ def test_column_of_only_inf_and_nan_is_not_decimal():
     column = _column(["inf", "nan", "-inf"], "amount")
 
     assert column["inferred_type"] != "Decimal"
+
+
+# ------------------------------------------------------------
+# Leading zeros: codes, not numbers
+# ------------------------------------------------------------
+
+def test_leading_zero_values_are_codes():
+    column = _column(["002901591", "014092884", "15500375"], "account_no")
+
+    assert column["inferred_type"] == "Code"
+    # A mean or standard deviation of account numbers means nothing.
+    assert column["numeric_min"] is None
+    assert column["numeric_stddev"] is None
+
+
+def test_zero_and_plain_numbers_stay_integer():
+    assert _column(["0", "10", "20"], "quantity")["inferred_type"] == "Integer"
+
+
+def test_decimals_below_one_stay_decimal():
+    assert _column(["0.5", "0.25"], "rate")["inferred_type"] == "Decimal"
+
+
+def test_negative_leading_zero_is_code():
+    assert _column(["-0012", "5"], "ref")["inferred_type"] == "Code"
+
+
+def test_identifier_names_still_win_over_codes():
+    assert _column(["00123", "00124"], "customer_id")["inferred_type"] == "Identifier"
+
+
+def test_codes_keep_character_checks():
+    column = _column(["00123", "00A24"], "branch_code")
+
+    assert column["inferred_type"] == "String"   # a letter makes it plain text
+    column = _column(["00123", "00124"], "branch_code")
+    assert column["contains_digit_count"] == 2
+    assert column["special_character_count"] == 0
