@@ -848,3 +848,64 @@ def test_codes_keep_character_checks():
     column = _column(["00123", "00124"], "branch_code")
     assert column["contains_digit_count"] == 2
     assert column["special_character_count"] == 0
+
+
+# ------------------------------------------------------------
+# More date formats (bank, ERP and database exports)
+# ------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "values, expected_type, expected_format",
+    [
+        (["15-AUG-2022", "01-JAN-2020"], "Date", "DD-MON-YYYY"),
+        (["15-Aug-2022", "01-Jan-2020"], "Date", "DD-MON-YYYY"),
+        (["12-25-2021", "02-13-2020"], "Date", "MM-DD-YYYY"),
+        (["25.12.2021", "13.02.2020"], "Date", "DD.MM.YYYY"),
+        (["25/12/2021 10:30:00", "13/02/2020 09:05:07"], "Datetime", "DD/MM/YYYY HH:MI:SS"),
+        (["12/25/2021 10:30:00", "02/13/2020 09:05:07"], "Datetime", "MM/DD/YYYY HH:MI:SS"),
+        (["2021-12-25 10:30", "2020-02-01 09:05"], "Datetime", "YYYY-MM-DD HH:MI"),
+        (["2021-12-25 10:30:00.123", "2020-02-01 09:05:07"], "Datetime", "YYYY-MM-DD HH:MI:SS.FFF"),
+    ],
+)
+def test_common_export_date_formats_are_recognised(values, expected_type, expected_format):
+    column = _column(values, "value_date")
+
+    assert column["inferred_type"] == expected_type
+    assert column["date_format"] == expected_format
+
+
+def test_month_name_dates_have_correct_range():
+    column = _column(["15-AUG-2022", "01-JAN-2020"], "value_date")
+
+    assert (column["date_min"], column["date_max"]) == ("2020-01-01", "2022-08-15")
+
+
+def test_compact_dates_need_a_date_like_column_name():
+    dated = _column(["20211225", "20200201"], "value_date")
+    assert dated["inferred_type"] == "Date"
+    assert dated["date_format"] == "YYYYMMDD"
+    assert dated["date_min"] == "2020-02-01"
+
+    # Without a date-like name, 8-digit values stay numbers.
+    assert _column(["20211225", "20200201"], "amount")["inferred_type"] == "Integer"
+    # Month 13 is not a date.
+    assert _column(["20211325"], "value_date")["inferred_type"] != "Date"
+
+
+def test_ambiguous_dash_and_datetime_dates_are_flagged():
+    assert _column(["01-02-2020", "03-04-2021"], "value_date")["date_format_ambiguous"] is True
+    assert _column(
+        ["01/02/2020 10:00:00", "03/04/2021 11:00:00"], "value_date"
+    )["date_format_ambiguous"] is True
+
+
+def test_two_digit_years_are_not_guessed():
+    # 01-JAN-85 could be 1985 or 2085; guessing would invent future dates.
+    column = _column(["15-AUG-22", "01-JAN-85"], "value_date")
+
+    assert column["inferred_type"] == "String"
+    assert column["date_min"] is None
+
+
+def test_compact_dates_need_exactly_eight_digits():
+    assert _column(["2021125", "2020201"], "value_date")["inferred_type"] != "Date"

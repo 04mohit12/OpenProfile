@@ -59,29 +59,51 @@ CHARACTER_CHECK_TYPES = frozenset({
 
 
 # Formats tried in order. Day-first is tried before month-first.
+# Two-digit years (15-AUG-22) are deliberately not supported: the century
+# would be a guess, and a wrong guess invents future dates.
 DATE_FORMATS = (
     "%Y-%m-%d",
     "%d-%m-%Y",
+    "%m-%d-%Y",
     "%d/%m/%Y",
     "%m/%d/%Y",
     "%Y/%m/%d",
+    "%d.%m.%Y",
+    "%d-%b-%Y",      # 15-AUG-2022 (Oracle / Finacle style)
 )
 
 DATETIME_FORMATS = (
     "%Y-%m-%d %H:%M:%S",
-    "%d-%m-%Y %H:%M:%S",
     "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%d %H:%M:%S%.f",
+    "%Y-%m-%dT%H:%M:%S%.f",
+    "%Y-%m-%d %H:%M",
+    "%d-%m-%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M:%S",
+    "%m/%d/%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M",
+    "%d-%b-%Y %H:%M:%S",
 )
+
+# Compact dates (20211225) look exactly like numbers, so they are only
+# considered when the column name says it holds dates.
+COMPACT_DATE_FORMAT = "%Y%m%d"
+DATE_NAME_TOKENS = frozenset({"date", "dt", "dob"})
 
 # When every value parses both ways, day and month cannot be told apart.
 AMBIGUOUS_DATE_ALTERNATIVES = {
     "%d-%m-%Y": "%m-%d-%Y",
     "%d/%m/%Y": "%m/%d/%Y",
+    "%d.%m.%Y": "%m.%d.%Y",
     "%d-%m-%Y %H:%M:%S": "%m-%d-%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M:%S": "%m/%d/%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M": "%m/%d/%Y %H:%M",
 }
 
+# Order matters: "%.f" must be replaced before "%S" and friends.
 FORMAT_LABELS = {
-    "%Y": "YYYY", "%m": "MM", "%d": "DD",
+    "%.f": ".FFF",
+    "%Y": "YYYY", "%m": "MM", "%d": "DD", "%b": "MON",
     "%H": "HH", "%M": "MI", "%S": "SS",
 }
 
@@ -97,16 +119,71 @@ def describe_date_format(date_format: str) -> str:
     return label
 
 
-def detect_temporal_format(usable: pl.Series) -> tuple[str, str] | None:
+# Regex pieces describing what each format token must look like. Parsing
+# alone is too lenient: "%Y" happily reads "22" as the year 22.
+_FORMAT_SHAPES = {
+    "%.f": r"(\.[0-9]+)?",
+    "%Y": r"[0-9]{4}",
+    "%m": r"[0-9]{1,2}",
+    "%d": r"[0-9]{1,2}",
+    "%b": r"[A-Za-z]{3}",
+    "%H": r"[0-9]{1,2}",
+    "%M": r"[0-9]{2}",
+    "%S": r"[0-9]{2}",
+}
+
+
+def format_shape_regex(temporal_format: str) -> str:
+    """Regex a value must match before it is parsed with temporal_format."""
+    pattern, index = "", 0
+    while index < len(temporal_format):
+        for token, shape in _FORMAT_SHAPES.items():
+            if temporal_format.startswith(token, index):
+                pattern += shape
+                index += len(token)
+                break
+        else:
+            pattern += re.escape(temporal_format[index])
+            index += 1
+    return f"^{pattern}$"
+
+
+def _parses_all(usable: pl.Series, temporal_format: str, as_datetime: bool) -> bool:
+    if not usable.str.contains(format_shape_regex(temporal_format)).all():
+        return False
+    parser = usable.str.to_datetime if as_datetime else usable.str.to_date
+    return bool(parser(format=temporal_format, strict=False).is_not_null().all())
+
+
+def is_date_name(column_name: str) -> bool:
+    """True when a column name says it holds dates (value_date, txn_dt, DOB)."""
+    spaced = _CAMEL_BOUNDARY.sub(" ", column_name)
+    tokens = [t for t in _NAME_SEPARATORS.split(spaced.lower()) if t]
+    return bool(tokens) and (
+        any(token in DATE_NAME_TOKENS for token in tokens)
+        or "".join(tokens).endswith("date")
+    )
+
+
+def detect_temporal_format(
+    usable: pl.Series,
+    column_name: str = "",
+) -> tuple[str, str] | None:
     """Return ("Date" | "Datetime", format) when every value parses."""
 
+    if (
+        is_date_name(column_name)
+        and usable.str.contains(r"^[0-9]{8}$").all()
+        and _parses_all(usable, COMPACT_DATE_FORMAT, False)
+    ):
+        return "Date", COMPACT_DATE_FORMAT
+
     for date_format in DATE_FORMATS:
-        if usable.str.to_date(format=date_format, strict=False).is_not_null().all():
+        if _parses_all(usable, date_format, False):
             return "Date", date_format
 
     for datetime_format in DATETIME_FORMATS:
-        parsed = usable.str.to_datetime(format=datetime_format, strict=False)
-        if parsed.is_not_null().all():
+        if _parses_all(usable, datetime_format, True):
             return "Datetime", datetime_format
 
     return None
@@ -116,6 +193,7 @@ def calculate_date_statistics(
     values: pl.Series | None,
     inferred_type: str,
     today: date | None = None,
+    column_name: str = "",
 ) -> dict[str, Any]:
     """Range, future dates and dummy dates for date-like columns."""
 
@@ -133,7 +211,7 @@ def calculate_date_statistics(
 
     non_null = values.drop_nulls().str.strip_chars()
     usable = non_null.filter(non_null != "")
-    detected = detect_temporal_format(usable)
+    detected = detect_temporal_format(usable, column_name)
 
     if detected is None:
         return result
@@ -151,8 +229,7 @@ def calculate_date_statistics(
     alternative = AMBIGUOUS_DATE_ALTERNATIVES.get(temporal_format)
     ambiguous = False
     if alternative:
-        parser = usable.str.to_date if kind == "Date" else usable.str.to_datetime
-        ambiguous = bool(parser(format=alternative, strict=False).is_not_null().all())
+        ambiguous = _parses_all(usable, alternative, kind == "Datetime")
 
     dummy_mask = (days.dt.year() < 1900) | days.is_in(list(DUMMY_DATES))
 
@@ -534,6 +611,11 @@ def infer_string_type(
     if lowered.is_in(["true", "false", "yes", "no"]).all():
         return "Boolean"
 
+    # Compact dates (20211225) in a date-named column, before numbers.
+    detected_compact = detect_temporal_format(usable, column_name)
+    if detected_compact is not None and detected_compact[1] == COMPACT_DATE_FORMAT:
+        return "Date"
+
     # Code detection: numbers never start with a zero followed by another
     # digit, so values such as 00123 or 002901591 are codes (account
     # numbers, branch codes), not quantities. "0" and "0.5" are numbers.
@@ -694,7 +776,9 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 ),
             )
             distinct_variants = calculate_distinct_variants(non_null)
-            date_statistics = calculate_date_statistics(non_null, inferred_type)
+            date_statistics = calculate_date_statistics(
+                non_null, inferred_type, column_name=name
+            )
             patterns = calculate_patterns(non_null)
         else:
             inferred_type = str(dtype)
