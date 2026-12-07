@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import os
 import tempfile
+import time
 import uuid
 
 import polars as pl
@@ -62,6 +63,61 @@ def read_max_upload_bytes() -> int:
 
 
 MAX_UPLOAD_BYTES = read_max_upload_bytes()
+
+# Stored uploads older than this are deleted on the next upload.
+DEFAULT_UPLOAD_RETENTION_MINUTES = 60
+
+
+def read_upload_retention_seconds() -> int:
+    """Read UPLOAD_RETENTION_MINUTES, falling back to the default."""
+    try:
+        minutes = int(os.getenv("UPLOAD_RETENTION_MINUTES", ""))
+    except ValueError:
+        minutes = DEFAULT_UPLOAD_RETENTION_MINUTES
+
+    if minutes <= 0:
+        minutes = DEFAULT_UPLOAD_RETENTION_MINUTES
+
+    return minutes * 60
+
+
+UPLOAD_RETENTION_SECONDS = read_upload_retention_seconds()
+
+
+def is_upload_file(path: Path) -> bool:
+    """True for files the app stores: <uuid>.<ext>."""
+    try:
+        uuid.UUID(path.stem)
+    except ValueError:
+        return False
+    return path.is_file()
+
+
+def delete_stored_source(source_id: str) -> None:
+    """Delete an uploaded source and its metadata."""
+    for path in STORAGE_DIR.glob(f"{source_id}.*"):
+        try:
+            if is_upload_file(path):
+                path.unlink(missing_ok=True)
+        except OSError:
+            # e.g. still locked on Windows; the age-based cleanup removes it later.
+            continue
+
+
+def remove_expired_uploads() -> None:
+    """Delete stored uploads older than UPLOAD_RETENTION_SECONDS."""
+    if not STORAGE_DIR.is_dir():
+        return
+
+    cutoff = time.time() - UPLOAD_RETENTION_SECONDS
+
+    for path in STORAGE_DIR.iterdir():
+        try:
+            if is_upload_file(path) and path.stat().st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+        except OSError:
+            # Another request may have removed it already.
+            continue
 
 
 # --------------------------------------------------
@@ -434,6 +490,7 @@ async def upload_excel(
 
     try:
         STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        remove_expired_uploads()
 
         source_path = STORAGE_DIR / f"{source_id}{extension}"
 
@@ -616,6 +673,7 @@ async def detect_uploaded_txt_delimiter(
 
     try:
         STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        remove_expired_uploads()
 
         source_path = STORAGE_DIR / f"{source_id}{extension}"
 
@@ -907,7 +965,7 @@ def confirm_delimiter_and_profile(
             None if single_column_mode else request.delimiter
         )
 
-        return {
+        response = {
             "source_id": request.source_id,
             "filename": get_original_filename(
                 request.source_id, source_path
@@ -917,6 +975,13 @@ def confirm_delimiter_and_profile(
             ),
             "profiling": result,
         }
+
+        # The profile is complete, so the uploaded data is no longer needed.
+        # Release the parsed data first so no file handle keeps it open.
+        del df
+        delete_stored_source(str(uuid.UUID(request.source_id)))
+
+        return response
 
     except HTTPException:
         raise

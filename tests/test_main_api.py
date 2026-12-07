@@ -342,3 +342,114 @@ def test_invalid_upload_limit_falls_back_to_default(monkeypatch):
     for value in ("abc", "0", "-3", ""):
         monkeypatch.setenv("MAX_UPLOAD_MB", value)
         assert main.read_max_upload_bytes() == main.DEFAULT_MAX_UPLOAD_MB * 1024 * 1024
+
+
+# ------------------------------------------------------------
+# Stored uploads are removed when no longer needed
+# ------------------------------------------------------------
+
+def stored_files(tmp_path):
+    return sorted(p.name for p in tmp_path.iterdir())
+
+
+def test_text_source_is_deleted_after_successful_profile(monkeypatch, tmp_path):
+    uploaded = upload_pipe_file(monkeypatch, tmp_path)
+    assert len(stored_files(tmp_path)) == 2   # the file and its metadata
+
+    response = client.post(
+        "/api/v1/delimiters/confirm-and-profile",
+        json={"source_id": uploaded["source_id"], "delimiter": "|"},
+    )
+
+    assert response.status_code == 200
+    assert stored_files(tmp_path) == []
+
+
+def test_text_source_is_kept_while_confirmation_is_pending(monkeypatch, tmp_path):
+    uploaded = upload_pipe_file(monkeypatch, tmp_path)
+
+    response = client.post(
+        "/api/v1/delimiters/confirm-and-profile",
+        json={"source_id": uploaded["source_id"], "delimiter": ","},
+    )
+
+    assert response.json()["requires_confirmation"] is True
+    assert len(stored_files(tmp_path)) == 2
+
+
+def test_text_source_is_kept_after_failed_profile(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
+    detected = client.post(
+        "/api/v1/delimiters/detect",
+        files={"file": ("bad.csv", b"id,name\n1,Ada\n2\n", "text/csv")},
+    )
+
+    response = client.post(
+        "/api/v1/delimiters/confirm-and-profile",
+        json={"source_id": detected.json()["source_id"], "delimiter": ","},
+    )
+
+    assert response.status_code == 400
+    # Kept, so the user can try another delimiter without uploading again.
+    assert len(stored_files(tmp_path)) == 2
+
+
+def test_excel_source_is_kept_for_profiling_other_sheets(monkeypatch, tmp_path):
+    import io
+    import openpyxl
+
+    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
+    workbook = openpyxl.Workbook()
+    workbook.active.title = "First"
+    workbook.active.append(["a"]); workbook.active.append([1])
+    second = workbook.create_sheet("Second")
+    second.append(["b"]); second.append([2])
+    buffer = io.BytesIO(); workbook.save(buffer)
+
+    uploaded = client.post(
+        "/api/v1/excel/upload",
+        files={"file": ("book.xlsx", buffer.getvalue(), "application/octet-stream")},
+    ).json()
+
+    for sheet in ("First", "Second"):
+        response = client.post(
+            "/api/v1/excel/profile",
+            json={"source_id": uploaded["source_id"], "sheet_name": sheet},
+        )
+        assert response.status_code == 200, response.text
+
+    assert len(stored_files(tmp_path)) == 2
+
+
+def test_old_uploads_are_removed_on_next_upload(monkeypatch, tmp_path):
+    import os
+    import time
+    import uuid
+
+    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
+    monkeypatch.setattr(main, "UPLOAD_RETENTION_SECONDS", 3600)
+
+    old_id, recent_id = str(uuid.uuid4()), str(uuid.uuid4())
+    two_hours_ago = time.time() - 7200
+    for name in (f"{old_id}.csv", f"{old_id}.json", "notes.txt"):
+        (tmp_path / name).write_text("x")
+        os.utime(tmp_path / name, (two_hours_ago, two_hours_ago))
+    for name in (f"{recent_id}.csv", f"{recent_id}.json"):
+        (tmp_path / name).write_text("x")
+
+    upload_pipe_file(monkeypatch, tmp_path)
+    names = stored_files(tmp_path)
+
+    assert f"{old_id}.csv" not in names and f"{old_id}.json" not in names
+    assert f"{recent_id}.csv" in names and f"{recent_id}.json" in names
+    # Files the app did not create are never touched.
+    assert "notes.txt" in names
+
+
+def test_upload_retention_is_read_from_environment(monkeypatch):
+    monkeypatch.setenv("UPLOAD_RETENTION_MINUTES", "5")
+    assert main.read_upload_retention_seconds() == 300
+
+    for value in ("abc", "0", "-1", ""):
+        monkeypatch.setenv("UPLOAD_RETENTION_MINUTES", value)
+        assert main.read_upload_retention_seconds() == main.DEFAULT_UPLOAD_RETENTION_MINUTES * 60
