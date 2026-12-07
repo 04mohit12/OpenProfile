@@ -295,6 +295,11 @@ select { padding: 0 31px 0 11px; }
 .inline-message { margin: 10px 0; color: #747b91; font-size: 11px; line-height: 1.6; }
 .inline-message.error { color: #b44343; }
 .inline-message.success { color: var(--green); }
+.helper-text.error { color: #b44343; font-weight: 600; }
+.helper-text.success { color: var(--green); }
+html[data-theme="dark"] .helper-text.error,
+html[data-theme="dark"] .inline-message.error { color: #ff8a8a; }
+html[data-theme="dark"] .helper-text.success { color: var(--green); }
 
 .results-section { margin-top: 29px; }
 .dataset-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
