@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenProfile Lab: in-browser profiling with DuckDB</title>
+<style>
+  :root { --ink: #1f2335; --muted: #6f758b; --line: #e6e8f0; --accent: #6c5ce7; --bad: #b44343; --ok: #19866b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: #f6f7fb; }
+  main { max-width: 1200px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  .lead { margin: 0 0 18px; color: var(--muted); }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+  select, input[type=file] { font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  button { font: inherit; font-weight: 600; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { margin-top: 12px; color: var(--muted); }
+  #status.error { color: var(--bad); font-weight: 600; }
+  .summary { display: flex; flex-wrap: wrap; gap: 10px; }
+  .metric { min-width: 150px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
+  .metric span { display: block; font-size: 11px; color: var(--muted); }
+  .metric strong { font-size: 18px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 7px 9px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; }
+  th { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.top { white-space: normal; min-width: 260px; color: var(--muted); }
+  .issue { color: var(--bad); font-weight: 600; }
+  .rejects { color: var(--bad); }
+  code { background: #f1f1fb; padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>In-browser profiling with DuckDB <small style="color:var(--muted);font-weight:400">(prototype)</small></h1>
+  <p class="lead">Your file is read by this browser and never uploaded. Only the DuckDB engine is downloaded
+    (about 34&nbsp;MB from cdn.jsdelivr.net the first time, then cached).</p>
+
+  <section class="card">
+    <div class="controls">
+      <label>CSV or TXT file <input type="file" id="file" accept=".csv,.txt"></label>
+      <label>Delimiter
+        <select id="delimiter">
+          <option value="auto">Detect automatically</option>
+          <option value=",">Comma (,)</option>
+          <option value=";">Semicolon (;)</option>
+          <option value="|">Pipe (|)</option>
+          <option value="&#9;">Tab</option>
+          <option value=" ">Space</option>
+          <option value="none">None (single column)</option>
+        </select>
+      </label>
+      <button id="run" disabled>Profile</button>
+    </div>
+    <div id="status" role="status">Loading the DuckDB engine…</div>
+  </section>
+
+  <section class="card" id="summaryCard" hidden>
+    <div class="summary" id="summary"></div>
+    <p id="rejects" class="rejects" hidden></p>
+  </section>
+
+  <section class="card" id="resultsCard" hidden>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Column</th><th>Nulls</th><th>Blanks</th><th>Distinct</th>
+          <th>Min len</th><th>Max len</th><th>Avg len</th><th>Leading/trailing spaces</th><th>Top values</th>
+        </tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+// ------------------------------------------------------------------
+// Engine: pinned DuckDB-WASM release from the CDN. For offline testing,
+// ?engine=/same/site/path serves the same files from this site instead.
+// Only same-site paths are accepted, so a link cannot load foreign code.
+// ------------------------------------------------------------------
+const VERSION = "1.32.0";
+const CDN = `https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@${VERSION}`;
+const engineParam = new URLSearchParams(location.search).get("engine");
+const LOCAL = engineParam && /^\/(?!\/)[\w\-./]+$/.test(engineParam) ? engineParam.replace(/\/$/, "") : null;
+const MODULE_URL = LOCAL ? `${LOCAL}/duckdb-esm-bundle.js` : `${CDN}/+esm`;
+const DIST = LOCAL ? `${LOCAL}/dist` : `${CDN}/dist`;
+
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status");
+const SINGLE_COLUMN = "\u001f";   // a character that never appears in data
+
+function setStatus(text, isError = false) {
+  statusEl.textContent = text;
+  statusEl.classList.toggle("error", isError);
+}
+
+let duckdb, db;
+
+async function startEngine() {
+  duckdb = await import(MODULE_URL);
+  const bundle = await duckdb.selectBundle({
+    mvp: { mainModule: `${DIST}/duckdb-mvp.wasm`, mainWorker: `${DIST}/duckdb-browser-mvp.worker.js` },
+    eh: { mainModule: `${DIST}/duckdb-eh.wasm`, mainWorker: `${DIST}/duckdb-browser-eh.worker.js` },
+  });
+  // Absolute URL so the worker resolves it from inside a blob.
+  const workerSource = new URL(bundle.mainWorker, location.href).href;
+  const workerUrl = URL.createObjectURL(
+    new Blob([`importScripts(${JSON.stringify(workerSource)});`], { type: "text/javascript" })
+  );
+  db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), new Worker(workerUrl));
+  await db.instantiate(new URL(bundle.mainModule, location.href).href);
+  URL.revokeObjectURL(workerUrl);
+}
+
+// ------------------------------------------------------------------
+// Delimiter and header are decided here, never by DuckDB's auto-detection
+// (it silently misread a malformed file and a space-delimited file).
+// ------------------------------------------------------------------
+function splitRecord(line, delimiter) {
+  const fields = [];
+  let field = "", quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') { field += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"' && field === "") quoted = true;
+    else if (ch === delimiter) { fields.push(field); field = ""; }
+    else field += ch;
+  }
+  fields.push(field);
+  return fields;
+}
+
+// Records from the start of the file, keeping quoted line breaks inside a field.
+function firstRecords(text, max = 30) {
+  const records = [];
+  let current = "", quoted = false;
+  for (const ch of text) {
+    if (ch === '"') quoted = !quoted;
+    if (!quoted && (ch === "\n" || ch === "\r")) {
+      if (current.trim() !== "") records.push(current);
+      current = "";
+      if (records.length >= max) break;
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim() !== "" && records.length < max) records.push(current);
+  return records;
+}
+
+const DELIMITER_CANDIDATES = [",", ";", "|", "\t", " "];
+
+function detectDelimiter(records) {
+  // Same preference order as the Python detector; space comes last
+  // because ordinary text contains spaces.
+  for (const delimiter of DELIMITER_CANDIDATES) {
+    const widths = records.map((r) => splitRecord(r, delimiter).length);
+    if (widths[0] > 1 && widths.every((w) => w === widths[0])) return delimiter;
+  }
+  // No delimiter gives every line the same width: the file has bad rows.
+  // Pick the delimiter that splits the header and most lines, so the bad
+  // rows are reported, instead of silently reading each line as one value.
+  for (const delimiter of DELIMITER_CANDIDATES.slice(0, 4)) {
+    const widths = records.map((r) => splitRecord(r, delimiter).length);
+    const matching = widths.filter((w) => w === widths[0]).length;
+    if (widths[0] > 1 && matching / widths.length >= 0.5) return delimiter;
+  }
+  return SINGLE_COLUMN;
+}
+
+function uniqueNames(names) {
+  const seen = new Map();
+  return names.map((raw, index) => {
+    let name = raw.trim() || `column_${index + 1}`;
+    const count = seen.get(name) || 0;
+    seen.set(name, count + 1);
+    if (count) name = `${name}_${count + 1}`;
+    return name;
+  });
+}
+
+const sqlString = (text) => `'${text.replace(/'/g, "''")}'`;
+const sqlIdent = (text) => `"${text.replace(/"/g, '""')}"`;
+const delimiterLabel = (d) => ({ ",": "Comma", ";": "Semicolon", "|": "Pipe", "\t": "Tab", " ": "Space" }[d] || "None (single column)");
+
+// ------------------------------------------------------------------
+// Profiling
+// ------------------------------------------------------------------
+async function profile(file, chosenDelimiter) {
+  const started = performance.now();
+  const head = (await file.slice(0, 64 * 1024).text()).replace(/^﻿/, "");
+  const records = firstRecords(head);
+  if (!records.length) throw new Error("The file is empty.");
+
+  const delimiter = chosenDelimiter === "auto" ? detectDelimiter(records)
+    : chosenDelimiter === "none" ? SINGLE_COLUMN : chosenDelimiter;
+  const columns = uniqueNames(splitRecord(records[0], delimiter));
+
+  await db.dropFile("input.csv").catch(() => {});
+  await db.registerFileHandle("input.csv", file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);
+  const conn = await db.connect();
+
+  try {
+    const columnSpec = (names) => "{" + names.map((c) => `${sqlString(c)}: 'VARCHAR'`).join(", ") + "}";
+    const readCsv = (names, strict, extra = "") => `read_csv('input.csv',
+        delim = ${sqlString(delimiter)}, header = true, auto_detect = false,
+        quote = '"', escape = '"', columns = ${columnSpec(names)},
+        strict_mode = ${strict}, store_rejects = true${extra})`;
+
+    setStatus("Reading the file…");
+    await conn.query("DROP TABLE IF EXISTS data");
+
+    // Strict mode rejects rows with the wrong number of fields (listed below).
+    // It also refuses files that mix line endings; for those, read again
+    // without it and separately count rows with too many fields, which the
+    // relaxed parser would otherwise cut short without saying so.
+    let relaxed = false, extraFieldRows = 0;
+    try {
+      await conn.query(`CREATE TABLE data AS SELECT * FROM ${readCsv(columns, true)}`);
+    } catch (error) {
+      if (!/strict_mode|invalid state/i.test(String(error.message || error))) throw error;
+      relaxed = true;
+      await conn.query(`CREATE TABLE data AS SELECT * FROM ${readCsv(columns, false)}`);
+      const sentinel = "__openprofile_extra_field__";
+      extraFieldRows = Number((await conn.query(
+        `SELECT count(*) AS n FROM ${readCsv([...columns, sentinel], false, ", null_padding = true")}
+         WHERE ${sqlIdent(sentinel)} IS NOT NULL`)).toArray()[0].toJSON().n);
+    }
+    const loaded = performance.now();
+
+    setStatus("Profiling columns…");
+    // Whitespace = space, tab, line feed, carriage return, vertical tab, form feed.
+    // trim() with these characters is much faster than regular expressions.
+    const WS = "' ' || chr(9) || chr(10) || chr(13) || chr(11) || chr(12)";
+    const parts = ["count(*) AS total_rows"];
+    columns.forEach((name, i) => {
+      const c = sqlIdent(name);
+      const trimmed = `trim(${c}, ${WS})`;
+      parts.push(
+        `count(*) FILTER (WHERE ${c} IS NULL) AS n${i}`,
+        `count(*) FILTER (WHERE ${c} IS NOT NULL AND ${trimmed} = '') AS b${i}`,
+        `count(DISTINCT ${c}) AS d${i}`,
+        `min(length(${c})) AS mn${i}`, `max(length(${c})) AS mx${i}`, `avg(length(${c})) AS av${i}`,
+        `count(*) FILTER (WHERE ${trimmed} <> '' AND ${c} <> ${trimmed}) AS lt${i}`,
+      );
+    });
+    const stats = (await conn.query(`SELECT ${parts.join(", ")} FROM data`)).toArray()[0].toJSON();
+
+    // Top 5 values per column: one small query each on the in-memory table.
+    const topRows = [];
+    for (const name of columns) {
+      const c = sqlIdent(name);
+      const rows = (await conn.query(`SELECT ${c} AS val, count(*) AS n FROM data
+          WHERE ${c} IS NOT NULL GROUP BY ${c} ORDER BY n DESC, val LIMIT 5`)).toArray();
+      for (const row of rows) topRows.push({ col: name, ...row.toJSON() });
+    }
+
+    const rejects = (await conn.query(
+      "SELECT line, error_type, csv_line FROM reject_errors ORDER BY line LIMIT 5")).toArray().map((r) => r.toJSON());
+    const rejectCount = Number((await conn.query("SELECT count(*) AS n FROM reject_errors")).toArray()[0].toJSON().n);
+
+    const num = (v) => (v === null || v === undefined ? null : Number(v));
+    const result = {
+      engine: `duckdb-wasm ${VERSION}`,
+      delimiter: delimiterLabel(delimiter),
+      total_rows: num(stats.total_rows),
+      total_columns: columns.length,
+      seconds_read: (loaded - started) / 1000,
+      seconds_total: (performance.now() - started) / 1000,
+      rejected_rows: rejectCount + extraFieldRows,
+      extra_field_rows: extraFieldRows,
+      relaxed_parsing: relaxed,
+      rejected_examples: rejects.map((r) => ({ line: num(r.line), error: String(r.error_type), text: String(r.csv_line) })),
+      columns: columns.map((name, i) => ({
+        name,
+        null_count: num(stats[`n${i}`]),
+        blank_count: num(stats[`b${i}`]),
+        distinct_count: num(stats[`d${i}`]),
+        min_length: num(stats[`mn${i}`]),
+        max_length: num(stats[`mx${i}`]),
+        avg_length: stats[`av${i}`] === null ? null : Math.round(Number(stats[`av${i}`]) * 100) / 100,
+        leading_trailing_space_count: num(stats[`lt${i}`]),
+        top_values: topRows.filter((r) => r.col === name).map((r) => ({ value: r.val, count: num(r.n) })),
+      })),
+    };
+    await conn.query("DROP TABLE IF EXISTS data");
+    return result;
+  } finally {
+    await conn.close();
+    await db.dropFile("input.csv").catch(() => {});
+  }
+}
+
+// ------------------------------------------------------------------
+// Rendering
+// ------------------------------------------------------------------
+const fmt = (n) => (n === null || n === undefined ? "–" : Number(n).toLocaleString("en-IN"));
+
+function render(result, fileName) {
+  $("summary").replaceChildren(...[
+    ["File", fileName], ["Rows", fmt(result.total_rows)], ["Columns", fmt(result.total_columns)],
+    ["Delimiter", result.delimiter], ["Time", `${result.seconds_total.toFixed(1)} s`],
+  ].map(([label, value]) => {
+    const box = document.createElement("div"); box.className = "metric";
+    const span = document.createElement("span"); span.textContent = label;
+    const strong = document.createElement("strong"); strong.textContent = value;
+    box.append(span, strong); return box;
+  }));
+
+  const rejectsEl = $("rejects");
+  rejectsEl.hidden = !result.rejected_rows;
+  if (result.rejected_rows) {
+    const examples = result.rejected_examples.map((r) => `line ${r.line}: ${r.error.toLowerCase().replace(/_/g, " ")}`);
+    if (result.extra_field_rows) examples.push(`${fmt(result.extra_field_rows)} row(s) with too many fields`);
+    rejectsEl.textContent = `${fmt(result.rejected_rows)} row(s) had the wrong number of fields. ` +
+      `Rows with too few fields are NOT included in these numbers` +
+      (result.extra_field_rows ? "; rows with too many fields are included without their extra fields" : "") +
+      `. ${examples.join("; ")}`;
+  }
+
+  $("results").replaceChildren(...result.columns.map((c) => {
+    const tr = document.createElement("tr");
+    const cells = [
+      [c.name, ""], [fmt(c.null_count), "num"], [fmt(c.blank_count), "num"], [fmt(c.distinct_count), "num"],
+      [fmt(c.min_length), "num"], [fmt(c.max_length), "num"], [c.avg_length ?? "–", "num"],
+      [fmt(c.leading_trailing_space_count), "num" + (c.leading_trailing_space_count ? " issue" : "")],
+      [c.top_values.map((t) => `${t.value === "" ? "(blank)" : t.value} × ${fmt(t.count)}`).join(" · "), "top"],
+    ];
+    for (const [text, cls] of cells) {
+      const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td);
+    }
+    return tr;
+  }));
+  $("summaryCard").hidden = false;
+  $("resultsCard").hidden = false;
+}
+
+// ------------------------------------------------------------------
+$("file").addEventListener("change", () => { $("run").disabled = !db || !$("file").files.length; });
+$("run").addEventListener("click", async () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  $("run").disabled = true;
+  try {
+    const result = await profile(file, $("delimiter").value);
+    window.__profile = result;     // read by automated accuracy tests
+    render(result, file.name);
+    setStatus(`Done in ${result.seconds_total.toFixed(1)} s. Nothing was uploaded.`);
+  } catch (error) {
+    window.__profileError = String(error.message || error);
+    setStatus(`Could not profile the file: ${window.__profileError}`, true);
+  } finally {
+    $("run").disabled = false;
+  }
+});
+
+startEngine()
+  .then(() => { setStatus("Ready. Choose a file. It stays on this computer."); $("run").disabled = !$("file").files.length; window.__engineReady = true; })
+  .catch((error) => { window.__engineError = String(error); setStatus(`Could not load the DuckDB engine: ${error}`, true); });
+</script>
+</body>
+</html>
