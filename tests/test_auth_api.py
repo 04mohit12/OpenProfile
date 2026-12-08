@@ -162,3 +162,48 @@ def test_session_lookup_database_failure_fails_closed(monkeypatch):
     result = auth_service.get_session_email(token)
 
     assert result is None
+
+
+# --------------------------------------------------
+# Login database unreachable (e.g. a network that blocks port 5432)
+# --------------------------------------------------
+
+import psycopg  # noqa: E402
+
+DATABASE_DOWN = psycopg.OperationalError(
+    "connection timeout expired\nMultiple connection attempts failed. All failures were:\n"
+    "- host: 'ep-example-pooler.example.neon.tech', port: None, hostaddr: '192.0.2.1': connection timeout expired"
+)
+
+
+def _database_down(*args, **kwargs):
+    raise DATABASE_DOWN
+
+
+def _assert_clear_database_message(response):
+    assert response.status_code == 503
+    detail = response.json()["detail"]
+    assert "login database" in detail.lower()
+    assert "5432" in detail                     # tells the user what to check
+    assert "neon.tech" not in response.text      # no hostnames or raw errors
+    assert "timeout expired" not in response.text
+
+
+def test_request_otp_reports_an_unreachable_database_clearly(monkeypatch):
+    monkeypatch.setattr(auth_service, "request_otp", _database_down)
+    response = client.post("/api/v1/auth/request-otp", json={"email": "approved@example.com"})
+    _assert_clear_database_message(response)
+
+
+def test_verify_otp_reports_an_unreachable_database_clearly(monkeypatch):
+    monkeypatch.setattr(auth_service, "verify_otp", _database_down)
+    response = client.post("/api/v1/auth/verify-otp", json={"email": "approved@example.com", "otp": "123456"})
+    _assert_clear_database_message(response)
+
+
+def test_session_creation_reports_an_unreachable_database_clearly(monkeypatch):
+    monkeypatch.setattr(auth_service, "verify_otp", lambda email, otp: True)
+    monkeypatch.setattr(auth_service, "create_session", _database_down)
+    response = client.post("/api/v1/auth/verify-otp", json={"email": "approved@example.com", "otp": "123456"})
+    _assert_clear_database_message(response)
+    client.cookies.clear()

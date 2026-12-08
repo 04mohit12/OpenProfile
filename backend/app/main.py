@@ -1,12 +1,14 @@
 
 from pathlib import Path
 import json
+import logging
 import os
 import tempfile
 import time
 import uuid
 
 import polars as pl
+import psycopg
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -208,6 +210,20 @@ def get_authenticated_email(request: Request) -> str:
 # Authentication routes
 # --------------------------------------------------
 
+logger = logging.getLogger("openprofile.auth")
+
+# Shown when the login database cannot be reached. The real error (with
+# host names) goes to the server log only.
+DATABASE_UNREACHABLE_DETAIL = (
+    "Can't reach the login database. Your network may be blocking "
+    "database connections (port 5432): try another network, or the hosted app."
+)
+
+
+def database_unreachable(exc: Exception) -> HTTPException:
+    logger.error("Login database unreachable: %s", exc)
+    return HTTPException(status_code=503, detail=DATABASE_UNREACHABLE_DETAIL)
+
 @app.post("/api/v1/auth/request-otp")
 def request_login_otp(
     payload: OTPRequest,
@@ -220,6 +236,8 @@ def request_login_otp(
 
     try:
         auth_service.request_otp(payload.email, client_ip)
+    except psycopg.Error as exc:
+        raise database_unreachable(exc) from None
     except ValueError as exc:
         raise HTTPException(
             status_code=429,
@@ -252,6 +270,8 @@ def verify_login_otp(
             payload.email,
             payload.otp,
         )
+    except psycopg.Error as exc:
+        raise database_unreachable(exc) from None
     except Exception:
         raise HTTPException(
             status_code=503,
@@ -267,6 +287,8 @@ def verify_login_otp(
 
     try:
         token = auth_service.create_session(payload.email)
+    except psycopg.Error as exc:
+        raise database_unreachable(exc) from None
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(
             status_code=503,
