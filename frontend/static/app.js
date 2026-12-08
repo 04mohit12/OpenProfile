@@ -286,6 +286,7 @@ const el = {
   detailsEmpty: $("detailsEmpty"),
   detailsContent: $("detailsContent"),
   detailColumnName: $("detailColumnName"),
+  detailComment: $("detailComment"),
   detailColumnType: $("detailColumnType"),
   detailNullCount: $("detailNullCount"),
   detailBlankCount: $("detailBlankCount"),
@@ -1715,6 +1716,15 @@ function showColumnDetails(column) {
   // Column name and inferred data type
   el.detailColumnName.textContent = column.name;
   el.detailColumnType.textContent = column.displayType;
+
+  // The same narrative as the Comments column of the Excel export.
+  if (el.detailComment) {
+    const text = column.raw && window.OpenProfileExport
+      ? OpenProfileExport.comment(column.raw, Number(state.profile?.total_rows) || 0)
+      : "";
+    el.detailComment.textContent = text;
+    el.detailComment.classList.toggle("hidden", !text);
+  }
 
   // NULL, blank, distinct and non-NULL counts
   el.detailNullCount.textContent = formatNumber(column.nullCount);

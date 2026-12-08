@@ -382,6 +382,9 @@ th:first-child, td:first-child { padding-left: 20px; }
 .detail-section h4 { margin: 0 0 9px; font-size: 12px; }
 .detail-section .detail-grid { margin-top: 0; }
 .detail-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.detail-comment { margin: -6px 0 16px; padding: 10px 12px; border-radius: 8px; background: #f6f5ff; color: #4b4f66; font-size: 11px; line-height: 1.6; }
+.detail-comment.hidden { display: none; }
+html[data-theme="dark"] .detail-comment { background: var(--surface-soft); color: var(--text); }
 .detail-badges:empty { display: none; }
 .detail-badge { padding: 3px 7px; border-radius: 5px; font-size: 9px; font-weight: 700; }
 .badge-warning { background: var(--amber-soft); color: var(--amber); }

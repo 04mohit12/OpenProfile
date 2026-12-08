@@ -193,3 +193,10 @@ def test_export_has_year_and_flag_rows():
     flag = next(r[2] for r in found["Bpmflag"] if r[1] == "Values other than Y / N")
     assert flag.startswith("1\nO : 1")
     assert "Flag column (Y/N): 1 value is something else (O 1)." in found["Bpmflag"][0][8]
+
+
+def test_inspector_shows_the_same_comment_as_the_export():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert '<p class="detail-comment hidden" id="detailComment"' in html
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "OpenProfileExport.comment(column.raw, Number(state.profile?.total_rows) || 0)" in js
