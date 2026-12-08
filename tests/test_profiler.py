@@ -909,3 +909,26 @@ def test_two_digit_years_are_not_guessed():
 
 def test_compact_dates_need_exactly_eight_digits():
     assert _column(["2021125", "2020201"], "value_date")["inferred_type"] != "Date"
+
+
+def test_top_value_ties_are_listed_in_value_order():
+    # 30 distinct values, each appearing twice: the top 10 must always be
+    # the 10 smallest values in order, not a random pick that changes per run.
+    values = [f"V{index:02d}" for index in range(29, -1, -1)] * 2
+    column = _column(values, "code")
+
+    assert [item["value"] for item in column["top_values"]] == [f"V{index:02d}" for index in range(10)]
+
+
+def test_top_values_sorted_by_count_then_value():
+    column = _column(["b", "a", "c", "c", "b", "d", "d", "d"], "city")
+
+    assert [(item["value"], item["count"]) for item in column["top_values"]] == [
+        ("d", 3), ("b", 2), ("c", 2), ("a", 1),
+    ]
+
+
+def test_placeholder_value_ties_are_listed_in_value_order():
+    column = _column(["TBD", "N/A", "-", "NULL", "?", "Chennai"], "city")
+
+    assert [item["value"] for item in column["placeholder_values"]] == ["-", "?", "N/A", "NULL", "TBD"]

@@ -420,9 +420,12 @@ def calculate_text_quality(
 
     placeholder_values: list[dict[str, Any]] = []
     if placeholder_mask.any():
-        counts = stripped.filter(placeholder_mask).value_counts(sort=True)
+        counts = (
+            stripped.filter(placeholder_mask).rename("value").value_counts()
+            .sort(["count", "value"], descending=[True, False])
+        )
         placeholder_values = [
-            {"value": str(row[counts.columns[0]]), "count": int(row["count"])}
+            {"value": str(row["value"]), "count": int(row["count"])}
             for row in counts.to_dicts()
         ]
 
@@ -803,14 +806,16 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
         all_values_listed = 0 < distinct_count <= LOW_CARDINALITY_LIMIT
 
         if filled_count:
+            # Ties are ordered by value so the list is the same on every run.
             counts_df = (
-                non_null.value_counts(sort=True)
+                non_null.rename("value").value_counts()
+                .sort(["count", "value"], descending=[True, False])
                 .head(LOW_CARDINALITY_LIMIT if all_values_listed else TOP_VALUE_LIMIT)
             )
 
             top_values = [
                 {
-                    "value": str(row[name]),
+                    "value": str(row["value"]),
                     "count": int(row["count"]),
                     "percentage": round(int(row["count"]) / row_count * 100, 2),
                 }
