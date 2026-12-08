@@ -932,3 +932,20 @@ def test_placeholder_value_ties_are_listed_in_value_order():
     column = _column(["TBD", "N/A", "-", "NULL", "?", "Chennai"], "city")
 
     assert [item["value"] for item in column["placeholder_values"]] == ["-", "?", "N/A", "NULL", "TBD"]
+
+
+def test_year_zero_dates_do_not_crash_profiling():
+    column = _column(["0000-01-01", "2020-05-05", "0999-03-04"], "value_date")
+
+    assert column["inferred_type"] == "Date"
+    assert column["date_min"] == "0000-01-01"
+    assert column["date_max"] == "2020-05-05"
+    assert column["dummy_date_count"] == 2
+
+
+def test_year_zero_datetimes_do_not_crash_profiling():
+    column = _column(["0000-01-01 10:00:00", "2020-05-05 08:30:59"], "created_at")
+
+    assert column["inferred_type"] == "Datetime"
+    assert column["date_min"] == "0000-01-01 10:00:00"
+    assert column["date_max"] == "2020-05-05 08:30:59"

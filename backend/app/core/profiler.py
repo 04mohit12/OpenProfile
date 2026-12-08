@@ -233,17 +233,17 @@ def calculate_date_statistics(
 
     dummy_mask = (days.dt.year() < 1900) | days.is_in(list(DUMMY_DATES))
 
-    def as_text(value: Any) -> str:
-        # isoformat zero-pads years such as 0001 on every platform.
-        if kind == "Date":
-            return value.isoformat()
-        return value.isoformat(sep=" ", timespec="seconds")
+    # Formatted by Polars, not Python: Python dates cannot hold year 0, and a
+    # value such as 0000-01-01 would otherwise crash the whole profile.
+    # Fixed-width text sorts in date order, so min/max of the text is exact.
+    text_format = "%Y-%m-%d" if kind == "Date" else "%Y-%m-%d %H:%M:%S"
+    as_text = parsed.dt.strftime(text_format)
 
     result.update({
         "date_format": describe_date_format(temporal_format),
         "date_format_ambiguous": ambiguous,
-        "date_min": as_text(parsed.min()),
-        "date_max": as_text(parsed.max()),
+        "date_min": as_text.min(),
+        "date_max": as_text.max(),
         "future_date_count": int((days > today).sum() or 0),
         "dummy_date_count": int(dummy_mask.sum() or 0),
     })
