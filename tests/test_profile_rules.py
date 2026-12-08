@@ -426,3 +426,226 @@ def test_browser_key_search_matches_python_when_limits_are_hit(monkeypatch, trip
     payload["limits"] = {"tripleColumnLimit": triple_limit, "maxFullChecks": full_checks}
     assert analysis["search_complete"] is False
     assert_same_keys(analysis, run_find_keys(payload))
+
+
+# --------------------------------------------------
+# Column relationships: the browser's search (findRelationships) must give
+# the same answer as profiler.calculate_relationships.
+# --------------------------------------------------
+
+REL_FIELDS = ("name", "inferred_type", "null_count", "blank_count", "trimmed_distinct_count", "avg_length")
+
+FIND_RELATIONSHIPS_JS = """
+const rows = input.rows, total = rows.length;
+const sizes = [input.sample ?? rules.REL_SAMPLE_ROWS, input.second ?? rules.REL_SECOND_SAMPLE_ROWS];
+const frames = [Math.min(total, sizes[0])];
+if (total > sizes[0]) frames.push(Math.min(total, sizes[1]));
+if (total > sizes[1]) frames.push(total);
+const filled = (v) => v !== null && v !== undefined;
+const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+return rules.findRelationships({
+  columns: input.columns, rowCount: input.rowCount, rowsChecked: total, stages: frames.length, limits: input.limits ?? {},
+  stageCounts: async (stage, a, candidates) => candidates.map((b) => {
+    const seen = new Map(), n = new Map(); let r = 0;
+    for (const row of rows.slice(0, frames[stage])) {
+      if (!filled(row[a])) continue;
+      if (!seen.has(row[a])) { seen.set(row[a], new Set()); n.set(row[a], 0); }
+      if (filled(row[b])) { seen.get(row[a]).add(row[b]); n.set(row[a], n.get(row[a]) + 1); r += 1; }
+    }
+    let v = 0, d = 0, t = 0;
+    for (const [value, set] of seen) { if (set.size > 1) v += 1; if (set.size >= 1) d += 1; if (n.get(value) >= 2) t += 1; }
+    return { v, d, t, r };
+  }),
+  squares: async (a, b) => {
+    const count = (key) => { const m = new Map(); for (const row of rows) { if (!filled(row[a]) || !filled(row[b])) continue;
+      const k = key(row); m.set(k, (m.get(k) || 0) + 1); } let s = 0; for (const c of m.values()) s += c * c; return s; };
+    return { a: count((row) => JSON.stringify([row[a]])), ab: count((row) => JSON.stringify([row[a], row[b]])),
+      b: count((row) => JSON.stringify([row[b]])) };
+  },
+  examples: async (a, b) => {
+    const pairs = new Map();
+    for (const row of rows) {
+      if (!filled(row[a]) || !filled(row[b])) continue;
+      if (!pairs.has(row[a])) pairs.set(row[a], new Map());
+      const m = pairs.get(row[a]); m.set(row[b], (m.get(row[b]) || 0) + 1);
+    }
+    return [...pairs.entries()].filter(([, m]) => m.size > 1)
+      .map(([value, m]) => ({ value, m, rows: [...m.values()].reduce((s, n) => s + n, 0) }))
+      .sort((x, y) => (y.rows - x.rows) || cmp(x.value, y.value)).slice(0, rules.REL_EXAMPLE_LIMIT)
+      .map(({ value, m, rows }) => ({ value: String(value), rows, dependents: [...m.entries()]
+        .sort((x, y) => (y[1] - x[1]) || cmp(x[0], y[0])).slice(0, rules.REL_EXAMPLE_LIMIT)
+        .map(([dv, n]) => ({ value: String(dv), rows: n })) }));
+  },
+});
+"""
+
+
+def rel_payload(df, result):
+    def clean(value):
+        if isinstance(value, str):
+            value = value.strip()
+            return value if value else None
+        return value
+    rows = [{name: clean(value) for name, value in row.items()} for row in df.unique(maintain_order=True).to_dicts()]
+    columns = [{field: column[field] for field in REL_FIELDS} for column in result["columns"]]
+    return {"columns": columns, "rows": rows, "rowCount": df.height}
+
+
+def run_find_relationships_many(payloads):
+    script = (
+        "const rules = require(process.argv[1]);"
+        "const inputs = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        f"const one = async (input) => {{ {FIND_RELATIONSHIPS_JS} }};"
+        "(async () => { const out = []; for (const input of inputs) out.push(await one(input)); return out; })()"
+        ".then((output) => process.stdout.write(JSON.stringify(output)));"
+    )
+    result = subprocess.run(
+        [NODE, "-e", script, str(RULES)], input=json.dumps(payloads),
+        capture_output=True, text=True, encoding="utf-8", check=True,
+    )
+    return json.loads(result.stdout)
+
+
+RANDOM_REL_CASES = 80
+
+
+def random_rel_table(seed):
+    rng = random.Random(seed)
+    rows = rng.randint(2, 300)
+    codes = [str(rng.randrange(rng.choice([2, 4, 8, 40, 40]))) for _ in range(rows)]
+    data = {"branch_code": codes}
+    data["branch_name"] = [f"B{c}" for c in codes]
+    for _ in range(rng.randint(0, 2)):           # a few wrong names (another spelling)
+        i = rng.randrange(rows)
+        data["branch_name"][i] = rng.choice(["X", f"b{codes[i]}"])
+    data["region"] = [str(int(c) % 3) for c in codes]
+    data["channel"] = [rng.choice(["A", "B", "C"]) for _ in range(rows)]
+    data["amount"] = [f"{rng.randint(0, 99)}.5" for _ in range(rows)]
+    for name in rng.sample(list(data), rng.randint(0, 2)):   # some missing and padded values
+        for i in range(rows):
+            if rng.random() < 0.1:
+                data[name][i] = rng.choice([None, "", " " + str(data[name][i] or "") + " "])
+    chosen = rng.sample(list(data), rng.randint(2, len(data)))
+    return pl.DataFrame({name: data[name] for name in chosen}, schema={name: pl.String for name in chosen})
+
+
+@functools.lru_cache(maxsize=1)
+def random_rel_results():
+    cases = {}
+    for seed in range(RANDOM_REL_CASES):
+        df = random_rel_table(seed)
+        result = profiler.profile_dataframe(df)
+        if result["relationships"] is not None:
+            cases[seed] = (result["relationships"], rel_payload(df, result))
+    browser = run_find_relationships_many([payload for _, payload in cases.values()])
+    return {seed: (case[0], out) for (seed, case), out in zip(cases.items(), browser)}
+
+
+@needs_node
+@pytest.mark.parametrize("seed", range(RANDOM_REL_CASES))
+def test_browser_relationships_match_python_on_random_tables(seed):
+    results = random_rel_results()
+    if seed in results:
+        python, browser = results[seed]
+        assert browser == python
+
+
+@needs_node
+def test_random_relationship_tables_cover_rules_and_exceptions():
+    found = [python for python, _ in random_rel_results().values()]
+    assert sum(bool(r["rules"]) for r in found) >= 20
+    assert sum(bool(r["exceptions"]) for r in found) >= 3
+
+
+@needs_node
+@pytest.mark.parametrize("sample, second", [(4, 8), (1, 2), (8, 100_000)])
+def test_browser_relationships_match_python_with_small_samples(monkeypatch, sample, second):
+    monkeypatch.setattr(profiler, "REL_SAMPLE_ROWS", sample)
+    monkeypatch.setattr(profiler, "REL_SECOND_SAMPLE_ROWS", second)
+    codes = [f"{i:02d}" for i in range(6) for _ in range(4)]
+    names = [f"N{c}" for c in codes]
+    names[-1] = "WRONG"
+    df = pl.DataFrame({"code": codes, "label": names, "grp": [c[-1] for c in codes]})
+    result = profiler.profile_dataframe(df)
+    payload = rel_payload(df, result) | {"sample": sample, "second": second}
+    assert run_find_relationships_many([payload])[0] == result["relationships"]
+
+
+@needs_node
+def test_browser_relationships_match_python_when_columns_are_limited(monkeypatch):
+    monkeypatch.setattr(profiler, "REL_MAX_COLUMNS", 2)
+    df = random_rel_table(3)
+    result = profiler.profile_dataframe(df)
+    payload = rel_payload(df, result) | {"limits": {"maxColumns": 2}}
+    assert run_find_relationships_many([payload])[0] == result["relationships"]
+
+
+@needs_node
+def test_relationship_constants_match_python():
+    got = run_js("return [rules.REL_MAX_COLUMNS, rules.REL_SAMPLE_ROWS, rules.REL_SECOND_SAMPLE_ROWS,"
+                 " rules.REL_EXCEPTION_PERCENTAGE, rules.REL_RULE_LIMIT, rules.REL_EXCEPTION_LIMIT,"
+                 " rules.REL_EXAMPLE_LIMIT, rules.REL_DETERMINANT_MAX_AVG_LENGTH, rules.REL_EVIDENCE_FACTOR,"
+                 " rules.REL_MIN_TESTED_VALUES, rules.REL_MIN_GROUP_TESTED_VALUES];", None)
+    assert got == [profiler.REL_MAX_COLUMNS, profiler.REL_SAMPLE_ROWS, profiler.REL_SECOND_SAMPLE_ROWS,
+                   profiler.REL_EXCEPTION_PERCENTAGE, profiler.REL_RULE_LIMIT, profiler.REL_EXCEPTION_LIMIT,
+                   profiler.REL_EXAMPLE_LIMIT, profiler.REL_DETERMINANT_MAX_AVG_LENGTH,
+                   profiler.REL_EVIDENCE_FACTOR, profiler.REL_MIN_TESTED_VALUES,
+                   profiler.REL_MIN_GROUP_TESTED_VALUES]
+
+
+@needs_node
+@pytest.mark.parametrize("args", [
+    (0, 0, 0, 0), (90, 270, 270, 1350), (24, 48, 48, 488), (120, 360, 356, 2372),
+    (600000, 3_600_000_000, 3_599_000_000, 120_000_000_000), (5, 7, 5, 13),
+])
+def test_evidence_test_matches_python_with_big_numbers(args):
+    assert run_js("return rules.hasEvidence(...input);", list(args)) == profiler.has_evidence(*args)
+
+
+def edge_relationship_tables():
+    """The hand-built cases from test_profiler.py: chance agreement, values
+    tested 4 vs 5, a rule with exceptions, missing and padded values."""
+    def branches(n_codes=30, rows_per_code=3):
+        codes = [f"{i:03d}" for i in range(n_codes) for _ in range(rows_per_code)]
+        return {"branch_code": codes, "branch_name": [f"Branch {c}" for c in codes],
+                "region": [f"R{int(c) % 6}" for c in codes],
+                "channel": [["A", "B", "C"][i % 3] for i in range(len(codes))],
+                "txn_no": [str(i) for i in range(len(codes))]}
+    tables = []
+    for tested in (3, 4, 5):
+        data = branches(rows_per_code=1)
+        for i in range(tested):
+            for _ in range(8):
+                data["branch_code"].append(f"{i:03d}"); data["branch_name"].append(f"Branch {i:03d}")
+                data["region"].append(f"R{i % 6}"); data["channel"].append("A")
+                data["txn_no"].append(str(len(data["txn_no"])))
+        tables.append(data)
+    data = branches(n_codes=40); data["region"][1] = "r0"; tables.append(data)
+    data = branches(); data["branch_code"][0] = " 000 "; data["region"][1] = None; data["region"][2] = "  "
+    tables.append(data)
+    tables.append({"city": [f"C{i}" for i in range(12) for _ in range(2)], "gender": ["F"] * 22 + ["M", "M"],
+                   "txn_no": [str(i) for i in range(24)]})
+    data = branches()
+    data["customer_type_code"] = ["D" if int(c) % 2 else "H" for c in data["branch_code"]]
+    data["customer_type"] = ["Doctor" if t == "D" else "Hospital" for t in data["customer_type_code"]]
+    tables.append(data)
+    data = branches(rows_per_code=1)
+    data["addr"] = [f"A{i}" for i in range(30)]; data["loc"] = [f"L{i}" for i in range(30)]
+    for _ in range(10):
+        for name, value in (("branch_code", "000"), ("branch_name", "Branch 000"), ("region", "R0"),
+                            ("channel", "A"), ("addr", "A0"), ("loc", "L0")):
+            data[name].append(value)
+        data["txn_no"].append(str(len(data["txn_no"])))
+    tables.append(data)
+    return [pl.DataFrame(t, schema={k: pl.String for k in t}) for t in tables]
+
+
+@needs_node
+def test_browser_relationships_match_python_on_edge_tables():
+    payloads, expected = [], []
+    for df in edge_relationship_tables():
+        result = profiler.profile_dataframe(df)
+        payloads.append(rel_payload(df, result))
+        expected.append(result["relationships"])
+    assert run_find_relationships_many(payloads) == expected
+    assert any(r["rules"] for r in expected) and any(r["exceptions"] for r in expected)

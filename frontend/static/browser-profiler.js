@@ -788,6 +788,98 @@ async function keyAnalysis(conn, profiled, totalRows, distinctRows) {
   };
 }
 
+// ------------------------------------------------------------------
+// Column relationships (A -> B), with the same rules and order as the main
+// app (R.findRelationships). Counted on distinct rows (dr), in file order.
+// ------------------------------------------------------------------
+const REL_BATCH = 30;   // dependents counted per query
+
+async function relationships(conn, profiled, totalRows, distinctRows) {
+  if (totalRows < 2 || profiled.length < 2 || distinctRows < 2) return null;
+  const considered = profiled.filter(R.canBeDependent).map((c) => c.name).slice(0, R.REL_MAX_COLUMNS);
+  const index = new Map(considered.map((name, i) => [name, i]));
+  const byName = new Map(profiled.map((c) => [c.name, c]));
+  // Trim only where a column has surrounding spaces or blanks (slow here);
+  // a blank value counts as missing.
+  const textOf = (name) => {
+    const c = byName.get(name);
+    const x = c.leading_trailing_space_count || c.blank_count ? `trim(data.${sqlIdent(name)}, ${WS})` : `data.${sqlIdent(name)}`;
+    return `CASE WHEN ${x} = '' THEN NULL ELSE ${x} END`;
+  };
+  // rc: one row per distinct row (r = its first row), each value as a 64-bit
+  // hash; a column whose hashes are fewer than its values (two values share
+  // a hash) keeps its text instead, so every count is exact.
+  const build = async (textFor) => conn.query(`CREATE OR REPLACE TEMP TABLE rc AS
+    SELECT data.rowid AS r${considered.map((name, i) => `, ${textFor.has(i) ? textOf(name) : `hash(${textOf(name)})`} AS h${i}`).join("")}
+    FROM data WHERE data.rowid IN (SELECT first_row FROM dr)`);
+  await build(new Set());
+  const hashed = (await conn.query(`SELECT ${considered.map((_, i) => `count(DISTINCT h${i}) AS c${i}`).join(", ")} FROM rc`))
+    .toArray()[0].toJSON();
+  const textFor = new Set(considered.map((_, i) => i)
+    .filter((i) => Number(hashed[`c${i}`]) !== byName.get(considered[i]).trimmed_distinct_count));
+  if (textFor.size) await build(textFor);
+
+  // Stages: the first REL_SAMPLE_ROWS distinct rows, the first
+  // REL_SECOND_SAMPLE_ROWS, then all of them (only as many as needed).
+  const cutoffs = [];
+  for (const size of [R.REL_SAMPLE_ROWS, R.REL_SECOND_SAMPLE_ROWS]) {
+    if (distinctRows > size) {
+      cutoffs.push(Number((await conn.query(`SELECT first_row FROM dr ORDER BY first_row LIMIT 1 OFFSET ${size - 1}`))
+        .toArray()[0].toJSON().first_row));
+    }
+  }
+  const stages = Math.min(3, cutoffs.length + 1);
+  const limitFor = (stage) => (stage === stages - 1 ? null : cutoffs[stage]);
+
+  async function stageCounts(stage, a, candidates) {
+    const out = [];
+    const ha = `h${index.get(a)}`;
+    const where = limitFor(stage) === null ? "" : ` AND r <= ${limitFor(stage)}`;
+    for (let start = 0; start < candidates.length; start += REL_BATCH) {
+      const batch = candidates.slice(start, start + REL_BATCH).map((b) => `h${index.get(b)}`);
+      const row = (await conn.query(`SELECT ${batch.map((_, i) => `count(*) FILTER (WHERE k${i} > 1) AS v${i},
+          count(*) FILTER (WHERE k${i} >= 1) AS d${i}, count(*) FILTER (WHERE n${i} >= 2) AS t${i},
+          coalesce(sum(n${i}), 0) AS r${i}`).join(", ")}
+        FROM (SELECT ${batch.map((hb, i) => `count(DISTINCT ${hb}) AS k${i}, count(${hb}) AS n${i}`).join(", ")}
+              FROM rc WHERE ${ha} IS NOT NULL${where} GROUP BY ${ha})`)).toArray()[0].toJSON();
+      batch.forEach((_, i) => out.push({ v: Number(row[`v${i}`]), d: Number(row[`d${i}`]), t: Number(row[`t${i}`]), r: Number(row[`r${i}`]) }));
+    }
+    return out;
+  }
+
+  async function squares(a, b) {
+    const [ha, hb] = [`h${index.get(a)}`, `h${index.get(b)}`];
+    const sum = (keys) => `(SELECT coalesce(sum(c * c), 0) FROM (SELECT count(*) AS c FROM rc
+      WHERE ${ha} IS NOT NULL AND ${hb} IS NOT NULL GROUP BY ${keys}))`;
+    const row = (await conn.query(`SELECT ${sum(ha)} AS a, ${sum(`${ha}, ${hb}`)} AS ab, ${sum(hb)} AS b`))
+      .toArray()[0].toJSON();
+    return { a: Number(row.a), ab: Number(row.ab), b: Number(row.b) };
+  }
+
+  async function examples(a, b) {
+    // Trim first, then group (so " A " and "A" are one value, as in the counts).
+    const pairs = `SELECT x, y, count(*) AS n FROM (
+        SELECT ${textOf(a)} AS x, ${textOf(b)} AS y FROM data WHERE data.rowid IN (SELECT first_row FROM dr))
+      WHERE x IS NOT NULL AND y IS NOT NULL GROUP BY x, y`;
+    const top = (await conn.query(`WITH p AS (${pairs})
+      SELECT ${keepLeadingBom("x")} AS shown, x, sum(n) AS total FROM p GROUP BY x HAVING count(*) > 1
+      ORDER BY total DESC, x LIMIT ${R.REL_EXAMPLE_LIMIT}`)).toArray().map((r) => r.toJSON());
+    const out = [];
+    for (const t of top) {
+      const deps = (await conn.query(`WITH p AS (${pairs})
+        SELECT ${keepLeadingBom("y")} AS shown, n FROM p WHERE x = ${sqlString(t.x)}
+        ORDER BY n DESC, y LIMIT ${R.REL_EXAMPLE_LIMIT}`)).toArray().map((r) => r.toJSON());
+      out.push({ value: String(t.shown), rows: Number(t.total),
+        dependents: deps.map((d) => ({ value: String(d.shown), rows: Number(d.n) })) });
+    }
+    return out;
+  }
+
+  return R.findRelationships({
+    columns: profiled, rowCount: totalRows, rowsChecked: distinctRows, stages, stageCounts, squares, examples,
+  });
+}
+
 async function profile(file, chosenDelimiter = "auto", onStatus = () => {}) {
   // An old profile-rules.js kept by the browser after a deploy lacks newer rules.
   if (typeof R?.findKeys !== "function") {
@@ -951,6 +1043,9 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
     const keysStarted = performance.now();
     const keyResult = await keyAnalysis(conn, profiledColumns, Number(stats.total_rows), distinctRows);
     const keysDone = performance.now();
+    onStatus("Looking for column relationships\u2026", { step: "rows", done: columns.length, total: columns.length });
+    const relationshipResult = await relationships(conn, profiledColumns, Number(stats.total_rows), distinctRows);
+    const relationshipsDone = performance.now();
     const result = {
       engine: `duckdb-wasm ${VERSION}`,
       delimiter: delimiterLabel(delimiter),
@@ -972,10 +1067,12 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
       rejected_examples: rejects.map((r) => ({ line: num(r.line), error: String(r.error_type), text: String(r.csv_line) })),
       seconds_keys: (keysDone - keysStarted) / 1000,
       key_analysis: keyResult,
+      seconds_relationships: (relationshipsDone - keysDone) / 1000,
+      relationships: relationshipResult,
       columns: profiledColumns,
     };
     await conn.query("DROP VIEW IF EXISTS u");
-    for (const table of ["data", "g", "ut", "nums", "pm", "pv", "dk", "dr", "kc", "ks", "ks2"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
+    for (const table of ["data", "g", "ut", "nums", "pm", "pv", "dk", "dr", "kc", "ks", "ks2", "rc"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
     return result;
   } finally {
     // After cancel() the engine is gone: there is nothing to clean up.

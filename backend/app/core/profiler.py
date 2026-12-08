@@ -4,6 +4,7 @@ from datetime import date
 from typing import Any
 
 import itertools
+from fractions import Fraction
 import re
 
 import polars as pl
@@ -1275,6 +1276,245 @@ def _near_key(
     }
 
 
+# --------------------------------------------------
+# Column relationships: one column decides another (A -> B): every value of
+# A appears with only one value of B. Rules with a few exceptions (at most
+# 5% of A's values with more than one B) are the data-quality findings.
+# --------------------------------------------------
+REL_MAX_COLUMNS = 60
+# Candidates are checked on the first rows, then on more rows, then on all
+# rows. A value of A already seen with two values of B stays inconsistent,
+# so a candidate ruled out early is ruled out for the whole file.
+REL_SAMPLE_ROWS = 10_000
+REL_SECOND_SAMPLE_ROWS = 100_000
+REL_EXCEPTION_PERCENTAGE = 5
+# Evidence: take every pair of rows with the same value of A. If A and B were
+# unrelated, a pair would disagree about B with probability 1 - sum of
+# squared shares of B's values. A rule needs that expected number of
+# disagreeing pairs to be at least REL_EVIDENCE_FACTOR times the number
+# actually seen (and at least REL_EVIDENCE_FACTOR).
+REL_EVIDENCE_FACTOR = 10
+# ...and at least this many values of A, each seen on two or more rows: one
+# value repeated on many rows agrees with itself often but is one observation.
+REL_MIN_TESTED_VALUES = 5
+# Two columns that match value for value both ways need only two values seen
+# on several rows to be grouped as the same information.
+REL_MIN_GROUP_TESTED_VALUES = 2
+REL_RULE_LIMIT = 20
+REL_EXCEPTION_LIMIT = 10
+REL_EXAMPLE_LIMIT = 5
+REL_DETERMINANT_MAX_AVG_LENGTH = 40
+
+
+def can_be_dependent(column: dict[str, Any]) -> bool:
+    return column["inferred_type"] != "Empty" and (column["trimmed_distinct_count"] or 0) >= 2
+
+
+def can_be_determinant(column: dict[str, Any], row_count: int) -> bool:
+    """Short codes and names that repeat: not measures, yes/no values, long
+    text, or columns where most values occur once."""
+    if not can_be_dependent(column):
+        return False
+    inferred = column["inferred_type"]
+    if inferred in KEY_EXCLUDED_TYPES or inferred.startswith(("Float", "Decimal")):
+        return False
+    if (
+        inferred == "String"
+        and column["avg_length"] is not None
+        and column["avg_length"] > REL_DETERMINANT_MAX_AVG_LENGTH
+    ):
+        return False
+    filled = row_count - column["null_count"] - column["blank_count"]
+    return column["trimmed_distinct_count"] * 2 <= filled
+
+
+def has_evidence(rows: int, a_squares: int, ab_squares: int, b_squares: int) -> bool:
+    """On rows where A and B are filled (N rows), with squared counts per A
+    value (a_squares), per (A, B) pair (ab_squares) and per B value
+    (b_squares): pairs of rows sharing A = (a_squares - N) / 2, of which
+    (a_squares - ab_squares) / 2 disagree about B. Chance would give
+    pairs * (1 - b_squares / N^2). In whole numbers (both sides times 2 N^2)
+    so both engines decide exactly alike."""
+    pairs2 = a_squares - rows
+    if pairs2 <= 0:
+        return False
+    disagreeing2 = a_squares - ab_squares
+    return pairs2 * (rows * rows - b_squares) >= (
+        REL_EVIDENCE_FACTOR * max(disagreeing2, 2) * rows * rows
+    )
+
+
+def calculate_relationships(
+    df: pl.DataFrame, columns: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """Rules are checked on distinct rows: exact duplicate rows add no
+    evidence (they are reported as duplicate rows)."""
+    if df.height < 2 or df.width < 2:
+        return None
+    row_count = df.height
+    distinct = df.unique(maintain_order=True)
+    if distinct.height < 2:
+        return None
+    dependents_all = [c["name"] for c in columns if can_be_dependent(c)]
+    considered = dependents_all[:REL_MAX_COLUMNS]
+    search_complete = len(dependents_all) <= REL_MAX_COLUMNS
+    by_name = {c["name"]: c for c in columns}
+    position = {name: index for index, name in enumerate(df.columns)}
+    determinants = [n for n in considered if can_be_determinant(by_name[n], row_count)]
+
+    def text(name: str) -> pl.Expr:
+        expr = pl.col(name)
+        if df.schema[name] == pl.String:
+            expr = expr.str.strip_chars()
+            return pl.when(expr != "").then(expr).alias(name)
+        return expr.alias(name)
+
+    values = distinct.select([text(name) for name in considered])
+    codes = values.select([pl.col(n).rank("dense").alias(n) for n in considered])
+    frames = [codes.head(REL_SAMPLE_ROWS)]
+    if distinct.height > REL_SAMPLE_ROWS:
+        frames.append(codes.head(REL_SECOND_SAMPLE_ROWS))
+    if distinct.height > REL_SECOND_SAMPLE_ROWS:
+        frames.append(codes)
+
+    found: dict[tuple[str, str], dict[str, Any]] = {}
+    for a in determinants:
+        limit = by_name[a]["trimmed_distinct_count"] * REL_EXCEPTION_PERCENTAGE
+        candidates = [b for b in considered if b != a]
+        for stage, frame in enumerate(frames):
+            if not candidates:
+                break
+            groups = (
+                frame.filter(pl.col(a).is_not_null()).group_by(a)
+                .agg([pl.col(b).drop_nulls().n_unique().alias(f"k{i}") for i, b in enumerate(candidates)]
+                     + [pl.col(b).is_not_null().sum().alias(f"n{i}") for i, b in enumerate(candidates)])
+            )
+            counts = groups.select(
+                [(pl.col(f"k{i}") > 1).sum().alias(f"v{i}") for i in range(len(candidates))]
+                + [(pl.col(f"k{i}") >= 1).sum().alias(f"d{i}") for i in range(len(candidates))]
+                + [(pl.col(f"n{i}") >= 2).sum().alias(f"t{i}") for i in range(len(candidates))]
+                + [pl.col(f"n{i}").sum().alias(f"r{i}") for i in range(len(candidates))]
+            ).row(0, named=True)
+            last = stage == len(frames) - 1
+            kept = []
+            for i, b in enumerate(candidates):
+                inconsistent = counts[f"v{i}"]
+                if inconsistent * 100 > limit:
+                    continue  # too many inconsistent values, however many values A has
+                if not last:
+                    kept.append(b)
+                    continue
+                tested, rows = counts[f"t{i}"], counts[f"r{i}"]
+                if inconsistent * 100 > tested * REL_EXCEPTION_PERCENTAGE:
+                    continue
+                both = frame.filter(pl.col(a).is_not_null() & pl.col(b).is_not_null())
+
+                def squares(keys: list[str]) -> int:
+                    return both.group_by(keys).agg(pl.len().cast(pl.Int64).alias("c")).select(
+                        (pl.col("c") * pl.col("c")).sum()).item()
+
+                if tested < REL_MIN_GROUP_TESTED_VALUES or not has_evidence(rows, squares([a]), squares([a, b]), squares([b])):
+                    continue
+                found[(a, b)] = {
+                    "determinant": a, "dependent": b, "values": counts[f"d{i}"],
+                    "tested_values": tested, "rows": rows, "inconsistent_values": inconsistent,
+                }
+            candidates = kept
+
+    groups = _same_information_groups(found, position)
+    representative = {name: group[0] for group in groups for name in group}
+    kept_found = [
+        f for (a, b), f in found.items()
+        if representative.get(a, a) == a and representative.get(b, b) == b
+        and f["tested_values"] >= REL_MIN_TESTED_VALUES
+    ]
+    rules = [f for f in kept_found if f["inconsistent_values"] == 0]
+    exceptions = [f for f in kept_found if f["inconsistent_values"] > 0]
+    rules.sort(key=lambda r: (
+        not is_identifier_like(by_name[r["determinant"]]), -r["rows"],
+        position[r["determinant"]], position[r["dependent"]],
+    ))
+    exceptions.sort(key=lambda e: (
+        Fraction(e["inconsistent_values"], e["tested_values"]), -e["rows"],
+        position[e["determinant"]], position[e["dependent"]],
+    ))
+    exceptions = exceptions[:REL_EXCEPTION_LIMIT]
+    for e in exceptions:
+        e["consistency_percentage"] = round(
+            (e["tested_values"] - e["inconsistent_values"]) / e["tested_values"] * 100, 2
+        )
+        e["examples"] = _relationship_examples(values, e["determinant"], e["dependent"])
+    fields = ("determinant", "dependent", "values", "tested_values", "rows")
+    return {
+        "rows_checked": distinct.height,
+        "columns_considered": considered,
+        "search_complete": search_complete,
+        "same_information": groups,
+        "rules": [{k: r[k] for k in fields} for r in rules[:REL_RULE_LIMIT]],
+        "exceptions": [
+            {k: e[k] for k in fields + ("inconsistent_values", "consistency_percentage", "examples")}
+            for e in exceptions
+        ],
+    }
+
+
+def _same_information_groups(
+    found: dict[tuple[str, str], dict[str, Any]], position: dict[str, int]
+) -> list[list[str]]:
+    """Columns that decide each other with no exception (A -> B and B -> A)
+    carry the same information. Groups in file order; the first column of a
+    group stands for the group in the rules."""
+    parent: dict[str, str] = {}
+
+    def root(name: str) -> str:
+        while parent.get(name, name) != name:
+            name = parent[name]
+        return name
+
+    for (a, b), f in found.items():
+        reverse = found.get((b, a))
+        if f["inconsistent_values"] == 0 and reverse and reverse["inconsistent_values"] == 0:
+            ra, rb = root(a), root(b)
+            if ra != rb:
+                first, second = sorted((ra, rb), key=position.__getitem__)
+                parent[second] = first
+    members: dict[str, list[str]] = {}
+    for name in parent:
+        members.setdefault(root(name), []).append(name)
+    groups = []
+    for head, names in members.items():
+        group = sorted(set(names) | {head}, key=position.__getitem__)
+        groups.append(group)
+    return sorted(groups, key=lambda g: position[g[0]])
+
+
+def _relationship_examples(values: pl.DataFrame, a: str, b: str) -> list[dict[str, Any]]:
+    """The inconsistent values of A with the most rows, each with its B values."""
+    pairs = (
+        values.select([a, b]).drop_nulls()
+        .group_by([a, b]).agg(pl.len().alias("rows"))
+    )
+    per_value = (
+        pairs.group_by(a).agg(pl.len().alias("kinds"), pl.col("rows").sum().alias("total"))
+        .filter(pl.col("kinds") > 1)
+        .sort(["total", a], descending=[True, False])
+        .head(REL_EXAMPLE_LIMIT)
+    )
+    examples = []
+    for row in per_value.to_dicts():
+        dependents = (
+            pairs.filter(pl.col(a) == row[a])
+            .sort(["rows", b], descending=[True, False])
+            .head(REL_EXAMPLE_LIMIT)
+        )
+        examples.append({
+            "value": str(row[a]),
+            "rows": int(row["total"]),
+            "dependents": [{"value": str(d[b]), "rows": int(d["rows"])} for d in dependents.to_dicts()],
+        })
+    return examples
+
+
 def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
     """Generate statistics and data-quality indicators per column."""
     row_count = df.height
@@ -1468,5 +1708,6 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
             duplicate_row_count / row_count * 100, 2
         ) if row_count else 0.0,
         "key_analysis": calculate_key_analysis(df, columns),
+        "relationships": calculate_relationships(df, columns),
         "columns": columns,
     }

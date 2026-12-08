@@ -399,6 +399,145 @@
     };
   }
 
+  // ------------------------------------------------------------------
+  // Column relationships (same rules and order as profiler.py).
+  // ------------------------------------------------------------------
+  const REL_MAX_COLUMNS = 60;
+  const REL_SAMPLE_ROWS = 10000;
+  const REL_SECOND_SAMPLE_ROWS = 100000;
+  const REL_EXCEPTION_PERCENTAGE = 5;
+  const REL_EVIDENCE_FACTOR = 10;
+  const REL_MIN_TESTED_VALUES = 5;
+  const REL_MIN_GROUP_TESTED_VALUES = 2;
+  const REL_RULE_LIMIT = 20;
+  const REL_EXCEPTION_LIMIT = 10;
+  const REL_EXAMPLE_LIMIT = 5;
+  const REL_DETERMINANT_MAX_AVG_LENGTH = 40;
+
+  function canBeDependent(column) {
+    return column.inferred_type !== "Empty" && (column.trimmed_distinct_count || 0) >= 2;
+  }
+
+  function canBeDeterminant(column, rowCount) {
+    if (!canBeDependent(column)) return false;
+    const inferred = column.inferred_type;
+    if (KEY_EXCLUDED_TYPES.includes(inferred) || inferred.startsWith("Float") || inferred.startsWith("Decimal")) return false;
+    if (inferred === "String" && column.avg_length !== null && column.avg_length > REL_DETERMINANT_MAX_AVG_LENGTH) return false;
+    const filled = rowCount - column.null_count - column.blank_count;
+    return column.trimmed_distinct_count * 2 <= filled;
+  }
+
+  // Same test as profiler.has_evidence, in exact whole numbers (BigInt).
+  function hasEvidence(rows, aSquares, abSquares, bSquares) {
+    const n = BigInt(rows);
+    const pairs2 = BigInt(aSquares) - n;
+    if (pairs2 <= 0n) return false;
+    let disagreeing2 = BigInt(aSquares) - BigInt(abSquares);
+    if (disagreeing2 < 2n) disagreeing2 = 2n;
+    return pairs2 * (n * n - BigInt(bSquares)) >= BigInt(REL_EVIDENCE_FACTOR) * disagreeing2 * n * n;
+  }
+
+  /*
+   * columns: profiled columns in file order; rowCount: rows in the file;
+   * rowsChecked: distinct rows (all counting below is on distinct rows, in
+   *   file order, values trimmed, blanks missing);
+   * stages: 1 to 3 (first REL_SAMPLE_ROWS, first REL_SECOND_SAMPLE_ROWS, all);
+   * stageCounts(stage, a, candidates): for each candidate b on that stage's
+   *   rows: values of a with more than one b (v), with at least one b (d),
+   *   on two or more rows with b (t), and rows with both filled (r);
+   * squares(a, b): {a, ab, b} sums of squared row counts per a value, per
+   *   (a, b) pair and per b value, on all rows with both filled;
+   * examples(a, b): the example list for a rule with exceptions.
+   */
+  async function findRelationships({ columns, rowCount, rowsChecked, stages, stageCounts, squares, examples, limits = {} }) {
+    const maxColumns = limits.maxColumns ?? REL_MAX_COLUMNS;
+    const byName = new Map(columns.map((c) => [c.name, c]));
+    const position = new Map(columns.map((c, i) => [c.name, i]));
+    const dependentsAll = columns.filter(canBeDependent).map((c) => c.name);
+    const considered = dependentsAll.slice(0, maxColumns);
+    const determinants = considered.filter((n) => canBeDeterminant(byName.get(n), rowCount));
+    const found = new Map();
+    const pairKey = (a, b) => `${a}\u0000${b}`;
+    for (const a of determinants) {
+      const limit = byName.get(a).trimmed_distinct_count * REL_EXCEPTION_PERCENTAGE;
+      let candidates = considered.filter((b) => b !== a);
+      for (let stage = 0; stage < stages && candidates.length; stage += 1) {
+        const counts = await stageCounts(stage, a, candidates);
+        const last = stage === stages - 1;
+        const kept = [];
+        for (const [i, b] of candidates.entries()) {
+          const { v, d, t, r } = counts[i];
+          if (v * 100 > limit) continue;
+          if (!last) { kept.push(b); continue; }
+          if (v * 100 > t * REL_EXCEPTION_PERCENTAGE) continue;
+          if (t < REL_MIN_GROUP_TESTED_VALUES) continue;
+          const sq = await squares(a, b);
+          if (!hasEvidence(r, sq.a, sq.ab, sq.b)) continue;
+          found.set(pairKey(a, b), { determinant: a, dependent: b, values: d, tested_values: t, rows: r, inconsistent_values: v });
+        }
+        candidates = kept;
+      }
+    }
+
+    // Same-information groups: A -> B and B -> A, both with no exception.
+    const parent = new Map();
+    const root = (name) => { while ((parent.get(name) ?? name) !== name) name = parent.get(name); return name; };
+    for (const f of found.values()) {
+      const reverse = found.get(pairKey(f.dependent, f.determinant));
+      if (f.inconsistent_values === 0 && reverse && reverse.inconsistent_values === 0) {
+        const ra = root(f.determinant), rb = root(f.dependent);
+        if (ra !== rb) {
+          const [first, second] = [ra, rb].sort((x, y) => position.get(x) - position.get(y));
+          parent.set(second, first);
+          if (!parent.has(first)) parent.set(first, first);
+        }
+      }
+    }
+    const members = new Map();
+    for (const name of parent.keys()) {
+      const head = root(name);
+      if (!members.has(head)) members.set(head, new Set([head]));
+      members.get(head).add(name);
+    }
+    const groups = [...members.values()]
+      .map((set) => [...set].sort((x, y) => position.get(x) - position.get(y)))
+      .filter((group) => group.length > 1)
+      .sort((x, y) => position.get(x[0]) - position.get(y[0]));
+    const representative = new Map();
+    for (const group of groups) for (const name of group) representative.set(name, group[0]);
+    const isHead = (name) => (representative.get(name) ?? name) === name;
+    const kept = [...found.values()].filter((f) => isHead(f.determinant) && isHead(f.dependent)
+      && f.tested_values >= REL_MIN_TESTED_VALUES);
+
+    const rules = kept.filter((f) => f.inconsistent_values === 0);
+    const exceptions = kept.filter((f) => f.inconsistent_values > 0);
+    const named = (r) => (isIdentifierLike(byName.get(r.determinant)) ? 0 : 1);
+    const byPositions = (x, y) => (position.get(x.determinant) - position.get(y.determinant))
+      || (position.get(x.dependent) - position.get(y.dependent));
+    rules.sort((x, y) => (named(x) - named(y)) || (y.rows - x.rows) || byPositions(x, y));
+    exceptions.sort((x, y) => (x.inconsistent_values * y.tested_values - y.inconsistent_values * x.tested_values)
+      || (y.rows - x.rows) || byPositions(x, y));
+    const fields = (f) => ({ determinant: f.determinant, dependent: f.dependent, values: f.values,
+      tested_values: f.tested_values, rows: f.rows });
+    const outExceptions = [];
+    for (const e of exceptions.slice(0, REL_EXCEPTION_LIMIT)) {
+      outExceptions.push({
+        ...fields(e),
+        inconsistent_values: e.inconsistent_values,
+        consistency_percentage: roundHalfEven((e.tested_values - e.inconsistent_values) / e.tested_values * 100, 2),
+        examples: await examples(e.determinant, e.dependent),
+      });
+    }
+    return {
+      rows_checked: rowsChecked,
+      columns_considered: considered,
+      search_complete: dependentsAll.length <= maxColumns,
+      same_information: groups,
+      rules: rules.slice(0, REL_RULE_LIMIT).map(fields),
+      exceptions: outExceptions,
+    };
+  }
+
   const api = {
     WHITESPACE_CHARS, isIdentifierName, isCodeName, isDateName, isFlagName,
     FLAG_PAIRS, FLAG_VALUE_SHARE, FLAG_MAX_DISTINCT, FLAG_OTHER_VALUE_LIMIT, compactName, hasHint,
@@ -409,6 +548,10 @@
     KEY_MAX_SIZE, KEY_RESULT_LIMIT, KEY_SAMPLE_ROWS, KEY_SECOND_SAMPLE_ROWS, KEY_TRIPLE_COLUMN_LIMIT, KEY_MAX_FULL_CHECKS,
     KEY_NEAR_PERCENTAGE, KEY_NEAR_PAIR_CHECKS, KEY_NEAR_EXAMPLES, KEY_TEXT_MAX_AVG_LENGTH, KEY_EXCLUDED_TYPES,
     isKeyCandidate, isIdentifierLike, findKeys,
+    REL_MAX_COLUMNS, REL_SAMPLE_ROWS, REL_SECOND_SAMPLE_ROWS, REL_EXCEPTION_PERCENTAGE, REL_RULE_LIMIT,
+    REL_EXCEPTION_LIMIT, REL_EXAMPLE_LIMIT, REL_DETERMINANT_MAX_AVG_LENGTH, REL_EVIDENCE_FACTOR, REL_MIN_TESTED_VALUES,
+    REL_MIN_GROUP_TESTED_VALUES,
+    canBeDependent, canBeDeterminant, hasEvidence, findRelationships,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileRules = api;

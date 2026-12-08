@@ -1690,3 +1690,198 @@ def test_a_key_with_one_id_column_is_identifier_like():
     keys, analysis = keys_of(df)
     assert keys == [["source_system", "local_id"]]
     assert analysis["keys"][0]["identifier_like"] is True
+
+
+# --------------------------------------------------
+# Column relationships: one column decides another (A -> B)
+# --------------------------------------------------
+
+def relationships_of(df):
+    return profile_dataframe(df)["relationships"]
+
+
+def rule_pairs(rel):
+    return [(r["determinant"], r["dependent"]) for r in rel["rules"]]
+
+
+def branches(n_codes=30, rows_per_code=3):
+    """Branch codes with names, regions (many codes per region) and a channel
+    unrelated to anything; every row distinct (txn_no)."""
+    codes = [f"{i:03d}" for i in range(n_codes) for _ in range(rows_per_code)]
+    return {
+        "branch_code": codes,
+        "branch_name": [f"Branch {c}" for c in codes],
+        "region": [f"R{int(c) % 6}" for c in codes],
+        "channel": [["A", "B", "C"][i % 3] for i in range(len(codes))],
+        "txn_no": [str(i) for i in range(len(codes))],
+    }
+
+
+def test_code_with_one_region_is_a_rule_and_its_name_is_the_same_information():
+    rel = relationships_of(pl.DataFrame(branches()))
+    assert rel["same_information"] == [["branch_code", "branch_name"]]
+    # branch_name says the same as branch_code: rules use branch_code only.
+    assert rule_pairs(rel) == [("branch_code", "region")]
+    rule = rel["rules"][0]
+    assert rule == {"determinant": "branch_code", "dependent": "region",
+                    "values": 30, "tested_values": 30, "rows": 90}
+
+
+def test_unrelated_columns_are_not_a_rule():
+    rel = relationships_of(pl.DataFrame(branches()))
+    assert all("channel" not in pair for pair in rule_pairs(rel))
+    assert all(e["dependent"] != "channel" for e in rel["exceptions"])
+
+
+def test_a_few_inconsistent_values_make_a_rule_with_exceptions():
+    data = branches(n_codes=40)
+    data["region"][1] = "r0"            # code 000: R0 twice, r0 once (case counts)
+    rel = relationships_of(pl.DataFrame(data))
+    assert ("branch_code", "region") not in rule_pairs(rel)
+    ex = rel["exceptions"][0]
+    assert (ex["determinant"], ex["dependent"]) == ("branch_code", "region")
+    assert (ex["values"], ex["tested_values"], ex["rows"]) == (40, 40, 120)
+    assert ex["inconsistent_values"] == 1
+    assert ex["consistency_percentage"] == 97.5
+    assert ex["examples"] == [{"value": "000", "rows": 3, "dependents": [
+        {"value": "R0", "rows": 2}, {"value": "r0", "rows": 1}]}]
+
+
+def test_too_many_inconsistent_values_is_no_rule():
+    data = branches(n_codes=40)
+    for i in (1, 4, 7):                 # 3 of 40 codes inconsistent = 7.5%
+        data["region"][i] = "X"
+    rel = relationships_of(pl.DataFrame(data))
+    assert ("branch_code", "region") not in rule_pairs(rel)
+    assert all(e["dependent"] != "region" for e in rel["exceptions"])
+
+
+def test_agreement_that_chance_explains_is_not_a_rule():
+    # 12 cities, 2 rows each, gender almost always F: the two rows of a city
+    # agree by chance, so "city -> gender" proves nothing even with no
+    # inconsistent city.
+    cities = [f"C{i}" for i in range(12) for _ in range(2)]
+    gender = ["F"] * 22 + ["M", "M"]
+    df = pl.DataFrame({"city": cities, "gender": gender, "txn_no": [str(i) for i in range(24)]})
+    rel = relationships_of(df)
+    assert ("city", "gender") not in rule_pairs(rel)
+    assert rel["exceptions"] == []
+
+
+def test_values_seen_once_are_not_tested():
+    data = branches(n_codes=30)
+    data["branch_code"] += ["900", "901"]       # two codes seen on one row only
+    data["branch_name"] += ["Branch 900", "Branch 901"]
+    data["region"] += ["R0", "R1"]
+    data["channel"] += ["A", "B"]
+    data["txn_no"] += ["900", "901"]
+    rule = relationships_of(pl.DataFrame(data))["rules"][0]
+    assert (rule["values"], rule["tested_values"]) == (32, 30)
+
+
+def test_values_are_trimmed_and_missing_values_ignored():
+    data = branches(n_codes=30)
+    data["branch_code"][0] = " 000 "
+    data["region"][1] = None
+    data["region"][2] = "  "
+    rule = relationships_of(pl.DataFrame(data))["rules"][0]
+    assert (rule["determinant"], rule["dependent"]) == ("branch_code", "region")
+    assert (rule["tested_values"], rule["rows"]) == (29, 88)
+
+
+def test_unique_columns_decide_nothing():
+    rel = relationships_of(pl.DataFrame(branches()))
+    assert all(r["determinant"] != "txn_no" for r in rel["rules"])
+
+
+def test_decimal_can_depend_but_does_not_decide():
+    data = branches(n_codes=30)
+    data["unit_price"] = [f"{int(c) * 10}.5" for c in data["branch_code"]]
+    rel = relationships_of(pl.DataFrame(data))
+    assert ("branch_code", "unit_price") in rule_pairs(rel)
+    assert all(r["determinant"] != "unit_price" for r in rel["rules"])
+    assert all("unit_price" not in group for group in rel["same_information"])
+
+
+def test_inconsistency_found_only_on_later_rows_still_counts(monkeypatch):
+    monkeypatch.setattr(profiler_module, "REL_SAMPLE_ROWS", 10)
+    monkeypatch.setattr(profiler_module, "REL_SECOND_SAMPLE_ROWS", 40)
+    data = branches(n_codes=30)
+    for i in (80, 83, 86, 89):          # 4 of 30 codes inconsistent, all in the last rows
+        data["region"][i] = "X"
+    rel = relationships_of(pl.DataFrame(data))
+    assert ("branch_code", "region") not in rule_pairs(rel)
+    assert all(e["dependent"] != "region" for e in rel["exceptions"])
+
+
+def test_exact_duplicate_rows_are_not_evidence():
+    df = pl.DataFrame({"branch_code": ["01", "02", "03"] * 10, "region": ["A", "B", "C"] * 10})
+    rel = relationships_of(df)
+    assert rel["rows_checked"] == 3
+    assert rel["rules"] == [] and rel["same_information"] == []
+
+
+def test_only_the_first_columns_are_considered_and_it_says_so(monkeypatch):
+    monkeypatch.setattr(profiler_module, "REL_MAX_COLUMNS", 3)
+    rel = relationships_of(pl.DataFrame(branches()))
+    assert rel["columns_considered"] == ["branch_code", "branch_name", "region"]
+    assert rel["search_complete"] is False
+
+
+def test_no_relationships_for_tiny_tables():
+    assert profile_dataframe(pl.DataFrame({"a": ["1"], "b": ["2"]}))["relationships"] is None
+    assert profile_dataframe(pl.DataFrame())["relationships"] is None
+
+
+def test_columns_never_filled_on_the_same_row_have_no_relationship():
+    data = branches(n_codes=30)
+    half = len(data["branch_code"]) // 2
+    data["sub_code"] = [f"S{int(c) % 4}" if i < half else None for i, c in enumerate(data["branch_code"])]
+    data["geo_code"] = [None if i < half else f"G{int(c) % 4}" for i, c in enumerate(data["branch_code"])]
+    rel = relationships_of(pl.DataFrame(data))
+    pairs = rule_pairs(rel) + [(e["determinant"], e["dependent"]) for e in rel["exceptions"]]
+    assert ("sub_code", "geo_code") not in pairs and ("geo_code", "sub_code") not in pairs
+    assert all("geo_code" not in group or "sub_code" not in group for group in rel["same_information"])
+    assert all(r["tested_values"] > 0 for r in rel["rules"])
+
+
+def test_a_rule_needs_at_least_five_values_seen_on_two_rows():
+    # One address seen on many rows agrees with itself many times, but that
+    # is one observation: 4 tested values are not enough, 5 are.
+    for tested, expected in ((4, False), (5, True)):
+        data = branches(n_codes=30, rows_per_code=1)
+        for i in range(tested):
+            for _ in range(8):
+                data["branch_code"].append(f"{i:03d}")
+                data["branch_name"].append(f"Branch {i:03d}")
+                data["region"].append(f"R{i % 6}")
+                data["channel"].append("A")
+                data["txn_no"].append(str(len(data["txn_no"])))
+        rel = relationships_of(pl.DataFrame(data))
+        assert (("branch_code", "region") in rule_pairs(rel)) is expected, tested
+
+
+def test_two_value_columns_that_match_both_ways_are_one_group():
+    # customer_type_code and customer_type: 2 values each, always paired.
+    # Too few values for a rule, but matching both ways on many rows is the
+    # same information, and rules about them are listed once.
+    data = branches(n_codes=30)
+    data["customer_type_code"] = ["D" if int(c) % 2 else "H" for c in data["branch_code"]]
+    data["customer_type"] = ["Doctor" if t == "D" else "Hospital" for t in data["customer_type_code"]]
+    rel = relationships_of(pl.DataFrame(data))
+    assert ["customer_type_code", "customer_type"] in rel["same_information"]
+    deps = [r["dependent"] for r in rel["rules"] if r["determinant"] == "branch_code"]
+    assert "customer_type_code" in deps and "customer_type" not in deps
+
+
+def test_a_single_repeated_value_does_not_make_a_group():
+    data = branches(n_codes=30, rows_per_code=1)
+    data["addr"] = [f"A{i}" for i in range(30)]
+    data["loc"] = [f"L{i}" for i in range(30)]
+    for _ in range(10):                       # one address and location repeated 10 times
+        for name, value in (("branch_code", "000"), ("branch_name", "Branch 000"), ("region", "R0"),
+                            ("channel", "A"), ("addr", "A0"), ("loc", "L0")):
+            data[name].append(value)
+        data["txn_no"].append(str(len(data["txn_no"])))
+    rel = relationships_of(pl.DataFrame(data))
+    assert all(not ({"addr", "loc"} <= set(group)) for group in rel["same_information"])
