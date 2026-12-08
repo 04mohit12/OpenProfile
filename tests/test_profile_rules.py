@@ -54,6 +54,9 @@ COLUMN_NAMES = [
     # code / number names
     "medicalRegcode", "AffiliationCode", "invoice_no", "AccountNumber", "policy_num",
     "member_nbr", "no_of_items", "unit_cost", "codename", "barcode",
+    # flag names, and look-alikes that are not flags
+    "Bpmflag", "KYCFlag", "active_flag", "nri_ind", "MinorIndicator", "consent_yn", "is_active",
+    "has_kyc", "is", "island", "kind", "flagship", "redflag_reason", "Has", "IS_NRI",
 ]
 
 
@@ -62,7 +65,7 @@ def test_column_name_rules_match_python():
     got = run_js(
         "return input.map((n) => [rules.isIdentifierName(n), rules.isDateName(n),"
         " rules.hasHint(n, rules.POSTAL_HINTS), rules.hasHint(n, rules.PHONE_HINTS),"
-        " rules.hasHint(n, rules.EMAIL_HINTS), rules.isCodeName(n)]);",
+        " rules.hasHint(n, rules.EMAIL_HINTS), rules.isCodeName(n), rules.isFlagName(n)]);",
         COLUMN_NAMES,
     )
 
@@ -74,7 +77,7 @@ def test_column_name_rules_match_python():
         [profiler.is_identifier_name(n), profiler.is_date_name(n),
          hint(n, ("zipcode", "postalcode", "postcode", "pincode")),
          hint(n, ("phone", "mobile", "phonenumber", "telephone", "contactnumber")),
-         hint(n, ("email", "emailaddress")), profiler.is_code_name(n)]
+         hint(n, ("email", "emailaddress")), profiler.is_code_name(n), profiler.is_flag_name(n)]
         for n in COLUMN_NAMES
     ]
     assert got == expected
@@ -255,3 +258,10 @@ def test_browser_profiler_returns_every_field_the_main_app_returns():
     # "field: value", or the shorthand "field," for a variable of the same name
     missing = sorted(field for field in fields if not re.search(rf"\b{field}\s*[:,]", engine))
     assert missing == []
+
+
+@needs_node
+def test_flag_constants_match_python():
+    got = run_js("return [rules.FLAG_PAIRS, rules.FLAG_VALUE_SHARE, rules.FLAG_MAX_DISTINCT, rules.FLAG_OTHER_VALUE_LIMIT];", None)
+    assert got == [[list(p) for p in profiler.FLAG_PAIRS], profiler.FLAG_VALUE_SHARE,
+                   profiler.FLAG_MAX_DISTINCT, profiler.FLAG_OTHER_VALUE_LIMIT]

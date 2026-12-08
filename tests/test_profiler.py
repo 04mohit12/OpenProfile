@@ -1383,3 +1383,102 @@ def test_hidden_space_counts_are_zero_for_clean_columns():
     column = _column(["PATNA", "GAYA"], "city")
 
     assert (column["line_break_count"], column["non_breaking_space_count"], column["zero_width_count"]) == (0, 0, 0)
+
+
+# ------------------------------------------------------------
+# Year-wise distribution (date columns)
+# ------------------------------------------------------------
+
+def test_year_distribution_counts_rows_per_year_oldest_first():
+    column = _column(["2021-01-05", "2019-03-01", "2021-07-09", "2023-12-31", None], "joined")
+
+    assert column["year_distribution"] == [
+        {"year": 2019, "count": 1}, {"year": 2021, "count": 2}, {"year": 2023, "count": 1},
+    ]
+
+
+def test_year_distribution_uses_the_parsed_dates():
+    # Two-digit years by the RR rule; a leap second at year end rolls into the next year.
+    assert _column(["15-AUG-22", "01-JAN-85"], "value_date")["year_distribution"] == [
+        {"year": 1985, "count": 1}, {"year": 2022, "count": 1},
+    ]
+    assert _column(["2021-12-31 23:59:60", "2021-06-01 10:00:00"], "posted_at")["year_distribution"] == [
+        {"year": 2021, "count": 1}, {"year": 2022, "count": 1},
+    ]
+
+
+def test_non_date_columns_have_no_year_distribution():
+    assert _column(["PATNA", "GAYA"], "city")["year_distribution"] == []
+    assert _column(["2015-06-30", "6/23/2015"], "CreatedDate")["year_distribution"] == []   # mixed: not a Date
+
+
+# ------------------------------------------------------------
+# Flag check: values other than the expected pair
+# ------------------------------------------------------------
+
+def test_flag_named_column_reports_values_outside_the_pair():
+    column = _column(["N", "O", "N", "O", "Y", " n ", None], "Bpmflag")
+
+    assert column["flag_pair"] == "Y/N"
+    assert column["flag_other_count"] == 2
+    assert column["flag_other_values"] == [{"value": "O", "count": 2}]
+
+
+@pytest.mark.parametrize(
+    "values, pair",
+    [
+        (["YES", "NO", "yes", "No"], "YES/NO"),
+        (["TRUE", "FALSE", "true"], "TRUE/FALSE"),
+        (["T", "F", "F"], "T/F"),
+        (["1", "0", "0", "1"], "1/0"),
+    ],
+)
+def test_flag_pairs_are_recognised_ignoring_case(values, pair):
+    column = _column(values, "active_flag")
+
+    assert column["flag_pair"] == pair
+    assert column["flag_other_count"] == 0
+    assert column["flag_other_values"] == []
+
+
+@pytest.mark.parametrize("name", ["is_active", "has_kyc", "nri_ind", "MinorIndicator", "consent_yn", "KYCFlag"])
+def test_flag_names(name):
+    assert _column(["Y", "N", "X"], name)["flag_pair"] == "Y/N"
+
+
+def test_values_alone_mark_a_flag_when_almost_all_are_one_pair():
+    values = ["Y"] * 50 + ["N"] * 45 + ["U"] * 5          # 95% Y/N, 3 distinct
+    column = _column(values, "consent")
+
+    assert column["flag_pair"] == "Y/N"
+    assert column["flag_other_values"] == [{"value": "U", "count": 5}]
+
+
+@pytest.mark.parametrize(
+    "name, values",
+    [
+        ("consent", ["Y"] * 8 + ["N"] + ["U", "X"]),                  # 82%: not enough without a flag name
+        ("city", ["PATNA", "GAYA", "Y", "N"]),
+        ("qty", [str(i % 12) for i in range(100)]),                   # many distinct values
+    ],
+)
+def test_ordinary_columns_are_not_flags(name, values):
+    column = _column(values, name)
+
+    assert column["flag_pair"] is None
+    assert column["flag_other_count"] is None
+    assert column["flag_other_values"] == []
+
+
+def test_flag_named_column_with_no_pair_values_is_not_judged():
+    assert _column(["A", "B"], "status_flag")["flag_pair"] is None
+
+
+def test_a_column_of_only_ones_is_a_constant_code_not_a_flag():
+    # TitleCode = "1" in every row: no 0 anywhere, so 1/0 is not evidence of a flag.
+    assert _column(["1"] * 5, "TitleCode")["flag_pair"] is None
+    # With both values present, or a flag-like name, it is a flag.
+    assert _column(["1", "0", "1"], "consent")["flag_pair"] == "1/0"
+    assert _column(["1", "1"], "active_flag")["flag_pair"] == "1/0"
+    # Words keep working with a single value: a column that is all "NO" is still a Y/N-type flag.
+    assert _column(["NO", "NO"], "KBL")["flag_pair"] == "YES/NO"

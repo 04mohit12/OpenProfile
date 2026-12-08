@@ -128,6 +128,9 @@ function checksText(c) {
       && (c.cleaned_max_length !== c.max_length || c.cleaned_min_length !== c.min_length)) {
     parts.push(`length after TRIM ${c.cleaned_min_length} to ${c.cleaned_max_length}`);
   }
+  if (c.flag_pair && c.flag_other_count) {
+    parts.push(`${fmt(c.flag_other_count)} not ${c.flag_pair} (${c.flag_other_values.slice(0, 3).map((v) => v.value).join(", ")})`);
+  }
   // Text quality: only what needs attention.
   const issues = [
     [c.placeholder_count, "placeholder", "placeholders"],

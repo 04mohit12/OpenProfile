@@ -1398,6 +1398,7 @@ function normalizeColumn(raw, index, totalRows) {
       mix: Array.isArray(raw.date_format_mix) ? raw.date_format_mix : [],
       unparsed: raw.unparsed_date_count ?? null,
       centuryAssumed: raw.century_assumed === true,
+      years: Array.isArray(raw.year_distribution) ? raw.year_distribution : [],
     },
     allValuesListed: raw.all_values_listed === true,
     trimmedDistinct: raw.trimmed_distinct_count ?? null,
@@ -1424,6 +1425,9 @@ function normalizeColumn(raw, index, totalRows) {
       cleanedMin: raw.cleaned_min_length ?? null,
       cleanedMax: raw.cleaned_max_length ?? null,
       cleanedAvg: raw.cleaned_avg_length ?? null,
+      flagPair: raw.flag_pair ?? null,
+      flagOther: raw.flag_other_count ?? null,
+      flagOtherValues: Array.isArray(raw.flag_other_values) ? raw.flag_other_values : [],
     },
     topValues: firstDefined(raw, [
       "top_values", "value_counts", "frequencies",
@@ -1878,6 +1882,14 @@ function renderDates(column) {
   appendCheckRow(el.dateChecks, "Day and month order",
     dates.ambiguous ? "Unclear, read as day-first" : "Clear",
     dates.ambiguous ? "issue" : "ok");
+  if (dates.years.length) {
+    const first = dates.years[0].year, last = dates.years[dates.years.length - 1].year;
+    appendCheckRow(el.dateChecks, "Rows per year",
+      `${first}${last !== first ? ` to ${last}` : ""} \u00b7 ${formatNumber(dates.years.length)} ` +
+        `year${dates.years.length === 1 ? "" : "s"} with data`,
+      "info",
+      dates.years.map(item => `${item.year}: ${formatNumber(item.count)}`).join(" \u00b7 "));
+  }
   if (dates.centuryAssumed) {
     appendCheckRow(el.dateChecks, "Century", "Assumed", "issue",
       "Two-digit years read by Oracle's RR rule: 00-49 as 2000-2049, 50-99 as 1950-1999");
@@ -1951,6 +1963,11 @@ function renderTextQuality(column) {
   issue("Line breaks inside values", tq.lineBreaks);
   issue("Non-breaking spaces", tq.nonBreakingSpaces);
   issue("Zero-width characters", tq.zeroWidth);
+  if (tq.flagPair) {
+    issue(`Values other than ${tq.flagPair.replace("/", " / ")}`, tq.flagOther,
+      tq.flagOtherValues.slice(0, 6)
+        .map(item => `${OpenProfileDisplay.showSpaces(item.value).text} \u00d7${formatNumber(item.count)}`).join(", "));
+  }
 
   if (tq.cleanedMax !== null) {
     appendCheckRow(

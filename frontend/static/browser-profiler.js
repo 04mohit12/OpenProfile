@@ -259,7 +259,7 @@ async function inferType(conn, name) {
 const EMPTY_DATES = {
   date_format: null, date_format_ambiguous: null, date_min: null, date_max: null,
   future_date_count: null, dummy_date_count: null, date_format_mix: [], unparsed_date_count: null,
-  century_assumed: null,
+  century_assumed: null, year_distribution: [],
 };
 
 // Mirrors calculate_date_format_mix(): in a text column that is mostly dates,
@@ -305,15 +305,23 @@ async function dateStatistics(conn, inferred, name) {
   const now = new Date();
   const today = R.daysFromCivil(now.getFullYear(), now.getMonth() + 1, now.getDate());
   const dummyDays = [R.daysFromCivil(1900, 1, 1), R.daysFromCivil(9999, 12, 31)];
-  const row = (await conn.query(`
+  // dk: per distinct value, its day (after any leap-second roll-over) and moment.
+  await conn.query(`CREATE OR REPLACE TEMP TABLE dk AS
     WITH p AS (SELECT n, op_days(${part("year")}, ${month}, ${part("day")}) AS days,
                       ${part("hour")} * 3600 + ${part("minute")} * 60 + ${part("second")} AS secs,
-                      ${micros} AS micros FROM u),
-         k AS (SELECT n, days + secs // 86400 AS day, (days * 86400 + secs) * 1000000 + micros AS moment FROM p)
-    SELECT min(moment) AS mn, max(moment) AS mx,
+                      ${micros} AS micros FROM u)
+    SELECT n, days + secs // 86400 AS day, (days * 86400 + secs) * 1000000 + micros AS moment FROM p`);
+  const row = (await conn.query(`SELECT min(moment) AS mn, max(moment) AS mx,
       coalesce(sum(n) FILTER (WHERE day > ${today}), 0) AS future,
       coalesce(sum(n) FILTER (WHERE day < ${dummyDays[0]} OR day IN (${dummyDays.join(", ")})), 0) AS dummy
-    FROM k`)).toArray()[0].toJSON();
+    FROM dk`)).toArray()[0].toJSON();
+  // Mirrors year_distribution: rows per calendar year of the parsed date.
+  const perYear = new Map();
+  for (const r of (await conn.query("SELECT day, sum(n) AS n FROM dk GROUP BY day")).toArray()) {
+    const { day, n } = r.toJSON();
+    const year = R.civilFromDays(Number(day))[0];
+    perYear.set(year, (perYear.get(year) || 0) + Number(n));
+  }
   // Whole seconds, rounded down (moments before 1970 are negative).
   const seconds = (moment) => {
     const big = BigInt(moment), million = 1000000n;
@@ -325,6 +333,7 @@ async function dateStatistics(conn, inferred, name) {
   return {
     ...EMPTY_DATES,
     date_format: R.describeDateFormat(inferred.format),
+    year_distribution: [...perYear].sort((a, b) => a[0] - b[0]).map(([year, count]) => ({ year, count })),
     century_assumed: inferred.format.includes("%y"),   // two-digit year, RR rule
     date_format_ambiguous: ambiguous,
     date_min: R.formatMoment(seconds(row.mn), withTime),
@@ -576,6 +585,36 @@ async function textQuality(conn, raw, inferredType, validationType, numericInval
   return { ...result, ...variants };
 }
 
+// Mirrors calculate_flag_check(): for flag columns (name or values), the pair
+// covering most rows and the values outside it.
+const EMPTY_FLAG = { flag_pair: null, flag_other_count: null, flag_other_values: [] };
+async function flagCheck(conn, name) {
+  const pairs = R.FLAG_PAIRS;
+  const [c] = (await conn.query(`SELECT coalesce(sum(n), 0) AS total, count(DISTINCT upper(t)) AS forms,
+      ${pairs.map((p, i) => `coalesce(sum(n) FILTER (WHERE upper(t) IN (${p.map(sqlString).join(", ")})), 0) AS p${i}`).join(", ")}
+    FROM u`)).toArray().map((x) => x.toJSON());
+  const total = Number(c.total);
+  if (!total) return EMPTY_FLAG;
+  let best = 0;
+  pairs.forEach((_, i) => { if (Number(c[`p${i}`]) > Number(c[`p${best}`])) best = i; });
+  const covered = Number(c[`p${best}`]);
+  if (!covered) return EMPTY_FLAG;
+  const pair = pairs[best];
+  // A column of only "1" is a constant code: digits need both 1 and 0.
+  const bothDigits = !/^[0-9]$/.test(pair[0]) || Number((await conn.query(`SELECT count(DISTINCT upper(t)) AS k FROM u
+      WHERE upper(t) IN (${pair.map(sqlString).join(", ")})`)).toArray()[0].toJSON().k) === 2;
+  const byValues = covered / total >= R.FLAG_VALUE_SHARE && Number(c.forms) <= R.FLAG_MAX_DISTINCT && bothDigits;
+  if (!(R.isFlagName(name) || byValues)) return EMPTY_FLAG;
+  const pairSql = pairs[best].map(sqlString).join(", ");
+  const others = (await conn.query(`SELECT ${keepLeadingBom("t")} AS value, n AS count FROM u
+      WHERE upper(t) NOT IN (${pairSql}) ORDER BY n DESC, t LIMIT ${R.FLAG_OTHER_VALUE_LIMIT}`)).toArray().map((x) => x.toJSON());
+  return {
+    flag_pair: pairs[best].join("/"),
+    flag_other_count: total - covered,
+    flag_other_values: others.map((o) => ({ value: o.value, count: Number(o.count) })),
+  };
+}
+
 // Mirrors calculate_cleaned_lengths(): lengths after Excel's TRIM (ordinary
 // spaces only), for text-stored columns; hidden characters counted for all.
 // The average is rounded half away from zero like Excel's ROUND, exactly.
@@ -761,6 +800,7 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
         ...(await calculatePatterns(conn)),
         ...(await dateStatistics(conn, inferred, name)),
         ...(await cleanedLengths(conn, inferred.type)),
+        ...(await flagCheck(conn, name)),
         ...(await textQuality(conn, row, inferred.type, validation.validation_type, numbers.numeric_invalid_count)),
       };
       typeSeconds += (performance.now() - typeStarted) / 1000;
@@ -816,7 +856,7 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
       })),
     };
     await conn.query("DROP VIEW IF EXISTS u");
-    for (const table of ["data", "g", "ut", "nums", "pm", "pv"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
+    for (const table of ["data", "g", "ut", "nums", "pm", "pv", "dk"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
     return result;
   } finally {
     // After cancel() the engine is gone: there is nothing to clean up.

@@ -81,6 +81,10 @@
         (group ? ` (e.g. ${group.values.map((v) => v.value).join(" / ")}).` : "."));
     }
     // In a column of dates, "-" and "/" are separators, not data problems.
+    if (c.flag_pair && c.flag_other_count) {
+      const examples = (c.flag_other_values || []).slice(0, 3).map((v) => `${v.value} ${n(v.count)}`).join(", ");
+      s.push(`Flag column (${c.flag_pair}): ${plural(c.flag_other_count, "value is", "values are")} something else (${examples}).`);
+    }
     if (c.special_character_count && !(c.date_format_mix || []).length) s.push(`${plural(c.special_character_count, "value contains", "values contain")} special characters.`);
     const cases = [[c.uppercase_count, "upper"], [c.lowercase_count, "lower"], [c.mixed_case_count, "mixed"]].filter(([k]) => k);
     if (cases.length > 1) s.push(`Letter case is inconsistent: ${cases.map(([k, what]) => `${n(k)} ${what}`).join(", ")}.`);
@@ -144,6 +148,10 @@
         ...(c.punctuation_variant_groups || []).map((g) => `  ${g.values.map((v) => `${show(v.value)} (${n(v.count)})`).join(" / ")}`),
       ].join("\n"));
     }
+    if (c.flag_pair) {
+      add(`Values other than ${c.flag_pair.replace("/", " / ")}`,
+        c.flag_other_count ? `${n(c.flag_other_count)}\n${valueLines(c.flag_other_values, "value", 0, show)}` : "None");
+    }
     if (c.validation_type) {
       add(`${c.validation_type} format check`,
         `Valid: ${n(c.valid_count)} (${c.validity_percentage}%)\nInvalid: ${n(c.invalid_count)}`);
@@ -164,6 +172,7 @@
         (c.century_assumed ? "\nTwo-digit years: century assumed (00-49 as 2000s, 50-99 as 1900s)" : ""));
       add("Future dates", n(c.future_date_count));
       add("Dummy dates (before 1900, 1900-01-01, 9999-12-31)", n(c.dummy_date_count));
+      add("Year-wise distribution", (c.year_distribution || []).map((y) => `${y.year} : ${n(y.count)}`).join("\n"));
     }
     if ((c.date_format_mix || []).length) {
       add("Mixed date formats", `${valueLines(c.date_format_mix, "format", 0, String)}\nNot a date : ${n(c.unparsed_date_count)}`);

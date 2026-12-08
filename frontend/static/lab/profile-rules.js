@@ -65,6 +65,23 @@
     return IDENTIFIER_NAME_HINTS.some((hint) => compact.includes(hint));
   }
 
+  // Two-value flag columns (compared trimmed, upper-cased), in order of preference.
+  const FLAG_PAIRS = [["Y", "N"], ["YES", "NO"], ["TRUE", "FALSE"], ["T", "F"], ["1", "0"]];
+  const FLAG_NAME_LAST_WORDS = new Set(["ind", "indicator", "yn"]);
+  const FLAG_NAME_FIRST_WORDS = new Set(["is", "has"]);
+  const FLAG_VALUE_SHARE = 0.9;
+  const FLAG_MAX_DISTINCT = 10;
+  const FLAG_OTHER_VALUE_LIMIT = 10;
+
+  // Bpmflag, KYCFlag, nri_ind, MinorIndicator, consent_yn, is_active, has_kyc.
+  function isFlagName(columnName) {
+    const tokens = nameTokens(columnName);
+    if (!tokens.length) return false;
+    const last = tokens[tokens.length - 1];
+    return last.endsWith("flag") || FLAG_NAME_LAST_WORDS.has(last)
+      || (tokens.length > 1 && FLAG_NAME_FIRST_WORDS.has(tokens[0]));
+  }
+
   // Names whose last word says the values are codes or numbers (no number statistics).
   function isCodeName(columnName) {
     const tokens = nameTokens(columnName);
@@ -236,7 +253,8 @@
   }
 
   const api = {
-    WHITESPACE_CHARS, isIdentifierName, isCodeName, isDateName, compactName, hasHint,
+    WHITESPACE_CHARS, isIdentifierName, isCodeName, isDateName, isFlagName,
+    FLAG_PAIRS, FLAG_VALUE_SHARE, FLAG_MAX_DISTINCT, FLAG_OTHER_VALUE_LIMIT, compactName, hasHint,
     POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS, PLACEHOLDER_VALUES, CHARACTER_CHECK_TYPES,
     DATE_FORMATS, DATETIME_FORMATS, COMPACT_DATE_FORMAT, formatShape, MONTH_NAMES, describeDateFormat,
     AMBIGUOUS_DATE_ALTERNATIVES, TWO_DIGIT_YEAR_PIVOT, daysFromCivil, civilFromDays, formatMoment, SHIFT_YEARS, SHIFT_DAYS,

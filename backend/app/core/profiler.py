@@ -337,6 +337,7 @@ def calculate_date_statistics(
         "date_format_mix": [],
         "unparsed_date_count": None,
         "century_assumed": None,
+        "year_distribution": [],
     }
 
     if values is not None and inferred_type == "String":
@@ -379,6 +380,12 @@ def calculate_date_statistics(
     result.update({
         "date_format": describe_date_format(temporal_format),
         "century_assumed": "%y" in temporal_format,
+        # Rows per year, oldest first, from the parsed dates (so a leap second
+        # at 31 Dec 23:59:60 counts in the next year, as the date itself does).
+        "year_distribution": [
+            {"year": int(row["year"]), "count": int(row["count"])}
+            for row in days.dt.year().rename("year").value_counts().sort("year").to_dicts()
+        ],
         "date_format_ambiguous": ambiguous,
         "date_min": as_text.min(),
         "date_max": as_text.max(),
@@ -919,6 +926,65 @@ def validate_column(
 
 
 
+# Two-value flag columns: the pairs recognised (compared trimmed, upper-cased),
+# in order of preference when two pairs cover the same number of rows.
+FLAG_PAIRS = (("Y", "N"), ("YES", "NO"), ("TRUE", "FALSE"), ("T", "F"), ("1", "0"))
+FLAG_NAME_LAST_WORDS = frozenset({"ind", "indicator", "yn"})
+FLAG_NAME_FIRST_WORDS = frozenset({"is", "has"})
+FLAG_VALUE_SHARE = 0.9          # without a flag-like name, this share must be one pair
+FLAG_MAX_DISTINCT = 10          # ... and there must be at most this many distinct values
+FLAG_OTHER_VALUE_LIMIT = 10
+
+
+def is_flag_name(column_name: str) -> bool:
+    """Bpmflag, KYCFlag, nri_ind, MinorIndicator, consent_yn, is_active, has_kyc."""
+    tokens = name_tokens(column_name)
+    return bool(tokens) and (
+        tokens[-1].endswith("flag")
+        or tokens[-1] in FLAG_NAME_LAST_WORDS
+        or (len(tokens) > 1 and tokens[0] in FLAG_NAME_FIRST_WORDS)
+    )
+
+
+def calculate_flag_check(values: pl.Series | None, column_name: str = "") -> dict[str, Any]:
+    """For flag columns, the expected pair and the values outside it."""
+    result: dict[str, Any] = {"flag_pair": None, "flag_other_count": None, "flag_other_values": []}
+    if values is None or values.dtype != pl.String:
+        return result
+    trimmed = values.drop_nulls().str.strip_chars()
+    usable = trimmed.filter(trimmed != "")
+    if len(usable) == 0:
+        return result
+
+    upper = usable.str.to_uppercase()
+    coverage = [int(upper.is_in(list(pair)).sum() or 0) for pair in FLAG_PAIRS]
+    best = max(range(len(FLAG_PAIRS)), key=lambda i: (coverage[i], -i))
+    if coverage[best] == 0:
+        return result
+    pair = FLAG_PAIRS[best]
+    by_values = (
+        coverage[best] / len(usable) >= FLAG_VALUE_SHARE
+        and upper.n_unique() <= FLAG_MAX_DISTINCT
+        # A column of only "1" is a constant code: digits need both 1 and 0.
+        and (not pair[0].isdigit() or bool(upper.is_in([pair[0]]).any() and upper.is_in([pair[1]]).any()))
+    )
+    if not (is_flag_name(column_name) or by_values):
+        return result
+
+    others = usable.filter(~upper.is_in(list(FLAG_PAIRS[best])))
+    counts = (
+        others.rename("value").value_counts()
+        .sort(["count", "value"], descending=[True, False])
+        .head(FLAG_OTHER_VALUE_LIMIT)
+    )
+    result.update({
+        "flag_pair": "/".join(FLAG_PAIRS[best]),
+        "flag_other_count": len(others),
+        "flag_other_values": [{"value": r["value"], "count": int(r["count"])} for r in counts.to_dicts()],
+    })
+    return result
+
+
 # Cleaned lengths are for sizing text fields in the target system, so dates
 # and numbers (fixed-size types there) get none.
 NON_TEXT_TYPES = frozenset({"Date", "Datetime", "Integer", "Decimal"})
@@ -1053,6 +1119,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
             )
             patterns = calculate_patterns(non_null)
             cleaned_lengths = calculate_cleaned_lengths(non_null, inferred_type)
+            flag_check = calculate_flag_check(non_null, name)
         else:
             inferred_type = str(dtype)
             distinct_usable_count = distinct_count
@@ -1061,6 +1128,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
             date_statistics = calculate_date_statistics(None, inferred_type)
             patterns = calculate_patterns(None)
             cleaned_lengths = calculate_cleaned_lengths(None, inferred_type)
+            flag_check = calculate_flag_check(None)
             distinct_variants["trimmed_distinct_count"] = distinct_count
             distinct_variants["case_insensitive_distinct_count"] = distinct_count
 
@@ -1150,6 +1218,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 **date_statistics,
                 **patterns,
                 **cleaned_lengths,
+                **flag_check,
             }
         )
 

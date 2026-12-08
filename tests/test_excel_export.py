@@ -178,3 +178,18 @@ def test_comments_do_not_call_date_separators_special_characters():
 
     assert "Dates are written in 3 formats" in comment
     assert "special characters" not in comment
+
+
+@needs_node
+def test_export_has_year_and_flag_rows():
+    df = pl.DataFrame({
+        "joined": ["2021-01-05", "2019-03-01", "2021-07-09"],
+        "Bpmflag": ["N", "O", "Y"],
+    })
+    found = blocks(export(profile_dataframe(df)))
+
+    years = next(r[2] for r in found["joined"] if r[1] == "Year-wise distribution")
+    assert years == "2019 : 1\n2021 : 2"
+    flag = next(r[2] for r in found["Bpmflag"] if r[1] == "Values other than Y / N")
+    assert flag.startswith("1\nO : 1")
+    assert "Flag column (Y/N): 1 value is something else (O 1)." in found["Bpmflag"][0][8]
