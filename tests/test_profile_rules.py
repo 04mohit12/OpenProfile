@@ -237,3 +237,13 @@ def test_year_zero_leap_seconds_and_alternatives():
     assert got["leap"] == "2022-01-01 00:00:00"   # the main app rolls 23:59:60 into the next day
     assert got["plain"] == "0000-01-01"
     assert got["alternatives"] == profiler.AMBIGUOUS_DATE_ALTERNATIVES
+
+
+def test_duckdb_page_returns_every_field_the_main_app_returns():
+    """If the main app gains a per-column field, the browser page must add it too."""
+    df = pl.DataFrame({"customer_id": ["1", "2"], "joined": ["2021-01-01", None], "amount": ["5", "x"]})
+    fields = set().union(*(column.keys() for column in profiler.profile_dataframe(df)["columns"]))
+    html = (STATIC / "lab" / "duckdb.html").read_text(encoding="utf-8")
+    # "field: value", or the shorthand "field," for a variable of the same name
+    missing = sorted(field for field in fields if not re.search(rf"\b{field}\s*[:,]", html))
+    assert missing == []

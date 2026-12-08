@@ -499,6 +499,9 @@ async function calculatePatterns(conn) {
 
 // Mirrors calculate_text_quality() and calculate_distinct_variants().
 const PLACEHOLDER_VALUES = R.PLACEHOLDER_VALUES;
+// Columns with at most this many distinct values list every value; others their top 10.
+const LOW_CARDINALITY_LIMIT = 20;
+const TOP_VALUE_LIMIT = 10;
 const CHARACTER_CHECK_TYPES = new Set(R.CHARACTER_CHECK_TYPES);
 
 // raw: counts over the stored (untrimmed) non-blank values, taken from the
@@ -555,6 +558,31 @@ async function textQuality(conn, raw, inferredType, validationType, numericInval
     });
   }
   return { ...result, ...variants };
+}
+
+// Mirrors the per-column summary in profile_dataframe(): percentages of rows,
+// uniqueness and candidate keys.
+function summaryFields(rows, nulls, blanks, distinct, nonBlankDistinct, info) {
+  const pct = (part) => (rows ? round2(part / rows * 100) : 0.0);
+  const filled = rows - nulls, usable = filled - blanks;
+  // Every row has a value and no value repeats, even after trimming spaces.
+  const isUnique = rows > 0 && nulls === 0 && blanks === 0 && info.trimmed_distinct_count === rows;
+  return {
+    data_type: "String",   // every column is read as text, as the main app reads CSV files
+    total_rows: rows,
+    null_percentage: pct(nulls),
+    filled_count: filled,
+    blank_percentage: pct(blanks),
+    completeness_percentage: pct(usable),
+    distinct_percentage: pct(nonBlankDistinct),
+    duplicate_value_count: filled - distinct,
+    is_constant: distinct === 1,
+    is_empty: usable === 0,
+    is_unique: isUnique,
+    // Only identifier-like columns: in a small file a city can be unique by chance.
+    is_candidate_key: isUnique && info.inferred_type === "Identifier",
+    all_values_listed: 0 < distinct && distinct <= LOW_CARDINALITY_LIMIT,
+  };
 }
 
 // ------------------------------------------------------------------
@@ -630,12 +658,13 @@ async function profile(file, chosenDelimiter) {
           count(*) FILTER (WHERE trimmed <> '') AS raw_distinct,
           coalesce(sum(n) FILTER (WHERE trimmed <> '' AND strlen(val) <> length(val)), 0) AS non_ascii,
           list_slice(
-            list({'value': val, 'count': n} ORDER BY n DESC, val) FILTER (WHERE val IS NOT NULL), 1, 5
+            list({'value': val, 'count': n} ORDER BY n DESC, val) FILTER (WHERE val IS NOT NULL), 1, ${LOW_CARDINALITY_LIMIT}
           ) AS top
         FROM t`)).toArray()[0].toJSON();
 
       Object.assign(stats, {
         [`n${i}`]: row.nulls, [`b${i}`]: row.blanks, [`d${i}`]: row.distinct_values,
+        [`rd${i}`]: row.raw_distinct,
         [`mn${i}`]: row.min_len, [`mx${i}`]: row.max_len, [`av${i}`]: row.avg_len, [`lt${i}`]: row.lead_trail,
       });
       // Native DuckDB list (no JSON extension needed: it would be downloaded).
@@ -694,6 +723,8 @@ async function profile(file, chosenDelimiter) {
       columns: columns.map((name, i) => ({
         name,
         ...typeInfo[i],
+        ...summaryFields(num(stats.total_rows), num(stats[`n${i}`]), num(stats[`b${i}`]), num(stats[`d${i}`]),
+          num(stats[`rd${i}`]), typeInfo[i]),
         null_count: num(stats[`n${i}`]),
         blank_count: num(stats[`b${i}`]),
         distinct_count: num(stats[`d${i}`]),
@@ -701,7 +732,11 @@ async function profile(file, chosenDelimiter) {
         max_length: num(stats[`mx${i}`]),
         avg_length: stats[`av${i}`] === null ? null : round2(Number(stats[`av${i}`])),
         leading_trailing_space_count: num(stats[`lt${i}`]),
-        top_values: topRows.filter((r) => r.col === name).map((r) => ({ value: r.val, count: num(r.n) })),
+        top_values: topRows.filter((r) => r.col === name)
+          .slice(0, 0 < num(stats[`d${i}`]) && num(stats[`d${i}`]) <= LOW_CARDINALITY_LIMIT ? LOW_CARDINALITY_LIMIT : TOP_VALUE_LIMIT)
+          .map((r) => ({
+            value: r.val, count: num(r.n), percentage: round2(num(r.n) / num(stats.total_rows) * 100),
+          })),
       })),
     };
     await conn.query("DROP VIEW IF EXISTS u");
@@ -779,7 +814,7 @@ function render(result, fileName) {
   $("results").replaceChildren(...result.columns.map((c) => {
     const tr = document.createElement("tr");
     const cells = [
-      [c.name, ""], [c.inferred_type, "type"], [fmt(c.null_count), "num"], [fmt(c.blank_count), "num"], [fmt(c.distinct_count), "num"],
+      [c.name + (c.is_candidate_key ? "  (key)" : c.is_unique ? "  (unique)" : ""), ""], [c.inferred_type, "type"], [fmt(c.null_count), "num"], [fmt(c.blank_count), "num"], [fmt(c.distinct_count), "num"],
       [fmt(c.min_length), "num"], [fmt(c.max_length), "num"], [c.avg_length ?? "–", "num"],
       [fmt(c.leading_trailing_space_count), "num" + (c.leading_trailing_space_count ? " issue" : "")],
       [checksText(c), "checks" + (c.invalid_count || c.numeric_invalid_count || c.placeholder_count
@@ -803,7 +838,7 @@ function render(result, fileName) {
 
     // Top values: extra/hidden whitespace is made visible so "A  B" never looks like "A B".
     const topCell = document.createElement("td"); topCell.className = "top";
-    c.top_values.forEach((t, i) => {
+    c.top_values.slice(0, 5).forEach((t, i) => {
       if (i) topCell.append(" | ");
       const shown = t.value === "" ? { text: "(blank)", flagged: false } : OpenProfileDisplay.showSpaces(t.value);
       const valueEl = document.createElement("span"); valueEl.textContent = shown.text;
