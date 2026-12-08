@@ -4,6 +4,7 @@ the same answers as the main app (backend/app/core/profiler.py).
 Each test runs the JavaScript with Node.js on the same inputs as the Python
 function and compares the results. Skipped if Node.js is not installed.
 """
+import functools
 import json
 import random
 import re
@@ -300,6 +301,21 @@ return rules.findKeys({ columns: input.columns, total, sampleRows, secondSampleR
 """
 
 
+def run_find_keys_many(payloads):
+    script = (
+        "const rules = require(process.argv[1]);"
+        "const inputs = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        f"const one = async (input) => {{ {FIND_KEYS_JS} }};"
+        "(async () => { const out = []; for (const input of inputs) out.push(await one(input)); return out; })()"
+        ".then((output) => process.stdout.write(JSON.stringify(output)));"
+    )
+    result = subprocess.run(
+        [NODE, "-e", script, str(RULES)], input=json.dumps(payloads),
+        capture_output=True, text=True, encoding="utf-8", check=True,
+    )
+    return json.loads(result.stdout)
+
+
 def run_find_keys(payload):
     script = (
         "const rules = require(process.argv[1]);"
@@ -335,9 +351,10 @@ def test_key_constants_match_python():
                    sorted(profiler.KEY_EXCLUDED_TYPES, key=["Decimal", "Boolean", "Empty"].index)]
 
 
-@needs_node
-@pytest.mark.parametrize("seed", range(80))
-def test_browser_key_search_matches_python_on_random_tables(seed):
+RANDOM_KEY_CASES = 80
+
+
+def random_key_table(seed):
     import random
     rng = random.Random(seed)
     names = ["src_code", "member_id", "colour", "shape", "seq", "amount", "remarks", "region", "lot_no"]
@@ -356,11 +373,28 @@ def test_browser_key_search_matches_python_on_random_tables(seed):
             if rng.random() < 0.15:
                 values[0] = " "
             data[name] = values
-    df = pl.DataFrame(data)
-    analysis, payload = key_case(df)
-    if analysis is None:
-        return
-    assert_same_keys(analysis, run_find_keys(payload))
+    return pl.DataFrame(data)
+
+
+@functools.lru_cache(maxsize=1)
+def random_key_results():
+    """Profile every random table in Python, then run all of them through the
+    browser's search in ONE Node process (starting Node per case is slow on
+    Windows). Returns {seed: (python analysis, browser result)}."""
+    cases = {seed: key_case(random_key_table(seed)) for seed in range(RANDOM_KEY_CASES)}
+    checked = {seed: case for seed, case in cases.items() if case[0] is not None}
+    browser = run_find_keys_many([payload for _, payload in checked.values()])
+    return {seed: (case[0], result) for (seed, case), result in zip(checked.items(), browser)}
+
+
+@needs_node
+@pytest.mark.parametrize("seed", range(RANDOM_KEY_CASES))
+def test_browser_key_search_matches_python_on_random_tables(seed):
+    results = random_key_results()
+    if seed not in results:
+        return  # fewer than two distinct rows: no key analysis
+    analysis, browser = results[seed]
+    assert_same_keys(analysis, browser)
 
 
 @needs_node
