@@ -6,10 +6,8 @@ import urllib.request
 import hmac
 import os
 import secrets
-import smtplib
 import threading
 import time
-from email.message import EmailMessage
 from backend.app.services import auth_db
 from dotenv import load_dotenv
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
