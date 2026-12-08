@@ -172,21 +172,24 @@ def test_whitespace_list_is_what_polars_trims():
     assert sorted(got) == sorted(polars_whitespace)
 
 
-def test_duckdb_page_loads_the_rules():
+def test_duckdb_page_loads_the_rules_and_the_shared_profiler():
     html = (STATIC / "lab" / "duckdb.html").read_text(encoding="utf-8")
     assert '<script src="/static/lab/profile-rules.js"></script>' in html
     assert html.index("/static/lab/profile-rules.js") < html.index('<script type="module">')
-    assert "window.OpenProfileRules" in html
+    assert 'from "/static/browser-profiler.js"' in html
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    assert "window.OpenProfileRules" in engine
+    assert all(ord(ch) < 128 for ch in engine), "keep the module ASCII-only (use \\u escapes)"
 
 
-def test_duckdb_page_uses_the_same_pattern_masks_as_the_main_app():
+def test_browser_profiler_uses_the_same_pattern_masks_as_the_main_app():
     """The browser builds masks with the same five regex replacements, in the same order."""
     import inspect
 
     source = inspect.getsource(profiler.calculate_patterns)
     python_steps = re.findall(r'replace_all\(r"([^"]+)", "([^"]*)"\)', source)
-    html = (STATIC / "lab" / "duckdb.html").read_text(encoding="utf-8")
-    mask_sql = html[html.index("const MASK_SQL"):html.index("`;", html.index("const MASK_SQL"))]
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    mask_sql = engine[engine.index("const MASK_SQL"):engine.index("`;", engine.index("const MASK_SQL"))]
     browser_steps = [
         (pattern.replace("\\\\", "\\"), replacement)
         for pattern, replacement in re.findall(r"'([^']+)', '([^']*)', 'g'", mask_sql)
@@ -239,13 +242,13 @@ def test_year_zero_leap_seconds_and_alternatives():
     assert got["alternatives"] == profiler.AMBIGUOUS_DATE_ALTERNATIVES
 
 
-def test_duckdb_page_returns_every_field_the_main_app_returns():
-    """If the main app gains a per-column field, the browser page must add it too."""
+def test_browser_profiler_returns_every_field_the_main_app_returns():
+    """If the main app gains a field, the browser profiler must add it too."""
     df = pl.DataFrame({"customer_id": ["1", "2"], "joined": ["2021-01-01", None], "amount": ["5", "x"]})
     result = profiler.profile_dataframe(df)
     fields = set().union(*(column.keys() for column in result["columns"]))
     fields |= set(result) - {"columns"}   # file-level fields such as duplicate_row_count
-    html = (STATIC / "lab" / "duckdb.html").read_text(encoding="utf-8")
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
     # "field: value", or the shorthand "field," for a variable of the same name
-    missing = sorted(field for field in fields if not re.search(rf"\b{field}\s*[:,]", html))
+    missing = sorted(field for field in fields if not re.search(rf"\b{field}\s*[:,]", engine))
     assert missing == []
