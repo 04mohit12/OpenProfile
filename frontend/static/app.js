@@ -173,6 +173,8 @@ const state = {
   columns: [],
   selectedColumnName: null,
   uploadLimits: null,
+  // CSV/TXT above the upload limit: profiled in this browser, never uploaded.
+  profileInBrowser: false,
 };
 
 // Load the server's upload limits so oversized files are refused in the
@@ -189,6 +191,14 @@ async function loadUploadLimits() {
 
 function isExcelType(fileType) {
   return fileType === "xlsx" || fileType === "xls";
+}
+
+// CSV and TXT files above the upload limit are profiled in the browser
+// (DuckDB-WASM, /static/browser-profiler.js) instead of being refused.
+function textFileOverLimit(file, fileType) {
+  const limit = Number(state.uploadLimits?.max_upload_bytes);
+  return Boolean(file) && (fileType === "csv" || fileType === "txt") &&
+    Number.isFinite(limit) && file.size > limit;
 }
 
 // Returns a message when the file is over the limit for its type, else "".
@@ -552,7 +562,8 @@ function setFile(file) {
     return;
   }
 
-  const sizeProblem = uploadSizeProblem(file, extension);
+  const inBrowser = textFileOverLimit(file, extension);
+  const sizeProblem = inBrowser ? "" : uploadSizeProblem(file, extension);
 
   if (sizeProblem) {
     state.file = null;
@@ -567,6 +578,7 @@ function setFile(file) {
 
   state.file = file;
   state.fileType = extension;
+  state.profileInBrowser = inBrowser;
   state.detection = null;
   state.excelSourceId = null;
   state.excelFilename = null;
@@ -579,7 +591,11 @@ function setFile(file) {
 
   showMessage(
     el.uploadMessage,
-    "File selected. Click Analyze dataset to continue.",
+    inBrowser
+      ? `${file.name} is ${formatBytes(file.size)}, above the upload limit, so it ` +
+        "will be profiled in this browser: the file is not uploaded. " +
+        "Click Analyze dataset to continue."
+      : "File selected. Click Analyze dataset to continue.",
     "success"
   );
 
@@ -597,6 +613,11 @@ async function analyzeSelectedFile() {
 
   // Limits may not have loaded yet if the file was chosen very quickly.
   if (!state.uploadLimits) await loadUploadLimits();
+
+  if (state.profileInBrowser || textFileOverLimit(state.file, state.fileType)) {
+    await profileTextFileInBrowser();
+    return;
+  }
 
   const sizeProblem = uploadSizeProblem(state.file, state.fileType);
   if (sizeProblem) {
@@ -644,6 +665,54 @@ async function profileCsv() {
   }
 }
 
+
+// Profiles a CSV/TXT file with DuckDB-WASM in this browser. Same rules and
+// results as the server; the file never leaves the computer. Like the
+// server, a file with rows of the wrong width is refused, not profiled.
+async function profileTextFileInBrowser() {
+  const file = state.file;
+  setBusy(el.detectButton, true, "Profiling...");
+  showMessage(el.uploadMessage,
+    "Loading the in-browser engine (about 34 MB the first time, then cached)...");
+
+  try {
+    const engine = await import("/static/browser-profiler.js");
+    await engine.startEngine();
+    const result = await engine.profileFile(file, "auto",
+      text => showMessage(el.uploadMessage, text));
+
+    if (result.rejected_rows) {
+      const examples = result.rejected_examples
+        .map(r => `line ${r.line}: ${r.error.toLowerCase().replace(/_/g, " ")}`)
+        .join("; ");
+      throw new Error(
+        `${formatNumber(result.rejected_rows)} row(s) have the wrong number of fields` +
+        (examples ? ` (${examples})` : "") +
+        ". No profile was generated. Please correct the file or review its structure."
+      );
+    }
+
+    const character = result.delimiter_character;
+    renderResults({
+      ...result,
+      delimiter: character ? formatDelimiter(character) : "None (single column)",
+      profiled_in_browser: true,
+    }, file.name);
+
+    const seconds = result.seconds_total.toFixed(1);
+    showMessage(el.uploadMessage,
+      `Profiled in this browser in ${seconds} s. The file was not uploaded.`, "success");
+    showMessage(el.resultsMessage,
+      "Profiled in this browser (file above the upload limit): the file was not uploaded.",
+      "success");
+    navigateTo("overview");
+  } catch (error) {
+    showMessage(el.uploadMessage,
+      `${textFileLabel()} profiling in the browser failed: ${error.message || error}`, "error");
+  } finally {
+    setBusy(el.detectButton, false);
+  }
+}
 
 // "CSV" or "TXT", from the selected file, for messages.
 function textFileLabel() {
@@ -2010,6 +2079,7 @@ function renderTopValues(column) {
 function resetWorkspace() {
   state.file = null;
   state.fileType = null;
+  state.profileInBrowser = false;
   state.detection = null;
   state.excelSourceId = null;
   state.excelFilename = null;
