@@ -30,6 +30,7 @@
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
   td.top { white-space: normal; min-width: 260px; color: var(--muted); }
   .issue { color: var(--bad); font-weight: 600; }
+  .ws { color: var(--bad); white-space: pre; }
   .rejects { color: var(--bad); }
   code { background: #f1f1fb; padding: 1px 4px; border-radius: 4px; }
 </style>
@@ -77,6 +78,7 @@
   </section>
 </main>
 
+<script src="/static/value-display.js"></script>
 <script type="module">
 // ------------------------------------------------------------------
 // Engine: pinned DuckDB-WASM release from the CDN. For offline testing,
@@ -359,11 +361,20 @@ function render(result, fileName) {
       [c.name, ""], [fmt(c.null_count), "num"], [fmt(c.blank_count), "num"], [fmt(c.distinct_count), "num"],
       [fmt(c.min_length), "num"], [fmt(c.max_length), "num"], [c.avg_length ?? "–", "num"],
       [fmt(c.leading_trailing_space_count), "num" + (c.leading_trailing_space_count ? " issue" : "")],
-      [c.top_values.map((t) => `${t.value === "" ? "(blank)" : t.value} × ${fmt(t.count)}`).join(" · "), "top"],
     ];
     for (const [text, cls] of cells) {
       const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td);
     }
+    // Top values: extra/hidden whitespace is made visible so "A  B" never looks like "A B".
+    const topCell = document.createElement("td"); topCell.className = "top";
+    c.top_values.forEach((t, i) => {
+      if (i) topCell.append(" | ");
+      const shown = t.value === "" ? { text: "(blank)", flagged: false } : OpenProfileDisplay.showSpaces(t.value);
+      const valueEl = document.createElement("span"); valueEl.textContent = shown.text;
+      if (shown.flagged) { valueEl.className = "ws"; valueEl.title = shown.note; }
+      topCell.append(valueEl, ` × ${fmt(t.count)}`);
+    });
+    tr.appendChild(topCell);
     return tr;
   }));
   $("summaryCard").hidden = false;

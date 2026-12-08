@@ -1937,10 +1937,14 @@ function renderTopValues(column) {
     } else if (String(value).trim() === "") {
       label.textContent = "(whitespace only)";
     } else {
-      label.textContent = String(value);
+      const shown = OpenProfileDisplay.showSpaces(value);
+      label.textContent = shown.text;
+      if (shown.flagged) label.classList.add("hidden-whitespace");
     }
 
-    label.title = label.textContent;
+    label.title = label.classList.contains("hidden-whitespace")
+      ? `${label.textContent}\n${OpenProfileDisplay.showSpaces(value).note}`
+      : label.textContent;
     row.appendChild(label);
 
 
