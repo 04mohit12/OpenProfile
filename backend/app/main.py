@@ -151,9 +151,22 @@ def remove_expired_uploads() -> None:
 # Frontend routes
 # --------------------------------------------------
 
+# "no-cache": the browser must ask before reusing a saved copy. An unchanged
+# file is answered with 304 Not Modified, so nothing is sent again, but after
+# a deploy every file is the new one (never an old file next to a new one).
+NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.update(NO_CACHE)
+        return response
+
+
 app.mount(
     "/static",
-    StaticFiles(directory=STATIC_DIR),
+    RevalidatedStaticFiles(directory=STATIC_DIR),
     name="static",
 )
 
@@ -161,7 +174,7 @@ app.mount(
 @app.get("/", include_in_schema=False)
 def home():
     """Serve the OpenProfile dashboard."""
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(STATIC_DIR / "index.html", headers=NO_CACHE)
 
 
 # --------------------------------------------------

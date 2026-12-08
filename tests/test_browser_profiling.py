@@ -82,3 +82,28 @@ def test_values_starting_with_a_byte_order_mark_keep_it():
         """${keepLeadingBom("csv_line")} AS csv_line FROM reject_errors""",  # rejected lines
     ):
         assert shown in engine, shown
+
+
+def test_page_and_static_files_are_checked_for_updates_on_every_load():
+    # Without this, a browser can keep an old profile-rules.js after a
+    # deploy and run it with a new browser-profiler.js ("undefined is not a
+    # function"). no-cache still lets it reuse a file that has not changed
+    # (it asks first and gets 304 Not Modified).
+    for path in ("/", "/static/app.js", "/static/lab/profile-rules.js", "/static/browser-profiler.js",
+                 "/static/styles.css"):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert response.headers.get("cache-control") == "no-cache", path
+
+
+def test_unchanged_static_file_is_not_sent_again():
+    first = client.get("/static/app.js")
+    again = client.get("/static/app.js", headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304
+    assert again.headers.get("cache-control") == "no-cache"
+
+
+def test_browser_profiler_says_reload_when_the_rules_are_out_of_date():
+    source = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    assert 'typeof R?.findKeys !== "function"' in source
+    assert "reload the page (Ctrl+F5)" in source

@@ -789,6 +789,10 @@ async function keyAnalysis(conn, profiled, totalRows, distinctRows) {
 }
 
 async function profile(file, chosenDelimiter = "auto", onStatus = () => {}) {
+  // An old profile-rules.js kept by the browser after a deploy lacks newer rules.
+  if (typeof R?.findKeys !== "function") {
+    throw new Error("OpenProfile was updated: please reload the page (Ctrl+F5) and try again.");
+  }
   cancelled = false;
   try {
     return await profileOnce(file, chosenDelimiter, onStatus);
