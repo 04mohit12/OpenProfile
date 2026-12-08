@@ -410,6 +410,7 @@ html[data-theme="dark"] .check-issue .check-label, html[data-theme="dark"] .chec
 .top-value-row span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .top-value-row strong { color: #444a61; }
 .top-value-row .hidden-whitespace { color: #b54708; white-space: pre; }
+.metric-foot.has-issue { color: #b54708; }
 .result-message { margin-top: 12px; }
 .page-footer { display: flex; justify-content: space-between; gap: 15px; padding: 28px 0 0; color: #a2a6b7; font-size: 10px; }
 .page-footer > span:first-child { display: flex; align-items: center; gap: 7px; }

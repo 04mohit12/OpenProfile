@@ -253,6 +253,7 @@ const el = {
   datasetMeta: $("datasetMeta"),
   datasetDelimiter: $("datasetDelimiter"),
   totalRows: $("totalRows"),
+  totalRowsFoot: $("totalRowsFoot"),
   totalColumns: $("totalColumns"),
   overallCompleteness: $("overallCompleteness"),
   completenessFoot: $("completenessFoot"),
@@ -1333,6 +1334,18 @@ function renderResults(data, filename) {
 
   el.totalRows.textContent = formatNumber(totalRows);
   el.totalColumns.textContent = formatNumber(totalColumns);
+
+  // Whole rows repeated exactly; older results without the field keep the plain label.
+  const duplicateRows = data?.duplicate_row_count;
+  if (el.totalRowsFoot) {
+    el.totalRowsFoot.textContent = duplicateRows === undefined || duplicateRows === null
+      ? "Records in dataset"
+      : duplicateRows === 0
+        ? "Records in dataset · no duplicate rows"
+        : `Records in dataset · ${formatNumber(duplicateRows)} duplicate ` +
+          `${duplicateRows === 1 ? "row" : "rows"} (${data.duplicate_row_percentage}%)`;
+    el.totalRowsFoot.classList.toggle("has-issue", Boolean(duplicateRows));
+  }
 
   const knownNulls = state.columns.filter(c => c.nullCount !== null);
 

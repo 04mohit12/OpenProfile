@@ -939,8 +939,18 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
             }
         )
 
+    # Whole rows repeated exactly (every column, as stored; missing values
+    # count as equal). Counted beyond the first copy of each row.
+    distinct_row_count = df.n_unique() if row_count and column_count else 0
+    duplicate_row_count = row_count - distinct_row_count
+
     return {
         "total_rows": row_count,
         "total_columns": column_count,
+        "distinct_row_count": distinct_row_count,
+        "duplicate_row_count": duplicate_row_count,
+        "duplicate_row_percentage": round(
+            duplicate_row_count / row_count * 100, 2
+        ) if row_count else 0.0,
         "columns": columns,
     }

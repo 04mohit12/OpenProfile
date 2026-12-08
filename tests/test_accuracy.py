@@ -78,6 +78,15 @@ def exact_answers(content: bytes, delimiter: str):
     return len(data), columns
 
 
+def exact_duplicate_rows(content: bytes, delimiter: str) -> int:
+    """Rows that repeat an earlier row exactly (every field, as stored)."""
+    text = content.decode("utf-8-sig")
+    rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter) if r]
+    width = len(rows[0])
+    data = [tuple(row + [""] * (width - len(row))) for row in rows[1:]]
+    return len(data) - len(set(data))
+
+
 def profile_through_app(monkeypatch, tmp_path, filename, content, delimiter):
     monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
 
@@ -104,6 +113,10 @@ def assert_matches_exact_answers(profile, content, delimiter):
 
     assert profile["total_rows"] == expected_rows
     assert [c["name"] for c in profile["columns"]] == list(expected_columns)
+
+    duplicates = exact_duplicate_rows(content, delimiter)
+    assert profile["duplicate_row_count"] == duplicates
+    assert profile["distinct_row_count"] == expected_rows - duplicates
 
     for column in profile["columns"]:
         truth = expected_columns[column["name"]]

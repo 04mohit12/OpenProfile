@@ -1031,3 +1031,45 @@ def test_measure_columns_keep_number_statistics(column_name):
     column = _column(["10", "20", "30"], column_name)
 
     assert column["numeric_mean"] == 20.0
+
+
+# ------------------------------------------------------------
+# Duplicate rows (whole-row exact matches)
+# ------------------------------------------------------------
+
+def test_duplicate_rows_are_counted_beyond_the_first_copy():
+    df = pl.DataFrame({
+        "id": ["1", "2", "1", "1", "3"],
+        "city": ["Pune", "Delhi", "Pune", "Pune", "Pune"],
+    })
+    result = profile_dataframe(df)
+
+    assert result["distinct_row_count"] == 3
+    assert result["duplicate_row_count"] == 2
+    assert result["duplicate_row_percentage"] == 40.0
+
+
+def test_rows_that_differ_in_one_column_are_not_duplicates():
+    df = pl.DataFrame({"id": ["1", "1"], "city": ["Pune", "Delhi"]})
+
+    assert profile_dataframe(df)["duplicate_row_count"] == 0
+
+
+def test_missing_values_count_as_equal_for_duplicate_rows():
+    df = pl.DataFrame({"id": ["1", "1"], "city": [None, None]})
+
+    assert profile_dataframe(df)["duplicate_row_count"] == 1
+
+
+def test_spaces_make_rows_different():
+    # Exact comparison: the trailing space is a real difference in the file.
+    df = pl.DataFrame({"id": ["1", "1"], "city": ["Pune", "Pune "]})
+
+    assert profile_dataframe(df)["duplicate_row_count"] == 0
+
+
+def test_empty_file_has_no_duplicate_rows():
+    df = pl.DataFrame({"id": pl.Series([], dtype=pl.String)})
+    result = profile_dataframe(df)
+
+    assert (result["distinct_row_count"], result["duplicate_row_count"], result["duplicate_row_percentage"]) == (0, 0, 0.0)

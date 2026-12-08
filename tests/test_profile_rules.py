@@ -242,7 +242,9 @@ def test_year_zero_leap_seconds_and_alternatives():
 def test_duckdb_page_returns_every_field_the_main_app_returns():
     """If the main app gains a per-column field, the browser page must add it too."""
     df = pl.DataFrame({"customer_id": ["1", "2"], "joined": ["2021-01-01", None], "amount": ["5", "x"]})
-    fields = set().union(*(column.keys() for column in profiler.profile_dataframe(df)["columns"]))
+    result = profiler.profile_dataframe(df)
+    fields = set().union(*(column.keys() for column in result["columns"]))
+    fields |= set(result) - {"columns"}   # file-level fields such as duplicate_row_count
     html = (STATIC / "lab" / "duckdb.html").read_text(encoding="utf-8")
     # "field: value", or the shorthand "field," for a variable of the same name
     missing = sorted(field for field in fields if not re.search(rf"\b{field}\s*[:,]", html))

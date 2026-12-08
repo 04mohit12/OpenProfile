@@ -699,6 +699,10 @@ async function profile(file, chosenDelimiter) {
       typeSeconds += (performance.now() - typeStarted) / 1000;
       if (i % 10 === 9) setStatus(`Profiling columns… ${i + 1} of ${columns.length}`);
     }
+    // Whole rows repeated exactly (all columns; NULLs count as equal in DISTINCT).
+    setStatus("Counting duplicate rows…");
+    const distinctRows = Number((await conn.query(
+      "SELECT count(*) AS n FROM (SELECT DISTINCT * FROM data)")).toArray()[0].toJSON().n);
     const statsDone = performance.now();
     const topDone = performance.now();
     const rejects = (await conn.query(
@@ -711,6 +715,10 @@ async function profile(file, chosenDelimiter) {
       delimiter: delimiterLabel(delimiter),
       total_rows: num(stats.total_rows),
       total_columns: columns.length,
+      distinct_row_count: Number(stats.total_rows) ? distinctRows : 0,
+      duplicate_row_count: Number(stats.total_rows) - (Number(stats.total_rows) ? distinctRows : 0),
+      duplicate_row_percentage: Number(stats.total_rows)
+        ? round2((Number(stats.total_rows) - distinctRows) / Number(stats.total_rows) * 100) : 0.0,
       seconds_read: (loaded - started) / 1000,
       seconds_stats: (statsDone - loaded) / 1000,
       seconds_top: (topDone - statsDone) / 1000,
@@ -791,7 +799,9 @@ function checksText(c) {
 
 function render(result, fileName) {
   $("summary").replaceChildren(...[
-    ["File", fileName], ["Rows", fmt(result.total_rows)], ["Columns", fmt(result.total_columns)],
+    ["File", fileName], ["Rows", fmt(result.total_rows)],
+    ["Duplicate rows", result.duplicate_row_count ? `${fmt(result.duplicate_row_count)} (${result.duplicate_row_percentage}%)` : "None"],
+    ["Columns", fmt(result.total_columns)],
     ["Delimiter", result.delimiter], ["Time", `${result.seconds_total.toFixed(1)} s`],
   ].map(([label, value]) => {
     const box = document.createElement("div"); box.className = "metric";
