@@ -681,6 +681,113 @@ function summaryFields(rows, nulls, blanks, distinct, nonBlankDistinct, info) {
 // ------------------------------------------------------------------
 // onStatus(text, progress) receives progress for the page to show;
 // progress is { step, done, total } (step: "read", "columns" or "rows").
+// ------------------------------------------------------------------
+// Key analysis: the smallest column sets that identify every row, with the
+// same rules and search order as the main app (R.findKeys). Exact duplicate
+// rows are set aside first; values are compared after trimming.
+// ------------------------------------------------------------------
+const KEY_BATCH = 50;   // candidates counted per query
+
+async function keyAnalysis(conn, profiled, totalRows, distinctRows) {
+  if (!totalRows || !profiled.length || distinctRows < 2) return null;
+  const eligible = profiled.filter(R.isKeyCandidate).map((column) => column.name);
+  const sampleRows = Math.min(distinctRows, R.KEY_SAMPLE_ROWS);
+  const secondSampleRows = Math.min(distinctRows, R.KEY_SECOND_SAMPLE_ROWS);
+  // A key column has no missing values, so its distinct trimmed values
+  // (already counted per column) are its distinct values on distinct rows.
+  const cardinality = {};
+  for (const column of profiled) if (eligible.includes(column.name)) cardinality[column.name] = column.trimmed_distinct_count;
+
+  // Single columns are answered from those counts. For two or three columns,
+  // each trimmed value is replaced by its 64-bit hash (kc, built on first use)
+  // and combinations of hashes are counted. That is exact: a column is used
+  // as hashes only if its hashes are as many as its distinct values (no two
+  // values share a hash); otherwise its trimmed text is used. Repeated rows
+  // do not change how many distinct combinations there are, so kc covers
+  // every row; ks and ks2 hold the first distinct rows for the quick checks.
+  const trimmed = (name) => `trim(${sqlIdent(name)}, ${WS})`;
+  const index = new Map(eligible.map((name, i) => [name, i]));
+  let codesReady = false;
+  async function ensureCodes() {
+    if (codesReady) return;
+    // Trimming every row is slow here; columns with no surrounding spaces
+    // (counted per column above) are used as they are.
+    const spaced = new Set(profiled.filter((column) => column.leading_trailing_space_count).map((column) => column.name));
+    const value = (name) => (spaced.has(name) ? trimmed(name) : sqlIdent(name));
+    const columnsAs = (textFor) => eligible.map((name, i) =>
+      `, ${textFor.has(i) ? value(name) : `hash(${value(name)})`} AS k${i}`).join("");
+    await conn.query(`CREATE OR REPLACE TEMP TABLE kc AS SELECT rowid AS r${columnsAs(new Set())} FROM data`);
+    const hashed = (await conn.query(`SELECT ${eligible.map((_, i) => `count(DISTINCT k${i}) AS h${i}`).join(", ")} FROM kc`))
+      .toArray()[0].toJSON();
+    const textFor = new Set(eligible.map((name, i) => i).filter((i) => Number(hashed[`h${i}`]) !== cardinality[eligible[i]]));
+    if (textFor.size) {
+      await conn.query(`CREATE OR REPLACE TEMP TABLE kc AS SELECT rowid AS r${columnsAs(textFor)} FROM data`);
+    }
+    await conn.query(`CREATE OR REPLACE TEMP TABLE ks AS
+      SELECT * FROM kc WHERE r IN (SELECT first_row FROM dr ORDER BY first_row LIMIT ${sampleRows})`);
+    if (secondSampleRows > sampleRows) {
+      await conn.query(`CREATE OR REPLACE TEMP TABLE ks2 AS
+        SELECT * FROM kc WHERE r IN (SELECT first_row FROM dr ORDER BY first_row LIMIT ${secondSampleRows})`);
+    }
+    codesReady = true;
+  }
+  const combined = (names) => `(${names.map((name) => `k${index.get(name)}`).join(", ")})`;
+  const cache = new Map();
+  const cacheKey = (scope, names) => `${scope}|${names.join("\u001f")}`;
+
+  async function prefetch(scope, list) {
+    const todo = list.filter((names) => names.length > 1 && !cache.has(cacheKey(scope, names)));
+    if (!todo.length) return;
+    await ensureCodes();
+    for (let start = 0; start < todo.length; start += KEY_BATCH) {
+      const batch = todo.slice(start, start + KEY_BATCH);
+      const row = (await conn.query(`SELECT ${batch.map((names, i) => `count(DISTINCT ${combined(names)}) AS c${i}`).join(", ")}
+        FROM ${{ sample: "ks", sample2: "ks2", all: "kc" }[scope]}`)).toArray()[0].toJSON();
+      batch.forEach((names, i) => cache.set(cacheKey(scope, names), Number(row[`c${i}`])));
+    }
+  }
+  async function distinctIn(scope, names) {
+    if (names.length === 1) {
+      // A single column reaches the sample check only when every value
+      // differs (count = rows), so the first rows differ too.
+      return scope === "all" ? cardinality[names[0]]
+        : Math.min(cardinality[names[0]], scope === "sample" ? sampleRows : secondSampleRows);
+    }
+    if (!cache.has(cacheKey(scope, names))) await prefetch(scope, [names]);
+    return cache.get(cacheKey(scope, names));
+  }
+
+  const found = await R.findKeys({
+    columns: profiled, total: distinctRows, sampleRows, secondSampleRows, cardinality, distinctIn, prefetch,
+  });
+  let nearKey = null;
+  if (found.nearCandidate) {
+    const cols = found.nearCandidate.columns.map((name, i) => [trimmed(name), `x${i}`]);
+    // Counted on distinct rows only (repeated rows are reported separately).
+    const rows = (await conn.query(`
+      SELECT ${cols.map(([, alias]) => `${keepLeadingBom(alias)} AS shown_${alias}`).join(", ")}, n, groups FROM (
+        SELECT ${cols.map(([expr, alias]) => `${expr} AS ${alias}`).join(", ")}, count(*) AS n, count(*) OVER () AS groups
+        FROM data WHERE rowid IN (SELECT first_row FROM dr)
+        GROUP BY ALL HAVING count(*) > 1
+        ORDER BY n DESC, ${cols.map(([, alias]) => alias).join(", ")} LIMIT ${R.KEY_NEAR_EXAMPLES})
+      ORDER BY n DESC, ${cols.map(([, alias]) => alias).join(", ")}`)).toArray().map((r) => r.toJSON());
+    nearKey = {
+      ...found.nearCandidate,
+      repeated_combination_count: rows.length ? Number(rows[0].groups) : 0,
+      repeated_combinations: rows.map((r) => ({ values: cols.map(([, alias]) => String(r[`shown_${alias}`])), rows: Number(r.n) })),
+    };
+  }
+  return {
+    rows_checked: distinctRows,
+    duplicate_rows_excluded: totalRows - distinctRows,
+    eligible_columns: found.eligible_columns,
+    key_size: found.key_size,
+    keys: found.keys,
+    search_complete: found.search_complete,
+    near_key: nearKey,
+  };
+}
+
 async function profile(file, chosenDelimiter = "auto", onStatus = () => {}) {
   cancelled = false;
   try {
@@ -807,9 +914,11 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
       onStatus(`Profiling columns\u2026 ${i + 1} of ${columns.length}`, { step: "columns", done: i + 1, total: columns.length });
     }
     // Whole rows repeated exactly (all columns; NULLs count as equal in DISTINCT).
-    onStatus("Counting duplicate rows\u2026", { step: "rows", done: columns.length, total: columns.length });
-    const distinctRows = Number((await conn.query(
-      "SELECT count(*) AS n FROM (SELECT DISTINCT * FROM data)")).toArray()[0].toJSON().n);
+    onStatus("Counting duplicate rows and looking for key columns\u2026", { step: "rows", done: columns.length, total: columns.length });
+    // dr: the first row of each distinct row (NULLs count as equal, as in DISTINCT).
+    await conn.query(`CREATE OR REPLACE TEMP TABLE dr AS
+      SELECT min(rowid) AS first_row FROM data GROUP BY ${columns.map(sqlIdent).join(", ")}`);
+    const distinctRows = Number((await conn.query("SELECT count(*) AS n FROM dr")).toArray()[0].toJSON().n);
     const statsDone = performance.now();
     const topDone = performance.now();
     const rejects = (await conn.query(
@@ -817,6 +926,27 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
     const rejectCount = Number((await conn.query("SELECT count(*) AS n FROM reject_errors")).toArray()[0].toJSON().n);
 
     const num = (v) => (v === null || v === undefined ? null : Number(v));
+    const profiledColumns = columns.map((name, i) => ({
+      name,
+      ...typeInfo[i],
+      ...summaryFields(num(stats.total_rows), num(stats[`n${i}`]), num(stats[`b${i}`]), num(stats[`d${i}`]),
+        num(stats[`rd${i}`]), typeInfo[i]),
+      null_count: num(stats[`n${i}`]),
+      blank_count: num(stats[`b${i}`]),
+      distinct_count: num(stats[`d${i}`]),
+      min_length: num(stats[`mn${i}`]),
+      max_length: num(stats[`mx${i}`]),
+      avg_length: stats[`av${i}`] === null ? null : round2(Number(stats[`av${i}`])),
+      leading_trailing_space_count: num(stats[`lt${i}`]),
+      top_values: topRows.filter((r) => r.col === name)
+        .slice(0, 0 < num(stats[`d${i}`]) && num(stats[`d${i}`]) <= LOW_CARDINALITY_LIMIT ? LOW_CARDINALITY_LIMIT : TOP_VALUE_LIMIT)
+        .map((r) => ({
+          value: r.val, count: num(r.n), percentage: round2(num(r.n) / num(stats.total_rows) * 100),
+        })),
+    }));
+    const keysStarted = performance.now();
+    const keyResult = await keyAnalysis(conn, profiledColumns, Number(stats.total_rows), distinctRows);
+    const keysDone = performance.now();
     const result = {
       engine: `duckdb-wasm ${VERSION}`,
       delimiter: delimiterLabel(delimiter),
@@ -836,27 +966,12 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
       extra_field_rows: extraFieldRows,
       relaxed_parsing: relaxed,
       rejected_examples: rejects.map((r) => ({ line: num(r.line), error: String(r.error_type), text: String(r.csv_line) })),
-      columns: columns.map((name, i) => ({
-        name,
-        ...typeInfo[i],
-        ...summaryFields(num(stats.total_rows), num(stats[`n${i}`]), num(stats[`b${i}`]), num(stats[`d${i}`]),
-          num(stats[`rd${i}`]), typeInfo[i]),
-        null_count: num(stats[`n${i}`]),
-        blank_count: num(stats[`b${i}`]),
-        distinct_count: num(stats[`d${i}`]),
-        min_length: num(stats[`mn${i}`]),
-        max_length: num(stats[`mx${i}`]),
-        avg_length: stats[`av${i}`] === null ? null : round2(Number(stats[`av${i}`])),
-        leading_trailing_space_count: num(stats[`lt${i}`]),
-        top_values: topRows.filter((r) => r.col === name)
-          .slice(0, 0 < num(stats[`d${i}`]) && num(stats[`d${i}`]) <= LOW_CARDINALITY_LIMIT ? LOW_CARDINALITY_LIMIT : TOP_VALUE_LIMIT)
-          .map((r) => ({
-            value: r.val, count: num(r.n), percentage: round2(num(r.n) / num(stats.total_rows) * 100),
-          })),
-      })),
+      seconds_keys: (keysDone - keysStarted) / 1000,
+      key_analysis: keyResult,
+      columns: profiledColumns,
     };
     await conn.query("DROP VIEW IF EXISTS u");
-    for (const table of ["data", "g", "ut", "nums", "pm", "pv", "dk"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
+    for (const table of ["data", "g", "ut", "nums", "pm", "pv", "dk", "dr", "kc", "ks", "ks2"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
     return result;
   } finally {
     // After cancel() the engine is gone: there is nothing to clean up.

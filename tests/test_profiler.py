@@ -1482,3 +1482,208 @@ def test_a_column_of_only_ones_is_a_constant_code_not_a_flag():
     assert _column(["1", "1"], "active_flag")["flag_pair"] == "1/0"
     # Words keep working with a single value: a column that is all "NO" is still a Y/N-type flag.
     assert _column(["NO", "NO"], "KBL")["flag_pair"] == "YES/NO"
+
+
+# --------------------------------------------------
+# Key analysis: smallest column sets that identify every row
+# --------------------------------------------------
+
+from backend.app.core import profiler as profiler_module  # noqa: E402
+
+
+def keys_of(df):
+    analysis = profile_dataframe(df)["key_analysis"]
+    return [k["columns"] for k in analysis["keys"]], analysis
+
+
+def test_single_unique_identifier_is_the_key_and_pairs_are_not_searched():
+    df = pl.DataFrame({
+        "customer_id": ["C1", "C2", "C3", "C4"],
+        "city": ["X", "X", "Y", "Y"],
+        "branch": ["1", "2", "1", "2"],
+    })
+    keys, analysis = keys_of(df)
+    assert keys == [["customer_id"]]
+    assert analysis["key_size"] == 1
+    assert analysis["near_key"] is None
+
+
+def test_pair_key_when_no_single_column_is_unique():
+    df = pl.DataFrame({
+        "source_system": ["A", "A", "B", "B"],
+        "local_id": ["1", "2", "1", "2"],
+        "status": ["Y", "Y", "N", "Y"],
+    })
+    keys, analysis = keys_of(df)
+    assert keys == [["source_system", "local_id"]]
+    assert analysis["key_size"] == 2
+    assert analysis["rows_checked"] == 4
+    assert analysis["search_complete"] is True
+
+
+def test_exact_duplicate_rows_are_set_aside_before_looking_for_keys():
+    df = pl.DataFrame({
+        "source_system": ["A", "A", "B", "B", "A", "A"],
+        "local_id": ["1", "2", "1", "2", "1", "1"],
+    })
+    keys, analysis = keys_of(df)
+    assert keys == [["source_system", "local_id"]]
+    assert analysis["rows_checked"] == 4
+    assert analysis["duplicate_rows_excluded"] == 2
+
+
+def test_columns_with_missing_values_cannot_be_part_of_a_key():
+    df = pl.DataFrame({
+        "record_id": ["1", "2", " ", "4"],
+        "name": ["a", "b", "c", "d"],
+        "code": ["X", "X", "Y", "Y"],
+    })
+    keys, analysis = keys_of(df)
+    assert "record_id" not in analysis["eligible_columns"]
+    assert keys == [["name"]]
+
+
+def test_values_differing_only_in_surrounding_spaces_are_the_same_key_value():
+    df = pl.DataFrame({
+        "account_no": ["A1", "A1 ", "B2"],
+        "branch_code": ["01", "01", "02"],
+        "seq": ["1", "2", "1"],
+    })
+    keys, _ = keys_of(df)
+    assert ["account_no"] not in keys
+    assert keys == [["account_no", "seq"], ["branch_code", "seq"]]
+
+
+def test_constant_decimal_and_long_text_columns_are_not_key_candidates():
+    long_text = ["word " * 12 + str(i) for i in range(4)]
+    df = pl.DataFrame({
+        "country": ["IN", "IN", "IN", "IN"],
+        "amount": ["1.5", "2.5", "3.5", "4.5"],
+        "remarks": long_text,
+        "region": ["N", "N", "S", "S"],
+        "slot": ["1", "2", "1", "2"],
+    })
+    keys, analysis = keys_of(df)
+    assert analysis["eligible_columns"] == ["region", "slot"]
+    assert keys == [["region", "slot"]]
+
+
+def test_only_the_smallest_keys_are_reported():
+    df = pl.DataFrame({
+        "a": ["1", "1", "2", "2"],
+        "b": ["1", "2", "1", "2"],
+        "c": ["x", "y", "x", "z"],
+    })
+    keys, analysis = keys_of(df)
+    assert analysis["key_size"] == 2
+    assert all(len(k) == 2 for k in keys)
+    assert ["a", "b"] in keys
+
+
+def test_three_column_key_when_no_pair_identifies_every_row():
+    rows = [(a, b, c) for a in "12" for b in "12" for c in "12"]
+    df = pl.DataFrame({
+        "plant": [r[0] for r in rows],
+        "line": [r[1] for r in rows],
+        "shift": [r[2] for r in rows],
+    })
+    keys, analysis = keys_of(df)
+    assert keys == [["plant", "line", "shift"]]
+    assert analysis["key_size"] == 3
+
+
+def test_identifier_named_keys_are_listed_before_other_keys_of_the_same_size():
+    df = pl.DataFrame({
+        "colour": ["r", "g", "r", "g"],
+        "shape": ["o", "o", "x", "x"],
+        "src_code": ["A", "A", "B", "B"],
+        "member_id": ["1", "2", "1", "2"],
+    })
+    keys, analysis = keys_of(df)
+    assert keys[0] == ["src_code", "member_id"]
+    assert analysis["keys"][0]["identifier_like"] is True
+    assert {"identifier_like": False, "columns": ["colour", "shape"]} in analysis["keys"]
+
+
+def test_at_most_five_keys_are_listed(monkeypatch):
+    df = pl.DataFrame({f"c{i}": [str(r * 10 + i) for r in range(3)] for i in range(7)})
+    keys, _ = keys_of(df)
+    assert len(keys) == profiler_module.KEY_RESULT_LIMIT == 5
+    assert keys == [["c0"], ["c1"], ["c2"], ["c3"], ["c4"]]
+
+
+def test_duplicate_beyond_the_sample_still_rules_a_key_out(monkeypatch):
+    monkeypatch.setattr(profiler_module, "KEY_SAMPLE_ROWS", 3)
+    # The first 3 rows hold no repeat of (batch, item); rows 5 and 6 do.
+    df = pl.DataFrame({
+        "batch": ["1", "1", "2", "2", "3", "3"],
+        "item": ["1", "2", "1", "2", "1", "1"],
+        "lot": ["a", "b", "a", "b", "a", "b"],
+    })
+    keys, _ = keys_of(df)
+    assert keys == [["batch", "lot"]]
+
+
+def test_second_sample_rules_a_candidate_out_before_every_row_is_checked(monkeypatch):
+    monkeypatch.setattr(profiler_module, "KEY_SAMPLE_ROWS", 2)
+    monkeypatch.setattr(profiler_module, "KEY_SECOND_SAMPLE_ROWS", 4)
+    # No checks on every row allowed: the search stays complete only if the
+    # repeat of (1, 1) in rows 1 and 4 is found by the second sample.
+    monkeypatch.setattr(profiler_module, "KEY_MAX_FULL_CHECKS", 0)
+    df = pl.DataFrame({
+        "batch": ["1", "1", "2", "1", "3", "4"],
+        "item": ["1", "2", "1", "1", "1", "1"],
+        "amount": ["0.5", "1.5", "2.5", "3.5", "4.5", "5.5"],
+    })
+    keys, analysis = keys_of(df)
+    assert keys == []
+    assert analysis["search_complete"] is True
+
+
+def test_near_key_reports_the_combinations_that_repeat():
+    ids = [str(i) for i in range(20)]
+    df = pl.DataFrame({
+        "customer_id": ids[:19] + ["5"],
+        "segment": ["R"] * 20,                       # constant: not a candidate
+        "amount": [f"{i}.5" for i in range(20)],     # decimal: not a candidate
+    })
+    keys, analysis = keys_of(df)
+    assert keys == []
+    near = analysis["near_key"]
+    assert near["columns"] == ["customer_id"]
+    assert near["distinct_combinations"] == 19
+    assert near["uniqueness_percentage"] == 95.0
+    assert near["repeated_combinations"] == [{"values": ["5"], "rows": 2}]
+
+
+def test_no_near_key_below_ninety_percent():
+    df = pl.DataFrame({"code": ["A", "A", "A", "B", "B"], "amount": ["1.5", "2.5", "3.5", "4.5", "5.5"]})
+    keys, analysis = keys_of(df)
+    assert keys == []
+    assert analysis["near_key"] is None
+
+
+def test_triple_search_is_limited_and_says_so(monkeypatch):
+    monkeypatch.setattr(profiler_module, "KEY_TRIPLE_COLUMN_LIMIT", 3)
+    rows = [(a, b, c) for a in "12" for b in "12" for c in "12"]
+    df = pl.DataFrame({
+        "plant": [r[0] for r in rows],
+        "line": [r[1] for r in rows],
+        "shift": [r[2] for r in rows],
+        "plant_copy": [r[0] for r in rows],
+    })
+    keys, analysis = keys_of(df)
+    assert keys == [["plant", "line", "shift"]]
+    assert analysis["search_complete"] is False
+
+
+def test_no_key_analysis_for_fewer_than_two_distinct_rows():
+    assert profile_dataframe(pl.DataFrame({"a": ["1", "1"]}))["key_analysis"] is None
+    assert profile_dataframe(pl.DataFrame())["key_analysis"] is None
+
+
+def test_a_key_with_one_id_column_is_identifier_like():
+    df = pl.DataFrame({"source_system": ["A", "A", "B", "B"], "local_id": ["1", "2", "1", "2"]})
+    keys, analysis = keys_of(df)
+    assert keys == [["source_system", "local_id"]]
+    assert analysis["keys"][0]["identifier_like"] is True

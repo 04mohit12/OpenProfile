@@ -252,6 +252,145 @@
     return negative ? -result : result;
   }
 
+  // ------------------------------------------------------------------
+  // Key analysis (same rules and search order as profiler.py).
+  // ------------------------------------------------------------------
+  const KEY_MAX_SIZE = 3;
+  const KEY_RESULT_LIMIT = 5;
+  const KEY_SAMPLE_ROWS = 10000;
+  const KEY_SECOND_SAMPLE_ROWS = 100000;
+  const KEY_TRIPLE_COLUMN_LIMIT = 30;
+  const KEY_MAX_FULL_CHECKS = 200;
+  const KEY_NEAR_PERCENTAGE = 90.0;
+  const KEY_NEAR_PAIR_CHECKS = 3;
+  const KEY_NEAR_EXAMPLES = 5;
+  const KEY_TEXT_MAX_AVG_LENGTH = 40;
+  const KEY_EXCLUDED_TYPES = ["Decimal", "Boolean", "Empty"];
+
+  function isKeyCandidate(column) {
+    const inferred = column.inferred_type;
+    if (column.null_count || column.blank_count || column.distinct_count < 2) return false;
+    if (KEY_EXCLUDED_TYPES.includes(inferred) || inferred.startsWith("Float") || inferred.startsWith("Decimal")) return false;
+    if (inferred === "String" && column.avg_length !== null && column.avg_length > KEY_TEXT_MAX_AVG_LENGTH) return false;
+    return true;
+  }
+
+  function isIdentifierLike(column) {
+    return column.inferred_type === "Identifier" || column.inferred_type === "Code"
+      || isIdentifierName(column.name) || isCodeName(column.name);
+  }
+
+  function combinations(items, size) {
+    const out = [];
+    const walk = (start, picked) => {
+      if (picked.length === size) { out.push(picked); return; }
+      for (let i = start; i < items.length; i += 1) walk(i + 1, [...picked, items[i]]);
+    };
+    walk(0, []);
+    return out;
+  }
+
+  // Lexicographic comparison of two number lists (Python list ordering).
+  function compareLists(a, b) {
+    for (let i = 0; i < Math.min(a.length, b.length); i += 1) if (a[i] !== b[i]) return a[i] - b[i];
+    return a.length - b.length;
+  }
+
+  /*
+   * columns: profiled columns in file order; total: distinct rows;
+   * sampleRows: min(total, KEY_SAMPLE_ROWS); cardinality: {name: distinct trimmed values};
+   * secondSampleRows: min(total, KEY_SECOND_SAMPLE_ROWS);
+   * distinctIn(scope, names): distinct combinations of names, scope "sample", "sample2" or "all";
+   * prefetch(scope, list): optional, lets the caller count many candidates at once;
+   * limits: optional {tripleColumnLimit, maxFullChecks} (tests only).
+   * Returns the analysis without the near-key examples, plus nearCandidate.
+   */
+  async function findKeys({ columns, total, sampleRows, secondSampleRows = Math.min(total, KEY_SECOND_SAMPLE_ROWS), cardinality, distinctIn, prefetch = async () => {}, limits = {} }) {
+    const tripleColumnLimit = limits.tripleColumnLimit ?? KEY_TRIPLE_COLUMN_LIMIT;
+    const maxFullChecks = limits.maxFullChecks ?? KEY_MAX_FULL_CHECKS;
+    const byName = new Map(columns.map((column) => [column.name, column]));
+    const position = new Map(columns.map((column, index) => [column.name, index]));
+    const eligible = columns.filter(isKeyCandidate).map((column) => column.name);
+    let fullChecks = 0;
+    let searchComplete = true;
+
+    const bound = (names) => names.reduce((product, name) => product * BigInt(cardinality[name]), 1n);
+    const positions = (names) => names.map((name) => position.get(name));
+    const rankOf = (names) => [-names.filter((name) => isIdentifierLike(byName.get(name))).length, ...positions(names)];
+    const byRank = (a, b) => compareLists(rankOf(a), rankOf(b));
+
+    async function isKey(names) {
+      if (bound(names) < BigInt(total)) return false;
+      if ((await distinctIn("sample", names)) < sampleRows) return false;
+      if (secondSampleRows > sampleRows && (await distinctIn("sample2", names)) < secondSampleRows) return false;
+      if (fullChecks >= maxFullChecks) { searchComplete = false; return false; }
+      fullChecks += 1;
+      return (await distinctIn("all", names)) === total;
+    }
+
+    async function firstKeys(candidates) {
+      const ordered = [...candidates].sort(byRank);
+      await prefetch("sample", ordered.filter((names) => bound(names) >= BigInt(total)));
+      const found = [];
+      for (const names of ordered) {
+        if (await isKey(names)) {
+          found.push(names);
+          if (found.length === KEY_RESULT_LIMIT) break;
+        }
+      }
+      return found;
+    }
+
+    let keys = await firstKeys(eligible.map((name) => [name]));
+    const pairSamples = [];
+    if (!keys.length) {
+      const pairs = combinations(eligible, 2);
+      keys = await firstKeys(pairs);
+      if (!keys.length) {
+        // Same test as Python: bound >= total * 90 / 100 (exact, in tenths of a row).
+        const near = pairs.filter((pair) => bound(pair) * 100n >= BigInt(total) * BigInt(KEY_NEAR_PERCENTAGE));
+        await prefetch("sample", near);
+        for (const pair of near) pairSamples.push([await distinctIn("sample", pair), pair]);
+      }
+    }
+    if (!keys.length) {
+      let tripleColumns = eligible;
+      if (eligible.length > tripleColumnLimit) {
+        searchComplete = false;
+        const busiest = [...eligible].sort((a, b) => (cardinality[b] - cardinality[a]) || (position.get(a) - position.get(b)));
+        const chosen = new Set(busiest.slice(0, tripleColumnLimit));
+        tripleColumns = eligible.filter((name) => chosen.has(name));
+      }
+      keys = await firstKeys(combinations(tripleColumns, 3));
+    }
+
+    let nearCandidate = null;
+    if (!keys.length) {
+      const candidates = eligible.map((name) => [cardinality[name], [name]]);
+      const bestPairs = [...pairSamples]
+        .sort((a, b) => (b[0] - a[0]) || compareLists(positions(a[1]), positions(b[1])))
+        .slice(0, KEY_NEAR_PAIR_CHECKS);
+      for (const [, pair] of bestPairs) candidates.push([await distinctIn("all", pair), pair]);
+      if (candidates.length) {
+        candidates.sort((a, b) => (b[0] - a[0]) || (a[1].length - b[1].length) || compareLists(positions(a[1]), positions(b[1])));
+        const [distinctCount, names] = candidates[0];
+        const percentage = roundHalfEven(distinctCount / total * 100, 2);
+        if (percentage >= KEY_NEAR_PERCENTAGE) nearCandidate = { columns: names, distinct_combinations: distinctCount, uniqueness_percentage: percentage };
+      }
+    }
+
+    return {
+      eligible_columns: eligible,
+      key_size: keys.length ? keys[0].length : null,
+      keys: keys.slice(0, KEY_RESULT_LIMIT).map((names) => ({
+        columns: names,
+        identifier_like: names.some((name) => isIdentifierLike(byName.get(name))),
+      })),
+      search_complete: searchComplete,
+      nearCandidate,
+    };
+  }
+
   const api = {
     WHITESPACE_CHARS, isIdentifierName, isCodeName, isDateName, isFlagName,
     FLAG_PAIRS, FLAG_VALUE_SHARE, FLAG_MAX_DISTINCT, FLAG_OTHER_VALUE_LIMIT, compactName, hasHint,
@@ -259,6 +398,9 @@
     DATE_FORMATS, DATETIME_FORMATS, COMPACT_DATE_FORMAT, formatShape, MONTH_NAMES, describeDateFormat,
     AMBIGUOUS_DATE_ALTERNATIVES, TWO_DIGIT_YEAR_PIVOT, daysFromCivil, civilFromDays, formatMoment, SHIFT_YEARS, SHIFT_DAYS,
     INTEGER_SHAPE, DECIMAL_SHAPE, INT64_MIN, INT64_MAX, roundHalfEven,
+    KEY_MAX_SIZE, KEY_RESULT_LIMIT, KEY_SAMPLE_ROWS, KEY_SECOND_SAMPLE_ROWS, KEY_TRIPLE_COLUMN_LIMIT, KEY_MAX_FULL_CHECKS,
+    KEY_NEAR_PERCENTAGE, KEY_NEAR_PAIR_CHECKS, KEY_NEAR_EXAMPLES, KEY_TEXT_MAX_AVG_LENGTH, KEY_EXCLUDED_TYPES,
+    isKeyCandidate, isIdentifierLike, findKeys,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileRules = api;

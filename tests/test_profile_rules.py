@@ -265,3 +265,129 @@ def test_flag_constants_match_python():
     got = run_js("return [rules.FLAG_PAIRS, rules.FLAG_VALUE_SHARE, rules.FLAG_MAX_DISTINCT, rules.FLAG_OTHER_VALUE_LIMIT];", None)
     assert got == [[list(p) for p in profiler.FLAG_PAIRS], profiler.FLAG_VALUE_SHARE,
                    profiler.FLAG_MAX_DISTINCT, profiler.FLAG_OTHER_VALUE_LIMIT]
+
+
+# --------------------------------------------------
+# Key analysis: the browser's search (profile-rules.js findKeys) must give
+# the same answer as profiler.calculate_key_analysis.
+# --------------------------------------------------
+
+KEY_FIELDS = ("name", "inferred_type", "null_count", "blank_count", "distinct_count", "avg_length")
+
+
+def key_case(df, monkeypatch=None):
+    result = profiler.profile_dataframe(df)
+    analysis = result["key_analysis"]
+    distinct = df.unique(maintain_order=True)
+    rows = [
+        {name: (value.strip() if isinstance(value, str) else value) for name, value in row.items()}
+        for row in distinct.to_dicts()
+    ]
+    columns = [{field: column[field] for field in KEY_FIELDS} for column in result["columns"]]
+    return analysis, {"columns": columns, "rows": rows}
+
+
+FIND_KEYS_JS = """
+const rows = input.rows, total = rows.length;
+const sampleRows = Math.min(total, input.sampleRows ?? rules.KEY_SAMPLE_ROWS);
+const secondSampleRows = Math.min(total, input.secondSampleRows ?? rules.KEY_SECOND_SAMPLE_ROWS);
+const count = (scope, names) => new Set(rows.slice(0, { sample: sampleRows, sample2: secondSampleRows, all: total }[scope])
+  .map((row) => JSON.stringify(names.map((n) => row[n])))).size;
+const cardinality = {};
+for (const column of input.columns) cardinality[column.name] = count("all", [column.name]);
+return rules.findKeys({ columns: input.columns, total, sampleRows, secondSampleRows, cardinality,
+  distinctIn: async (scope, names) => count(scope, names), limits: input.limits ?? {} });
+"""
+
+
+def run_find_keys(payload):
+    script = (
+        "const rules = require(process.argv[1]);"
+        "const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        f"(async () => {{ {FIND_KEYS_JS} }})().then((output) => process.stdout.write(JSON.stringify(output)));"
+    )
+    result = subprocess.run(
+        [NODE, "-e", script, str(RULES)], input=json.dumps(payload),
+        capture_output=True, text=True, encoding="utf-8", check=True,
+    )
+    return json.loads(result.stdout)
+
+
+def assert_same_keys(analysis, browser):
+    assert browser["eligible_columns"] == analysis["eligible_columns"]
+    assert browser["keys"] == analysis["keys"]
+    assert browser["key_size"] == analysis["key_size"]
+    assert browser["search_complete"] == analysis["search_complete"]
+    near = analysis["near_key"]
+    expected = None if near is None else {k: near[k] for k in ("columns", "distinct_combinations", "uniqueness_percentage")}
+    assert browser["nearCandidate"] == expected
+
+
+@needs_node
+def test_key_constants_match_python():
+    got = run_js(
+        "return [rules.KEY_MAX_SIZE, rules.KEY_RESULT_LIMIT, rules.KEY_SAMPLE_ROWS, rules.KEY_SECOND_SAMPLE_ROWS, rules.KEY_TRIPLE_COLUMN_LIMIT,"
+        " rules.KEY_MAX_FULL_CHECKS, rules.KEY_NEAR_PERCENTAGE, rules.KEY_NEAR_PAIR_CHECKS, rules.KEY_NEAR_EXAMPLES,"
+        " rules.KEY_TEXT_MAX_AVG_LENGTH, rules.KEY_EXCLUDED_TYPES];", None)
+    assert got == [profiler.KEY_MAX_SIZE, profiler.KEY_RESULT_LIMIT, profiler.KEY_SAMPLE_ROWS, profiler.KEY_SECOND_SAMPLE_ROWS,
+                   profiler.KEY_TRIPLE_COLUMN_LIMIT, profiler.KEY_MAX_FULL_CHECKS, profiler.KEY_NEAR_PERCENTAGE,
+                   profiler.KEY_NEAR_PAIR_CHECKS, profiler.KEY_NEAR_EXAMPLES, profiler.KEY_TEXT_MAX_AVG_LENGTH,
+                   sorted(profiler.KEY_EXCLUDED_TYPES, key=["Decimal", "Boolean", "Empty"].index)]
+
+
+@needs_node
+@pytest.mark.parametrize("seed", range(80))
+def test_browser_key_search_matches_python_on_random_tables(seed):
+    import random
+    rng = random.Random(seed)
+    names = ["src_code", "member_id", "colour", "shape", "seq", "amount", "remarks", "region", "lot_no"]
+    chosen = rng.sample(names, rng.randint(2, 7))
+    rows = rng.randint(2, 40)
+    data = {}
+    for name in chosen:
+        if name == "amount":
+            data[name] = [f"{rng.randint(0, 9)}.5" for _ in range(rows)]
+        elif name == "remarks":
+            data[name] = ["note " * 10 + str(rng.randint(0, 3)) for _ in range(rows)]
+        else:
+            card = rng.choice([1, 2, 3, 5, 40])
+            pad = rng.choice(["", " "])
+            values = [str(rng.randrange(card)) + (pad if rng.random() < 0.2 else "") for _ in range(rows)]
+            if rng.random() < 0.15:
+                values[0] = " "
+            data[name] = values
+    df = pl.DataFrame(data)
+    analysis, payload = key_case(df)
+    if analysis is None:
+        return
+    assert_same_keys(analysis, run_find_keys(payload))
+
+
+@needs_node
+@pytest.mark.parametrize("sample_rows, second", [(1, 3), (3, 3), (2, 5), (3, 100_000)])
+def test_browser_key_search_matches_python_with_a_small_sample(monkeypatch, sample_rows, second):
+    monkeypatch.setattr(profiler, "KEY_SAMPLE_ROWS", sample_rows)
+    monkeypatch.setattr(profiler, "KEY_SECOND_SAMPLE_ROWS", second)
+    df = pl.DataFrame({
+        "batch": ["1", "1", "2", "2", "3", "3"],
+        "item": ["1", "2", "1", "2", "1", "1"],
+        "lot": ["a", "b", "a", "b", "a", "b"],
+    })
+    analysis, payload = key_case(df)
+    payload["sampleRows"] = sample_rows
+    payload["secondSampleRows"] = second
+    assert_same_keys(analysis, run_find_keys(payload))
+
+
+@needs_node
+@pytest.mark.parametrize("triple_limit, full_checks", [(3, 200), (30, 0), (30, 1)])
+def test_browser_key_search_matches_python_when_limits_are_hit(monkeypatch, triple_limit, full_checks):
+    rows = [(a, b, c) for a in "12" for b in "12" for c in "12"]
+    df = pl.DataFrame({"plant": [r[0] for r in rows], "line": [r[1] for r in rows],
+                       "shift": [r[2] for r in rows], "plant_copy": [r[0] for r in rows]})
+    monkeypatch.setattr(profiler, "KEY_TRIPLE_COLUMN_LIMIT", triple_limit)
+    monkeypatch.setattr(profiler, "KEY_MAX_FULL_CHECKS", full_checks)
+    analysis, payload = key_case(df)
+    payload["limits"] = {"tripleColumnLimit": triple_limit, "maxFullChecks": full_checks}
+    assert analysis["search_complete"] is False
+    assert_same_keys(analysis, run_find_keys(payload))

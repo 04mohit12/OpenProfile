@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+import itertools
 import re
 
 import polars as pl
@@ -1043,6 +1044,227 @@ def calculate_cleaned_lengths(values: pl.Series | None, inferred_type: str) -> d
     return result
 
 
+# --------------------------------------------------
+# Key analysis: the smallest sets of columns that identify every row.
+# --------------------------------------------------
+KEY_MAX_SIZE = 3
+KEY_RESULT_LIMIT = 5
+# Candidates are first checked on the first distinct rows: a repeat there
+# is a repeat in the whole file, so most candidates are ruled out cheaply.
+KEY_SAMPLE_ROWS = 10_000
+# Candidates that pass are checked again on the first 100,000 distinct rows
+# before every row is checked.
+KEY_SECOND_SAMPLE_ROWS = 100_000
+# Three-column keys are looked for among this many columns at most (the
+# ones with the most distinct values), to keep the search fast.
+KEY_TRIPLE_COLUMN_LIMIT = 30
+# At most this many candidates are checked on every row; past it the search
+# stops and says it is incomplete.
+KEY_MAX_FULL_CHECKS = 200
+KEY_NEAR_PERCENTAGE = 90.0
+KEY_NEAR_PAIR_CHECKS = 3
+KEY_NEAR_EXAMPLES = 5
+# Longer text (descriptions, addresses, remarks) is unique by chance.
+KEY_TEXT_MAX_AVG_LENGTH = 40
+KEY_EXCLUDED_TYPES = frozenset({"Decimal", "Boolean", "Empty"})
+
+
+def is_key_candidate(column: dict[str, Any]) -> bool:
+    """A column can be part of a key: always filled, not constant, not a
+    measure (decimals), a yes/no value or long free text."""
+    inferred = column["inferred_type"]
+    if column["null_count"] or column["blank_count"] or column["distinct_count"] < 2:
+        return False
+    if inferred in KEY_EXCLUDED_TYPES or inferred.startswith(("Float", "Decimal")):
+        return False
+    if (
+        inferred == "String"
+        and column["avg_length"] is not None
+        and column["avg_length"] > KEY_TEXT_MAX_AVG_LENGTH
+    ):
+        return False
+    return True
+
+
+def is_identifier_like(column: dict[str, Any]) -> bool:
+    name = column["name"]
+    return (
+        column["inferred_type"] in ("Identifier", "Code")
+        or is_identifier_name(name)
+        or is_code_name(name)
+    )
+
+
+def calculate_key_analysis(
+    df: pl.DataFrame, columns: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """Find the smallest column sets (1 to 3 columns) whose values, after
+    trimming surrounding spaces, differ on every row.
+
+    Exact duplicate rows are set aside first (they are reported as
+    duplicate rows); otherwise no set of columns could ever be a key.
+    """
+    if df.height == 0 or df.width == 0:
+        return None
+    distinct = df.unique(maintain_order=True)
+    total = distinct.height
+    if total < 2:
+        return None
+
+    by_name = {column["name"]: column for column in columns}
+    eligible = [column["name"] for column in columns if is_key_candidate(column)]
+    position = {name: index for index, name in enumerate(df.columns)}
+
+    def trimmed(name: str) -> pl.Expr:
+        expr = pl.col(name)
+        return expr.str.strip_chars() if df.schema[name] == pl.String else expr
+
+    values = distinct.select([trimmed(name) for name in eligible])
+    # Each column's values as numbers 0, 1, 2, ... so that a combination
+    # of columns becomes one number (a * count_b + b), quick to compare.
+    codes = {
+        name: (values.get_column(name).rank("dense").cast(pl.UInt64) - 1)
+        for name in eligible
+    }
+    samples = {name: series.head(KEY_SAMPLE_ROWS) for name, series in codes.items()}
+    sample_rows = min(total, KEY_SAMPLE_ROWS)
+    second_samples = {name: series.head(KEY_SECOND_SAMPLE_ROWS) for name, series in codes.items()}
+    second_sample_rows = min(total, KEY_SECOND_SAMPLE_ROWS)
+    cardinality = {name: codes[name].n_unique() for name in eligible}
+    full_checks = 0
+    search_complete = True
+
+    def combinations_upper_bound(names: tuple[str, ...]) -> int:
+        bound = 1
+        for name in names:
+            bound *= cardinality[name]
+        return bound
+
+    def distinct_in(source: dict[str, pl.Series], names: tuple[str, ...]) -> int:
+        if combinations_upper_bound(names) >= 2**63:
+            return pl.DataFrame([source[name] for name in names]).n_unique()
+        combined = source[names[0]]
+        for name in names[1:]:
+            combined = combined * cardinality[name] + source[name]
+        return combined.n_unique()
+
+    def is_key(names: tuple[str, ...]) -> bool:
+        nonlocal full_checks, search_complete
+        if combinations_upper_bound(names) < total:
+            return False
+        if distinct_in(samples, names) < sample_rows:
+            return False
+        if second_sample_rows > sample_rows and distinct_in(second_samples, names) < second_sample_rows:
+            return False
+        if full_checks >= KEY_MAX_FULL_CHECKS:
+            search_complete = False
+            return False
+        full_checks += 1
+        return distinct_in(codes, names) == total
+
+    def rank(names: tuple[str, ...]) -> tuple:
+        named = sum(is_identifier_like(by_name[name]) for name in names)
+        return (-named, [position[name] for name in names])
+
+    def first_keys(candidates: list[tuple[str, ...]]) -> list[tuple[str, ...]]:
+        """Check candidates best-first and stop once enough keys are found,
+        so the keys listed are the best-ranked ones."""
+        found = []
+        for names in sorted(candidates, key=rank):
+            if is_key(names):
+                found.append(names)
+                if len(found) == KEY_RESULT_LIMIT:
+                    break
+        return found
+
+    keys = first_keys([(name,) for name in eligible])
+    pair_samples: list[tuple[float, tuple[str, ...]]] = []
+
+    if not keys:
+        pairs = list(itertools.combinations(eligible, 2))
+        keys = first_keys(pairs)
+        if not keys:
+            for pair in pairs:
+                # Could the pair reach 90%? (in whole numbers: bound * 100 >= total * 90)
+                if combinations_upper_bound(pair) * 100 >= total * int(KEY_NEAR_PERCENTAGE):
+                    pair_samples.append((distinct_in(samples, pair) / sample_rows, pair))
+
+    if not keys:
+        triple_columns = eligible
+        if len(eligible) > KEY_TRIPLE_COLUMN_LIMIT:
+            search_complete = False
+            busiest = sorted(eligible, key=lambda name: (-cardinality[name], position[name]))
+            chosen = set(busiest[:KEY_TRIPLE_COLUMN_LIMIT])
+            triple_columns = [name for name in eligible if name in chosen]
+        keys = first_keys(list(itertools.combinations(triple_columns, 3)))
+
+    near_key = None
+    if not keys:
+        near_key = _near_key(
+            values, lambda names: distinct_in(codes, names),
+            eligible, cardinality, pair_samples, total, position,
+        )
+
+    return {
+        "rows_checked": total,
+        "duplicate_rows_excluded": df.height - total,
+        "eligible_columns": eligible,
+        "key_size": len(keys[0]) if keys else None,
+        "keys": [
+            {
+                "columns": list(names),
+                "identifier_like": any(is_identifier_like(by_name[name]) for name in names),
+            }
+            for names in keys[:KEY_RESULT_LIMIT]
+        ],
+        "search_complete": search_complete,
+        "near_key": near_key,
+    }
+
+
+def _near_key(
+    values: pl.DataFrame,
+    distinct_in,
+    eligible: list[str],
+    cardinality: dict[str, int],
+    pair_samples: list[tuple[float, tuple[str, ...]]],
+    total: int,
+    position: dict[str, int],
+) -> dict[str, Any] | None:
+    """The single column or pair closest to a key (at least 90% unique),
+    with the value combinations that repeat."""
+    candidates = [(cardinality[name], (name,)) for name in eligible]
+    best_pairs = sorted(
+        pair_samples, key=lambda item: (-item[0], [position[n] for n in item[1]])
+    )[:KEY_NEAR_PAIR_CHECKS]
+    candidates += [(distinct_in(pair), pair) for _, pair in best_pairs]
+    if not candidates:
+        return None
+    distinct_count, names = min(
+        candidates,
+        key=lambda item: (-item[0], len(item[1]), [position[n] for n in item[1]]),
+    )
+    percentage = round(distinct_count / total * 100, 2)
+    if percentage < KEY_NEAR_PERCENTAGE:
+        return None
+
+    repeated = (
+        values.group_by(list(names)).agg(pl.len().alias("rows"))
+        .filter(pl.col("rows") > 1)
+        .sort(["rows", *names], descending=[True] + [False] * len(names))
+    )
+    return {
+        "columns": list(names),
+        "distinct_combinations": distinct_count,
+        "uniqueness_percentage": percentage,
+        "repeated_combination_count": repeated.height,
+        "repeated_combinations": [
+            {"values": [str(row[name]) for name in names], "rows": int(row["rows"])}
+            for row in repeated.head(KEY_NEAR_EXAMPLES).to_dicts()
+        ],
+    }
+
+
 def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
     """Generate statistics and data-quality indicators per column."""
     row_count = df.height
@@ -1235,5 +1457,6 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
         "duplicate_row_percentage": round(
             duplicate_row_count / row_count * 100, 2
         ) if row_count else 0.0,
+        "key_analysis": calculate_key_analysis(df, columns),
         "columns": columns,
     }
