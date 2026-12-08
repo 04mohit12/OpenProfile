@@ -268,6 +268,10 @@ const el = {
   datasetDelimiter: $("datasetDelimiter"),
   totalRows: $("totalRows"),
   totalRowsFoot: $("totalRowsFoot"),
+  keyPanel: $("keyPanel"),
+  keyNote: $("keyNote"),
+  keyHeadline: $("keyHeadline"),
+  keyDetails: $("keyDetails"),
   totalColumns: $("totalColumns"),
   overallCompleteness: $("overallCompleteness"),
   completenessFoot: $("completenessFoot"),
@@ -1488,6 +1492,8 @@ function renderResults(data, filename) {
     el.totalRowsFoot.classList.toggle("has-issue", Boolean(duplicateRows));
   }
 
+  renderKeyAnalysis(data?.key_analysis);
+
   const knownNulls = state.columns.filter(c => c.nullCount !== null);
 
   const knownMissingStats = state.columns.filter(
@@ -2098,6 +2104,82 @@ function renderNumericStats(column) {
   fields.forEach(([elementId, value]) => {
     el[elementId].textContent = formatNumber(value);
   });
+}
+
+// Row key: the smallest column set that identifies every row, or the
+// closest one with the value combinations that repeat. Hidden for results
+// without key analysis (older results, or fewer than two distinct rows).
+function renderKeyAnalysis(analysis) {
+  if (!el.keyPanel) return;
+  el.keyDetails.replaceChildren();
+  if (!analysis) {
+    el.keyPanel.classList.add("hidden");
+    return;
+  }
+  el.keyPanel.classList.remove("hidden");
+  el.keyHeadline.textContent = OpenProfileExport.keySummary(analysis);
+  el.keyHeadline.classList.toggle("has-issue", !analysis.keys.length);
+
+  const excluded = Number(analysis.duplicate_rows_excluded) || 0;
+  el.keyNote.textContent =
+    `Checked on ${formatNumber(analysis.rows_checked)} distinct rows` +
+    (excluded ? ` (${formatNumber(excluded)} exact duplicate ${excluded === 1 ? "row" : "rows"} set aside)` : "") +
+    ` \u00b7 ${formatNumber(analysis.eligible_columns.length)} of ${formatNumber(state.columns.length)} columns considered`;
+  el.keyNote.title = "Columns considered: always filled, more than one value, not decimals, yes/no values or long text. " +
+    "Values are compared after trimming surrounding spaces.";
+
+  if (analysis.keys.length) {
+    const chips = document.createElement("div");
+    chips.className = "key-chips";
+    for (const key of analysis.keys) {
+      const chip = document.createElement("span");
+      chip.className = "key-chip";
+      chip.append(key.columns.join(" + "));
+      const tag = document.createElement("span");
+      tag.className = key.identifier_like ? "key-tag" : "key-tag by-chance";
+      tag.textContent = key.identifier_like ? "ID columns" : "may be unique by chance";
+      chip.append(tag);
+      chips.append(chip);
+    }
+    el.keyDetails.append(chips);
+    return;
+  }
+
+  const near = analysis.near_key;
+  if (!near || !near.repeated_combinations.length) return;
+  const table = document.createElement("table");
+  table.className = "key-repeats";
+  const head = table.createTHead().insertRow();
+  for (const name of near.columns) {
+    const th = document.createElement("th");
+    th.textContent = name;
+    head.append(th);
+  }
+  const rowsHead = document.createElement("th");
+  rowsHead.className = "num";
+  rowsHead.textContent = "Rows";
+  head.append(rowsHead);
+  const body = table.createTBody();
+  for (const item of near.repeated_combinations) {
+    const tr = body.insertRow();
+    for (const value of item.values) {
+      const td = tr.insertCell();
+      const shown = OpenProfileDisplay.showSpaces(value);
+      td.textContent = shown.text;
+      if (shown.flagged) {
+        td.classList.add("hidden-whitespace");
+        td.title = `${shown.text}\n${shown.note}`;
+      }
+    }
+    const count = tr.insertCell();
+    count.className = "num";
+    count.textContent = formatNumber(item.rows);
+  }
+  const caption = document.createElement("div");
+  caption.textContent = near.repeated_combination_count > near.repeated_combinations.length
+    ? `Most repeated (${formatNumber(near.repeated_combinations.length)} of ${formatNumber(near.repeated_combination_count)}):`
+    : "Repeated:";
+  el.keyDetails.append(caption, table);
 }
 
 function renderTopValues(column) {

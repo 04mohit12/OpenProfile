@@ -180,6 +180,29 @@
     return rows;
   }
 
+  // ---------------------------------------------------------------- row key
+  // One line about the key analysis: the key, or the closest column(s).
+  function keySummary(k) {
+    if (!k) return null;
+    const join = (columns) => columns.join(" + ");
+    if (k.keys && k.keys.length) {
+      const [first, ...others] = k.keys;
+      let text = `Key: ${join(first.columns)}`;
+      if (!first.identifier_like) text += " (unique here; the names do not suggest an ID)";
+      if (others.length) text += ` (also unique: ${others.map((key) => join(key.columns)).join(", ")})`;
+      return text;
+    }
+    let text = "No key of up to 3 columns";
+    if (!k.search_complete) text += " (the search was limited, so a key may still exist)";
+    const near = k.near_key;
+    if (near) {
+      const what = near.columns.length === 1 ? ["value repeats", "values repeat"] : ["combination repeats", "combinations repeat"];
+      text += `; closest: ${join(near.columns)} (${n(near.uniqueness_percentage)}% unique, ` +
+        `${n(near.repeated_combination_count)} ${Number(near.repeated_combination_count) === 1 ? what[0] : what[1]})`;
+    }
+    return text;
+  }
+
   // ---------------------------------------------------------------- sheet
   function sheet(profile, fileName, options = {}) {
     const show = options.showSpaces ? (text) => options.showSpaces(text).text : (text) => text;
@@ -191,6 +214,7 @@
       `Rows: ${n(profile.total_rows)}`,
       `Columns: ${n(profile.total_columns ?? columns.length)}`,
       has(profile.duplicate_row_count) ? `Duplicate rows: ${n(profile.duplicate_row_count)} (${profile.duplicate_row_percentage}%)` : null,
+      keySummary(profile.key_analysis),
       profile.profiled_in_browser ? "Profiled in the browser (file not uploaded)" : null,
       options.generatedAt ? `Generated: ${options.generatedAt}` : null,
     ].filter(Boolean).join(" | ");
@@ -218,7 +242,7 @@
     return { name: stem, rows, widths: WIDTHS, freezeRows: 2 };
   }
 
-  const api = { sheet, comment, HEADERS };
+  const api = { sheet, comment, keySummary, HEADERS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileExport = api;
 })(typeof window !== "undefined" ? window : this);

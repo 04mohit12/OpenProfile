@@ -200,3 +200,58 @@ def test_inspector_shows_the_same_comment_as_the_export():
     assert '<p class="detail-comment hidden" id="detailComment"' in html
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "OpenProfileExport.comment(column.raw, Number(state.profile?.total_rows) || 0)" in js
+
+
+# --------------------------------------------------
+# Row key (key analysis) in the summary note and the overview panel
+# --------------------------------------------------
+
+def key_summary(analysis):
+    data = run_node("return E.keySummary(input.analysis) ?? '<none>';", {"analysis": analysis})
+    return data.decode("utf-8")
+
+
+@needs_node
+def test_summary_note_names_the_key():
+    df = pl.DataFrame({
+        "source_system": ["A", "A", "B", "B", "A"],
+        "local_id": ["1", "2", "1", "2", "1"],
+    })
+    note = export(profile_dataframe(df))["C1"].value
+    assert "Key: source_system + local_id" in note
+    assert "Duplicate rows: 1" in note
+
+
+@needs_node
+def test_summary_note_gives_the_closest_column_when_there_is_no_key():
+    ids = [str(i) for i in range(20)]
+    df = pl.DataFrame({"customer_id": ids[:19] + ["5"], "amount": [f"{i}.5" for i in range(20)]})
+    note = export(profile_dataframe(df))["C1"].value
+    assert "No key of up to 3 columns; closest: customer_id (95% unique, 1 value repeats)" in note
+
+
+@needs_node
+def test_key_summary_wording():
+    base = {"rows_checked": 10, "duplicate_rows_excluded": 0, "eligible_columns": ["a", "b"],
+            "search_complete": True, "near_key": None}
+    assert key_summary(None) == "<none>"
+    assert key_summary({**base, "key_size": 1, "keys": [
+        {"columns": ["member_id"], "identifier_like": True},
+        {"columns": ["city"], "identifier_like": False}]}) == "Key: member_id (also unique: city)"
+    assert key_summary({**base, "key_size": 2, "keys": [{"columns": ["colour", "shape"], "identifier_like": False}]}) \
+        == "Key: colour + shape (unique here; the names do not suggest an ID)"
+    assert key_summary({**base, "key_size": None, "keys": []}) == "No key of up to 3 columns"
+    assert key_summary({**base, "key_size": None, "keys": [], "search_complete": False}) \
+        == "No key of up to 3 columns (the search was limited, so a key may still exist)"
+    assert key_summary({**base, "key_size": None, "keys": [], "near_key": {
+        "columns": ["a", "b"], "distinct_combinations": 9, "uniqueness_percentage": 90.0,
+        "repeated_combination_count": 1, "repeated_combinations": [{"values": ["1", "x"], "rows": 2}]}}) \
+        == "No key of up to 3 columns; closest: a + b (90% unique, 1 combination repeats)"
+
+
+def test_overview_has_a_key_panel_filled_from_the_profile():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert 'id="keyPanel"' in html and 'id="keyHeadline"' in html and 'id="keyDetails"' in html
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "renderKeyAnalysis(data?.key_analysis);" in js
+    assert "OpenProfileExport.keySummary(" in js
