@@ -48,6 +48,12 @@ COLUMN_NAMES = [
     # one name per identifier hint, each matching that hint only
     "ref_identifier", "row_uuid", "CustomerIDs", "account_id_no", "record_id_ref",
     "employeeid_2", "productid_x",
+    # record numbers, joined "...id" names, and words that only end in "id"
+    "curentrecno", "memrecno", "srcrecno", "rec_no", "Batchid", "orderid", "groupid",
+    "TxnId", "valid", "paid", "rapid", "covid", "recnote", "record_count", "hcpid",
+    # code / number names
+    "medicalRegcode", "AffiliationCode", "invoice_no", "AccountNumber", "policy_num",
+    "member_nbr", "no_of_items", "unit_cost", "codename", "barcode",
 ]
 
 
@@ -56,7 +62,7 @@ def test_column_name_rules_match_python():
     got = run_js(
         "return input.map((n) => [rules.isIdentifierName(n), rules.isDateName(n),"
         " rules.hasHint(n, rules.POSTAL_HINTS), rules.hasHint(n, rules.PHONE_HINTS),"
-        " rules.hasHint(n, rules.EMAIL_HINTS)]);",
+        " rules.hasHint(n, rules.EMAIL_HINTS), rules.isCodeName(n)]);",
         COLUMN_NAMES,
     )
 
@@ -68,7 +74,7 @@ def test_column_name_rules_match_python():
         [profiler.is_identifier_name(n), profiler.is_date_name(n),
          hint(n, ("zipcode", "postalcode", "postcode", "pincode")),
          hint(n, ("phone", "mobile", "phonenumber", "telephone", "contactnumber")),
-         hint(n, ("email", "emailaddress"))]
+         hint(n, ("email", "emailaddress")), profiler.is_code_name(n)]
         for n in COLUMN_NAMES
     ]
     assert got == expected

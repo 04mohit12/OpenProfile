@@ -301,9 +301,14 @@ async function validateColumn(conn, name) {
     kind = "Phone Number";
     check = `regexp_matches(regexp_replace(t, ${sqlString(PHONE_STRIP)}, '', 'g'), ${sqlString(PHONE_SHAPE)})`;
   } else return EMPTY_VALIDATION;
+  // The name alone is not enough (MobileValidated holds Yes/No): validate only
+  // when at least half the values look right (an "@", or at least 7 digits).
+  const looksRight = kind === "Email" ? "contains(t, '@')" : "length(regexp_replace(t, '[^0-9]', '', 'g')) >= 7";
   const r = (await conn.query(`SELECT coalesce(sum(n), 0) AS checked,
-      coalesce(sum(n) FILTER (WHERE ${check}), 0) AS valid FROM u`)).toArray()[0].toJSON();
+      coalesce(sum(n) FILTER (WHERE ${check}), 0) AS valid,
+      coalesce(sum(n) FILTER (WHERE ${looksRight}), 0) AS looks_right FROM u`)).toArray()[0].toJSON();
   const checked = Number(r.checked), valid = Number(r.valid);
+  if (!checked || Number(r.looks_right) / checked < 0.5) return EMPTY_VALIDATION;
   return {
     validation_type: kind,
     valid_count: valid,
@@ -320,8 +325,8 @@ const EMPTY_NUMBERS = {
 // Mirrors calculate_numeric_statistics(), from (value, count) groups.
 // Quantiles use linear interpolation between the values at positions
 // floor and ceil of q * (N - 1), as Polars does.
-async function numericStatistics(conn, inferredType) {
-  if (NUMBER_EXCLUDED_TYPES.has(inferredType)) return EMPTY_NUMBERS;
+async function numericStatistics(conn, inferredType, name) {
+  if (NUMBER_EXCLUDED_TYPES.has(inferredType) || R.isCodeName(name)) return EMPTY_NUMBERS;
   await conn.query(`CREATE OR REPLACE TEMP TABLE nums AS
     SELECT d, sum(n) AS n FROM (SELECT ${DECIMAL_VALUE} AS d, n FROM u) WHERE isfinite(d) GROUP BY d`);
   const usable = Number((await conn.query("SELECT coalesce(sum(n), 0) AS n FROM u")).toArray()[0].toJSON().n);
@@ -471,7 +476,7 @@ async function profile(file, chosenDelimiter) {
       typeInfo[i] = {
         inferred_type: inferred.type,
         ...(await validateColumn(conn, name)),
-        ...(await numericStatistics(conn, inferred.type)),
+        ...(await numericStatistics(conn, inferred.type, name)),
       };
       typeSeconds += (performance.now() - typeStarted) / 1000;
       if (i % 10 === 9) setStatus(`Profiling columns… ${i + 1} of ${columns.length}`);

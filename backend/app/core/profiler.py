@@ -20,6 +20,30 @@ IDENTIFIER_NAME_HINTS = (
 )
 
 
+# Words that, written together with "id" (batchid, orderid), name an
+# identifier. A list rather than "anything ending in id", because valid,
+# paid, rapid and covid also end in "id".
+JOINED_ID_PREFIXES = frozenset({
+    "batch", "order", "txn", "transaction", "session", "request", "client",
+    "vendor", "item", "party", "cif", "member", "branch", "scheme", "loan",
+    "card", "ref", "doc", "file", "job", "run", "event", "msg", "message",
+    "row", "tenant", "org", "dept", "emp", "cust", "acct", "acc", "prod",
+    "src", "source", "entity", "person", "contact", "address", "case",
+    "ticket", "invoice", "payment", "policy", "claim", "lot", "store", "site",
+    "device", "asset", "project", "task", "team", "role", "group", "user",
+    "patient", "hcp", "student", "supplier", "partner", "lead", "campaign",
+    "sku", "plan", "contract", "mdm", "golden", "master", "parent", "child",
+})
+# Record numbers (MDM style: memrecno, srcrecno) are identifiers too.
+RECORD_NUMBER_SUFFIXES = ("recno", "recid")
+
+
+def name_tokens(column_name: str) -> list[str]:
+    """Split a column name into lower-case words (snake, kebab, CamelCase)."""
+    spaced = _CAMEL_BOUNDARY.sub(" ", column_name)
+    return [t for t in _NAME_SEPARATORS.split(spaced.lower()) if t]
+
+
 def is_identifier_name(column_name: str) -> bool:
     """Return True when a column name looks like an identifier.
 
@@ -27,8 +51,7 @@ def is_identifier_name(column_name: str) -> bool:
     trailing word "id" matches, while words that merely end in "id"
     (for example amount_paid, is_paid, valid) do not.
     """
-    spaced = _CAMEL_BOUNDARY.sub(" ", column_name)
-    tokens = [t for t in _NAME_SEPARATORS.split(spaced.lower()) if t]
+    tokens = name_tokens(column_name)
 
     if not tokens:
         return False
@@ -36,8 +59,26 @@ def is_identifier_name(column_name: str) -> bool:
     if tokens[-1] == "id":
         return True
 
+    last = tokens[-1]
+    if last.endswith("id") and last[:-2] in JOINED_ID_PREFIXES:
+        return True
+
     compact = "".join(tokens)
+    if compact.endswith(RECORD_NUMBER_SUFFIXES):
+        return True
+
     return any(hint in compact for hint in IDENTIFIER_NAME_HINTS)
+
+
+# Columns named as codes or numbers (branch_code, invoice_no, AccountNumber)
+# hold labels written with digits: a mean or outliers of them mean nothing.
+CODE_NAME_WORDS = frozenset({"code", "no", "num", "number", "nbr"})
+
+
+def is_code_name(column_name: str) -> bool:
+    """True when the last word of the name says the values are codes/numbers."""
+    tokens = name_tokens(column_name)
+    return bool(tokens) and (tokens[-1] in CODE_NAME_WORDS or tokens[-1].endswith("code"))
 
 
 
@@ -458,6 +499,7 @@ def calculate_text_quality(
 def calculate_numeric_statistics(
     values: pl.Series,
     inferred_type: str,
+    column_name: str = "",
 ) -> dict[str, Any]:
     """Calculate numeric statistics only for numeric-like columns."""
 
@@ -485,7 +527,7 @@ def calculate_numeric_statistics(
         "Empty",
     }
 
-    if inferred_type in excluded_types:
+    if inferred_type in excluded_types or is_code_name(column_name):
         return result
 
     non_null = values.drop_nulls().str.strip_chars()
@@ -688,6 +730,21 @@ def validate_column(
     non_null = values.drop_nulls().str.strip_chars()
     usable = non_null.filter(non_null != "")
 
+    # The name alone is not enough: MobileValidated or EconsentEmail hold
+    # Yes/No or status words. Validate only when at least half the values
+    # look like what the name says (an "@", or at least 7 digits).
+    if validation_type == "Email":
+        looks_right = usable.str.contains("@", literal=True)
+    else:
+        looks_right = usable.str.count_matches(r"[0-9]") >= 7
+    if len(usable) == 0 or int(looks_right.sum() or 0) / len(usable) < 0.5:
+        return {
+            "validation_type": None,
+            "valid_count": None,
+            "invalid_count": None,
+            "validity_percentage": None,
+        }
+
     if validation_type == "Email":
         pattern = (
             r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+"
@@ -769,6 +826,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
             numeric_statistics = calculate_numeric_statistics(
                 non_null,
                 inferred_type,
+                name,
             )
             text_quality = calculate_text_quality(
                 non_null,

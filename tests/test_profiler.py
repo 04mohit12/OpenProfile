@@ -949,3 +949,85 @@ def test_year_zero_datetimes_do_not_crash_profiling():
     assert column["inferred_type"] == "Datetime"
     assert column["date_min"] == "0000-01-01 10:00:00"
     assert column["date_max"] == "2020-05-05 08:30:59"
+
+
+# ------------------------------------------------------------
+# Name-based rules that gave wrong signals on a real MDM extract
+# ------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "column_name, values",
+    [
+        ("MobileValidated", ["Yes-Correct", "Invalid", "To be Validated-HCP"]),
+        ("EmailValidated", ["Invalid", "Yes-Correct", "Invalid"]),
+        ("EconsentEmail", ["No", "Yes", "No"]),
+        ("EconsentMobile", ["Yes", "No", "Yes"]),
+        ("PhoneNoValidated", [None, None, None]),
+        ("PreferredEmailFlag", ["Y", "N", "Y@"]),   # only 1 of 3 looks like an email
+    ],
+)
+def test_status_columns_named_after_email_or_phone_are_not_validated(column_name, values):
+    column = _column(values, column_name)
+
+    assert column["validation_type"] is None
+    assert column["valid_count"] is None
+    assert column["invalid_count"] is None
+    assert column["validity_percentage"] is None
+
+
+def test_email_column_with_mostly_bad_addresses_is_still_validated():
+    # 2 of 3 contain "@", so this is an email column, and 1 of them is invalid.
+    column = _column(["a@example.com", "b@", "not given"], "email")
+
+    assert column["validation_type"] == "Email"
+    assert (column["valid_count"], column["invalid_count"]) == (1, 2)
+
+
+def test_phone_column_with_mostly_bad_numbers_is_still_validated():
+    # 2 of 3 have at least 7 digits, so this is a phone column.
+    column = _column(["98450 12345", "12345678901234567", "N/A"], "mobile_no")
+
+    assert column["validation_type"] == "Phone Number"
+    assert (column["valid_count"], column["invalid_count"]) == (1, 2)
+
+
+@pytest.mark.parametrize(
+    "column_name",
+    ["curentrecno", "memrecno", "srcrecno", "rec_no", "Batchid", "batchID", "orderid",
+     "TxnId", "groupid", "SessionId"],
+)
+def test_record_numbers_and_joined_id_names_are_identifiers(column_name):
+    column = _column(["4", "106389", "538374", "10"], column_name)
+
+    assert column["inferred_type"] == "Identifier"
+    assert column["numeric_mean"] is None
+    assert column["numeric_outlier_count"] is None
+
+
+@pytest.mark.parametrize(
+    "column_name",
+    ["valid", "paid", "rapid", "humid", "covid", "squid", "record_count", "recnote"],
+)
+def test_ordinary_words_are_still_not_identifiers(column_name):
+    assert _column(["1", "2", "3"], column_name)["inferred_type"] != "Identifier"
+
+
+@pytest.mark.parametrize(
+    "column_name",
+    ["medicalRegcode", "AffiliationCode", "PositionCode", "branch_code", "invoice_no",
+     "AccountNumber", "policy_num", "member_nbr"],
+)
+def test_code_and_number_columns_get_no_number_statistics(column_name):
+    column = _column(["1008", "10287", "SRI999", "1125373"], column_name)
+
+    assert column["numeric_min"] is None
+    assert column["numeric_mean"] is None
+    assert column["numeric_outlier_count"] is None
+    assert column["numeric_invalid_count"] is None
+
+
+@pytest.mark.parametrize("column_name", ["amount", "qty", "score", "no_of_items", "unit_cost"])
+def test_measure_columns_keep_number_statistics(column_name):
+    column = _column(["10", "20", "30"], column_name)
+
+    assert column["numeric_mean"] == 20.0

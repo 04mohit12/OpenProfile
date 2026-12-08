@@ -21,6 +21,20 @@
   const IDENTIFIER_NAME_HINTS = [
     "identifier", "uuid", "customerid", "accountid", "recordid", "employeeid", "productid",
   ];
+  // Words that, written together with "id" (batchid, orderid), name an identifier.
+  const JOINED_ID_PREFIXES = new Set([
+    "batch", "order", "txn", "transaction", "session", "request", "client",
+    "vendor", "item", "party", "cif", "member", "branch", "scheme", "loan",
+    "card", "ref", "doc", "file", "job", "run", "event", "msg", "message",
+    "row", "tenant", "org", "dept", "emp", "cust", "acct", "acc", "prod",
+    "src", "source", "entity", "person", "contact", "address", "case",
+    "ticket", "invoice", "payment", "policy", "claim", "lot", "store", "site",
+    "device", "asset", "project", "task", "team", "role", "group", "user",
+    "patient", "hcp", "student", "supplier", "partner", "lead", "campaign",
+    "sku", "plan", "contract", "mdm", "golden", "master", "parent", "child",
+  ]);
+  const RECORD_NUMBER_SUFFIXES = ["recno", "recid"];
+  const CODE_NAME_WORDS = new Set(["code", "no", "num", "number", "nbr"]);
   const DATE_NAME_TOKENS = new Set(["date", "dt", "dob"]);
   const POSTAL_HINTS = ["zipcode", "postalcode", "postcode", "pincode"];
   const PHONE_HINTS = ["phone", "mobile", "phonenumber", "telephone", "contactnumber"];
@@ -34,9 +48,20 @@
   function isIdentifierName(columnName) {
     const tokens = nameTokens(columnName);
     if (!tokens.length) return false;
-    if (tokens[tokens.length - 1] === "id") return true;
+    const last = tokens[tokens.length - 1];
+    if (last === "id") return true;
+    if (last.endsWith("id") && JOINED_ID_PREFIXES.has(last.slice(0, -2))) return true;
     const compact = tokens.join("");
+    if (RECORD_NUMBER_SUFFIXES.some((suffix) => compact.endsWith(suffix))) return true;
     return IDENTIFIER_NAME_HINTS.some((hint) => compact.includes(hint));
+  }
+
+  // Names whose last word says the values are codes or numbers (no number statistics).
+  function isCodeName(columnName) {
+    const tokens = nameTokens(columnName);
+    if (!tokens.length) return false;
+    const last = tokens[tokens.length - 1];
+    return CODE_NAME_WORDS.has(last) || last.endsWith("code");
   }
 
   function isDateName(columnName) {
@@ -154,7 +179,7 @@
   }
 
   const api = {
-    WHITESPACE_CHARS, isIdentifierName, isDateName, compactName, hasHint,
+    WHITESPACE_CHARS, isIdentifierName, isCodeName, isDateName, compactName, hasHint,
     POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS,
     DATE_FORMATS, DATETIME_FORMATS, COMPACT_DATE_FORMAT, formatShape, MONTH_NAMES, describeDateFormat,
     INTEGER_SHAPE, DECIMAL_SHAPE, INT64_MIN, INT64_MAX, roundHalfEven,
