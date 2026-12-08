@@ -177,3 +177,21 @@ def test_duckdb_page_loads_the_rules():
     assert '<script src="/static/lab/profile-rules.js"></script>' in html
     assert html.index("/static/lab/profile-rules.js") < html.index('<script type="module">')
     assert "window.OpenProfileRules" in html
+
+
+def test_duckdb_page_uses_the_same_pattern_masks_as_the_main_app():
+    """The browser builds masks with the same five regex replacements, in the same order."""
+    import inspect
+
+    source = inspect.getsource(profiler.calculate_patterns)
+    python_steps = re.findall(r'replace_all\(r"([^"]+)", "([^"]*)"\)', source)
+    html = (STATIC / "lab" / "duckdb.html").read_text(encoding="utf-8")
+    mask_sql = html[html.index("const MASK_SQL"):html.index("`;", html.index("const MASK_SQL"))]
+    browser_steps = [
+        (pattern.replace("\\\\", "\\"), replacement)
+        for pattern, replacement in re.findall(r"'([^']+)', '([^']*)', 'g'", mask_sql)
+    ]
+    assert python_steps == [
+        (r"\p{N}", "9"), (r"\p{M}", ""), (r"\p{Lu}", "A"), (r"\p{Ll}", "a"), (r"[^\P{L}Aa]", "A"),
+    ]
+    assert browser_steps == python_steps

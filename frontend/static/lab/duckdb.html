@@ -72,7 +72,7 @@
       <table>
         <thead><tr>
           <th>Column</th><th>Type</th><th>Nulls</th><th>Blanks</th><th>Distinct</th>
-          <th>Min len</th><th>Max len</th><th>Avg len</th><th>Leading/trailing spaces</th><th>Checks</th><th>Top values</th>
+          <th>Min len</th><th>Max len</th><th>Avg len</th><th>Leading/trailing spaces</th><th>Checks</th><th>Top patterns</th><th>Top values</th>
         </tr></thead>
         <tbody id="results"></tbody>
       </table>
@@ -375,6 +375,61 @@ async function numericStatistics(conn, inferredType, name) {
   };
 }
 
+// Mirrors calculate_patterns(): character classes, format masks and lengths.
+// Masks: digits -> 9, combining marks dropped, upper-case -> A, lower-case -> a,
+// letters without case (Devanagari, Tamil...) -> A. Classes and masks use the
+// trimmed values (u); lengths use the values as stored (g), like the main app.
+const TOP_PATTERN_LIMIT = 10;
+const EMPTY_PATTERNS = {
+  character_class_counts: null, length_distribution: [], distinct_length_count: 0,
+  top_patterns: [], distinct_pattern_count: 0,
+};
+const MASK_SQL = `regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+  t, '\\p{N}', '9', 'g'), '\\p{M}', '', 'g'), '\\p{Lu}', 'A', 'g'), '\\p{Ll}', 'a', 'g'), '[^\\P{L}Aa]', 'A', 'g')`;
+
+// Character classes are decided from the mask, so they are checked once per
+// distinct mask instead of once per value. Exact because a mask has 9 only
+// where the value has a digit (\p{N}), A/a only where it has a letter, keeps
+// spaces and other characters as they are, and drops combining marks:
+//   numeric      = ASCII digits only   -> mask is all 9 and the value is ASCII
+//   alphabetic   = letters/marks/space -> mask has only A, a, space (or nothing left)
+//   alphanumeric = letters/marks/digits/space with a letter and a digit
+//                -> mask has only A, a, 9, space, with an A/a and a 9
+async function calculatePatterns(conn) {
+  const rowsOf = async (sql) => (await conn.query(sql)).toArray().map((r) => r.toJSON());
+  await conn.query(`CREATE OR REPLACE TEMP TABLE pm AS
+    SELECT mask, ascii, sum(n) AS n FROM
+      (SELECT ${MASK_SQL} AS mask, strlen(t) = length(t) AS ascii, n FROM u)
+    GROUP BY ALL`);
+  const [totals] = await rowsOf(`SELECT coalesce(sum(n), 0) AS total,
+      coalesce(sum(n) FILTER (WHERE ascii AND regexp_matches(mask, '^9+$')), 0) AS numeric,
+      coalesce(sum(n) FILTER (WHERE regexp_matches(mask, '^[Aa ]*$')), 0) AS alphabetic,
+      coalesce(sum(n) FILTER (WHERE regexp_matches(mask, '^[Aa9 ]*$')
+        AND regexp_matches(mask, '[Aa]') AND contains(mask, '9')), 0) AS alphanumeric
+    FROM pm`);
+  const total = Number(totals.total);
+  if (!total) return EMPTY_PATTERNS;
+  const ranked = (rows, key) => rows.map((r) => ({
+    [key]: key === "length" ? Number(r.k) : r.k,
+    count: Number(r.n),
+    percentage: round2(Number(r.n) / total * 100),
+  }));
+  // Only the top rows come back, with the number of distinct keys alongside.
+  const top = (grouped) => rowsOf(`SELECT k, n, count(*) OVER () AS distinct_keys
+    FROM (${grouped}) ORDER BY n DESC, k LIMIT ${TOP_PATTERN_LIMIT}`);
+  const patterns = await top("SELECT mask AS k, sum(n) AS n FROM pm GROUP BY k");
+  const lengths = await top(`SELECT length(val) AS k, sum(n) AS n FROM g
+    WHERE val IS NOT NULL AND trim(val, ${WS}) <> '' GROUP BY k`);
+  const numeric = Number(totals.numeric), alphabetic = Number(totals.alphabetic), alphanumeric = Number(totals.alphanumeric);
+  return {
+    character_class_counts: { numeric, alphabetic, alphanumeric, other: total - numeric - alphabetic - alphanumeric },
+    length_distribution: ranked(lengths, "length"),
+    distinct_length_count: Number(lengths[0]?.distinct_keys ?? 0),
+    top_patterns: ranked(patterns, "pattern"),
+    distinct_pattern_count: Number(patterns[0]?.distinct_keys ?? 0),
+  };
+}
+
 // ------------------------------------------------------------------
 // Profiling
 // ------------------------------------------------------------------
@@ -477,6 +532,7 @@ async function profile(file, chosenDelimiter) {
         inferred_type: inferred.type,
         ...(await validateColumn(conn, name)),
         ...(await numericStatistics(conn, inferred.type, name)),
+        ...(await calculatePatterns(conn)),
       };
       typeSeconds += (performance.now() - typeStarted) / 1000;
       if (i % 10 === 9) setStatus(`Profiling columns… ${i + 1} of ${columns.length}`);
@@ -516,7 +572,7 @@ async function profile(file, chosenDelimiter) {
       })),
     };
     await conn.query("DROP VIEW IF EXISTS u");
-    for (const table of ["data", "g", "ut", "nums"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
+    for (const table of ["data", "g", "ut", "nums", "pm"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
     return result;
   } finally {
     await conn.close();
@@ -579,6 +635,19 @@ function render(result, fileName) {
     for (const [text, cls] of cells) {
       const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td);
     }
+    // Top patterns (masks: A = upper-case letter, a = lower-case, 9 = digit), share of rows.
+    const patternCell = document.createElement("td"); patternCell.className = "top";
+    patternCell.title = "A = upper-case letter, a = lower-case letter, 9 = digit; other characters as they are";
+    (c.top_patterns || []).slice(0, 3).forEach((item, i) => {
+      if (i) patternCell.append(" | ");
+      const shown = OpenProfileDisplay.showSpaces(item.pattern);
+      const code = document.createElement("code"); code.textContent = shown.text;
+      patternCell.append(code, ` ${item.percentage}%`);
+    });
+    if (c.distinct_pattern_count > 3) patternCell.append(` (+${fmt(c.distinct_pattern_count - 3)} more)`);
+    if (!patternCell.childNodes.length) patternCell.textContent = "–";
+    tr.appendChild(patternCell);
+
     // Top values: extra/hidden whitespace is made visible so "A  B" never looks like "A B".
     const topCell = document.createElement("td"); topCell.className = "top";
     c.top_values.forEach((t, i) => {
