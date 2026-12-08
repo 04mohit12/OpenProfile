@@ -7,6 +7,8 @@
   <title>OpenProfile | Data Quality Workspace</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/value-display.js" defer></script>
+  <script src="/static/xlsx-writer.js" defer></script>
+  <script src="/static/profile-export.js" defer></script>
   <script src="/static/lab/profile-rules.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
@@ -209,6 +211,7 @@
           </div>
           <div class="dataset-actions">
             <span class="status-tag status-success"><span class="status-dot"></span> Profile complete</span>
+            <button class="button button-secondary button-small" id="exportExcelButton" type="button">Export to Excel</button>
             <button class="button button-secondary button-small" id="newFileButton" type="button">＋ New dataset</button>
           </div>
         </div>

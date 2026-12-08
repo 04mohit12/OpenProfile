@@ -1448,6 +1448,7 @@ function normalizeColumn(raw, index, totalRows) {
 
 function renderResults(data, filename) {
   state.profile = data;
+  state.profileFileName = filename || "Dataset";
 
   const rawColumns = extractColumnProfiles(data);
   const totalRows = extractTotalRows(data);
@@ -2153,6 +2154,39 @@ function renderTopValues(column) {
 }
 
 // ------------------------------------------------------------
+// Excel export (built in this browser: nothing is sent anywhere)
+// ------------------------------------------------------------
+
+function exportProfileToExcel() {
+  if (!state.profile) return;
+  try {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ` +
+      `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const sheet = OpenProfileExport.sheet(state.profile, state.profileFileName, {
+      showSpaces: OpenProfileDisplay.showSpaces,
+      generatedAt: stamp,
+    });
+    const bytes = OpenProfileXlsx.write([sheet]);
+    const blob = new Blob([bytes], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${sheet.name}_profile.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showMessage(el.resultsMessage, `Excel file created: ${link.download}`, "success");
+  } catch (error) {
+    showMessage(el.resultsMessage, `Could not create the Excel file: ${error.message || error}`, "error");
+  }
+}
+
+// ------------------------------------------------------------
 // Reset workspace
 // ------------------------------------------------------------
 
@@ -2235,6 +2269,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("headerUploadButton").addEventListener("click", () => navigateTo("upload"));
   $("newFileButton").addEventListener("click", resetWorkspace);
+  $("exportExcelButton").addEventListener("click", exportProfileToExcel);
   $("closeColumnDetails").addEventListener("click", () => {
     clearColumnDetails();
     if (isStackedLayout()) {

@@ -1,0 +1,214 @@
+// Builds the Excel profiling sheet from a profile (main app or browser), in
+// the layout of the team's profiling workbook: a title row, a header row, then
+// one block of rows per column: a summary row, then one row per check.
+//
+// OpenProfileExport.sheet(profile, fileName, options) -> { name, rows, widths, freezeRows }
+// OpenProfileExport.comment(column, totalRows) -> narrative text for Comments
+// options.showSpaces(text) -> { text }: marks extra/hidden spaces (value-display.js)
+(function (root) {
+  "use strict";
+
+  const HEADERS = [
+    "Column Name", "Data Profiling", "Distinct Values", "Data Type", "Length",
+    "Max_Length", "Min_Length", "Avg_Length", "Comments",
+  ];
+  const WIDTHS = [26, 34, 60, 14, 9, 11, 11, 11, 60];
+  const NUMERIC_TYPES = new Set(["Integer", "Decimal"]);
+  const DATE_TYPES = new Set(["Date", "Datetime"]);
+
+  const has = (v) => v !== null && v !== undefined;
+  const n = (v) => (has(v) ? Number(v).toLocaleString("en-IN", { maximumFractionDigits: 4 }) : "-");
+  const pct = (part, total) => (total ? `${(Math.round(part / total * 10000) / 100).toLocaleString("en-IN")}%` : "0%");
+  const plural = (count, one, many) => `${n(count)} ${Number(count) === 1 ? one : many}`;
+
+  function valueLines(items, key, total, show) {
+    return (items || []).map((item) =>
+      `${show(String(item[key]))} : ${n(item.count)}${has(item.percentage) ? ` (${item.percentage}%)` : total ? ` (${pct(item.count, total)})` : ""}`
+    ).join("\n");
+  }
+
+  // ---------------------------------------------------------------- comments
+  // A few plain sentences: what the column holds and what needs attention.
+  function comment(c, totalRows) {
+    const s = [];
+    const missing = (c.null_count || 0) + (c.blank_count || 0);
+    if (c.is_empty) return "Empty: no value in any row.";
+    if (missing) {
+      s.push(`${pct(missing, totalRows)} of rows have no value (${n(c.null_count)} missing, ${n(c.blank_count)} blank).`);
+    }
+    if (c.is_constant) s.push("Every filled row holds the same value.");
+    if (c.is_candidate_key) s.push("Every value is unique: it can serve as a key.");
+    else if (c.is_unique) s.push("Every value is unique.");
+
+    if (DATE_TYPES.has(c.inferred_type) && c.date_format) {
+      s.push(`Dates in ${c.date_format} from ${c.date_min} to ${c.date_max}.`);
+      if (c.century_assumed) s.push("Two-digit years: century assumed (00-49 as 2000s, 50-99 as 1900s).");
+      if (c.date_format_ambiguous) s.push("Day and month cannot be told apart; read as day-first.");
+      if (c.future_date_count) s.push(`${plural(c.future_date_count, "date is", "dates are")} in the future.`);
+      if (c.dummy_date_count) s.push(`${plural(c.dummy_date_count, "dummy date", "dummy dates")} (before 1900, 1900-01-01 or 9999-12-31).`);
+    }
+    if ((c.date_format_mix || []).length) {
+      const formats = c.date_format_mix.map((m) => `${m.format} ${n(m.count)}`).join(", ");
+      s.push(c.date_format_mix.length > 1 ? `Dates are written in ${c.date_format_mix.length} formats (${formats}).` : `Mostly dates (${formats}).`);
+      if (c.unparsed_date_count) s.push(`${plural(c.unparsed_date_count, "value is", "values are")} not a date.`);
+    }
+    if (c.validation_type) {
+      s.push(`${c.validity_percentage}% are valid ${c.validation_type === "Email" ? "email addresses" : "phone numbers"}` +
+        (c.invalid_count ? ` (${n(c.invalid_count)} invalid).` : "."));
+    }
+    if (has(c.numeric_min)) {
+      s.push(`Numbers from ${n(c.numeric_min)} to ${n(c.numeric_max)}, mean ${n(c.numeric_mean)}.`);
+      if (c.numeric_outlier_count) s.push(`${plural(c.numeric_outlier_count, "outlier", "outliers")} by the IQR rule.`);
+      if (c.numeric_invalid_count) s.push(`${plural(c.numeric_invalid_count, "value is", "values are")} not a number.`);
+    }
+    if (c.placeholder_count) {
+      const examples = (c.placeholder_values || []).slice(0, 3).map((p) => p.value).join(", ");
+      s.push(`${plural(c.placeholder_count, "placeholder value", "placeholder values")} (${examples}) should be treated as missing.`);
+    }
+    if (c.leading_trailing_space_count) s.push(`${plural(c.leading_trailing_space_count, "value has", "values have")} leading or trailing spaces.`);
+    if (c.double_space_count) s.push(`${plural(c.double_space_count, "value has", "values have")} repeated spaces inside.`);
+    const hidden = [
+      [c.line_break_count, "line breaks"], [c.non_breaking_space_count, "non-breaking spaces"],
+      [c.zero_width_count, "zero-width characters"],
+    ].filter(([count]) => count);
+    if (hidden.length) {
+      s.push(`Hidden characters that TRIM does not remove: ${hidden.map(([count, what]) => `${n(count)} with ${what}`).join(", ")}.`);
+    }
+    if (c.case_variant_count) s.push(`${plural(c.case_variant_count, "value differs", "values differ")} from another only by case.`);
+    if (c.punctuation_variant_count) {
+      const group = (c.punctuation_variant_groups || [])[0];
+      s.push(`${plural(c.punctuation_variant_count, "value differs", "values differ")} only by punctuation or spaces` +
+        (group ? ` (e.g. ${group.values.map((v) => v.value).join(" / ")}).` : "."));
+    }
+    // In a column of dates, "-" and "/" are separators, not data problems.
+    if (c.special_character_count && !(c.date_format_mix || []).length) s.push(`${plural(c.special_character_count, "value contains", "values contain")} special characters.`);
+    const cases = [[c.uppercase_count, "upper"], [c.lowercase_count, "lower"], [c.mixed_case_count, "mixed"]].filter(([k]) => k);
+    if (cases.length > 1) s.push(`Letter case is inconsistent: ${cases.map(([k, what]) => `${n(k)} ${what}`).join(", ")}.`);
+    if (has(c.cleaned_max_length)) {
+      s.push(`Text length after TRIM: ${c.cleaned_min_length} to ${c.cleaned_max_length} characters (average ${c.cleaned_avg_length}).`);
+    }
+    return s.join(" ") || "No issues found.";
+  }
+
+  // ---------------------------------------------------------------- checks
+  // [label, result] rows for one column; only checks that apply to its type.
+  function checks(c, totalRows, show) {
+    const rows = [];
+    const add = (label, result) => { if (has(result) && result !== "") rows.push([label, result]); };
+
+    add("Profile: null / distinct / duplicate / length", [
+      `Nulls: ${n(c.null_count)} (${pct(c.null_count, totalRows)})`,
+      `Blank (spaces only): ${n(c.blank_count)}`,
+      `Distinct: ${n(c.distinct_count)} (${n(c.trimmed_distinct_count)} after trimming, ${n(c.case_insensitive_distinct_count)} ignoring case)`,
+      `Repeated values: ${n(c.duplicate_value_count)}`,
+      `Length as stored: ${n(c.min_length)} to ${n(c.max_length)}, average ${has(c.avg_length) ? c.avg_length : "-"}`,
+    ].join("\n"));
+
+    if (c.all_values_listed) add("Value distribution (Distinct Values column)", valueLines(c.top_values, "value", totalRows, show));
+    else add(`Top ${(c.top_values || []).length} most repeated values`, valueLines(c.top_values, "value", totalRows, show));
+
+    add("Duplicate values", [
+      `Values repeated beyond their first occurrence: ${n(c.duplicate_value_count)}`,
+      `All values unique: ${c.is_unique ? "Yes" : "No"}`,
+      `Candidate key: ${c.is_candidate_key ? "Yes" : "No"}`,
+    ].join("\n"));
+
+    add("Length distribution (as stored)", valueLines(c.length_distribution, "length", 0, String));
+    if (c.character_class_counts) {
+      const k = c.character_class_counts;
+      add("Value pattern (numeric / alpha / alphanumeric / special)",
+        `Numeric: ${n(k.numeric)}\nAlphabetic: ${n(k.alphabetic)}\nAlphanumeric: ${n(k.alphanumeric)}\nOther (special characters): ${n(k.other)}` +
+        ((c.top_patterns || []).length ? `\n\nTop patterns (A upper, a lower, 9 digit):\n${valueLines(c.top_patterns, "pattern", 0, show)}` : ""));
+    }
+    add("Leading / trailing spaces", n(c.leading_trailing_space_count));
+    add("Blank-only (spaces) values", n(c.blank_count));
+
+    if (has(c.uppercase_count) || has(c.double_space_count)) {
+      add("Case / double space / digit check", [
+        has(c.uppercase_count) ? `Upper case: ${n(c.uppercase_count)}, lower case: ${n(c.lowercase_count)}, mixed: ${n(c.mixed_case_count)}` : null,
+        `Repeated spaces inside: ${n(c.double_space_count)}`,
+        has(c.contains_digit_count) ? `Contains digits: ${n(c.contains_digit_count)}` : null,
+      ].filter(Boolean).join("\n"));
+    }
+    if (has(c.special_character_count)) add("Special characters - count", n(c.special_character_count));
+    add("Hidden characters (not removed by TRIM)",
+      `Line breaks: ${n(c.line_break_count)}\nNon-breaking spaces: ${n(c.non_breaking_space_count)}\nZero-width characters: ${n(c.zero_width_count)}`);
+    if (c.placeholder_count) {
+      add("Placeholder values (NA, NULL, -, ...)", valueLines(c.placeholder_values, "value", 0, show));
+    }
+    if (c.case_variant_count || c.punctuation_variant_count || c.whitespace_variant_count) {
+      add("Variants (spaces / case / punctuation)", [
+        `Differ only by spaces: ${n(c.whitespace_variant_count)}`,
+        `Differ only by case: ${n(c.case_variant_count)}`,
+        `Differ only by punctuation or spaces: ${n(c.punctuation_variant_count)}`,
+        ...(c.punctuation_variant_groups || []).map((g) => `  ${g.values.map((v) => `${show(v.value)} (${n(v.count)})`).join(" / ")}`),
+      ].join("\n"));
+    }
+    if (c.validation_type) {
+      add(`${c.validation_type} format check`,
+        `Valid: ${n(c.valid_count)} (${c.validity_percentage}%)\nInvalid: ${n(c.invalid_count)}`);
+    }
+    if (has(c.numeric_min) && (NUMERIC_TYPES.has(c.inferred_type) || has(c.numeric_invalid_count))) {
+      add("Numeric statistics", [
+        `Min: ${n(c.numeric_min)}, max: ${n(c.numeric_max)}`,
+        `Mean: ${n(c.numeric_mean)}, median: ${n(c.numeric_median)}, standard deviation (sample): ${n(c.numeric_stddev)}`,
+        `Q1: ${n(c.numeric_q1)}, Q3: ${n(c.numeric_q3)}, IQR: ${n(c.numeric_iqr)}`,
+        `Outliers (IQR rule): ${n(c.numeric_outlier_count)}`,
+        `Not a number: ${n(c.numeric_invalid_count)}`,
+      ].join("\n"));
+    }
+    if (DATE_TYPES.has(c.inferred_type) && c.date_format) {
+      add("Null count, min & max date",
+        `Nulls: ${n(c.null_count)}\nEarliest: ${c.date_min}\nLatest: ${c.date_max}\nFormat: ${c.date_format}` +
+        (c.date_format_ambiguous ? "\nDay and month order unclear (read as day-first)" : "") +
+        (c.century_assumed ? "\nTwo-digit years: century assumed (00-49 as 2000s, 50-99 as 1900s)" : ""));
+      add("Future dates", n(c.future_date_count));
+      add("Dummy dates (before 1900, 1900-01-01, 9999-12-31)", n(c.dummy_date_count));
+    }
+    if ((c.date_format_mix || []).length) {
+      add("Mixed date formats", `${valueLines(c.date_format_mix, "format", 0, String)}\nNot a date : ${n(c.unparsed_date_count)}`);
+    }
+    return rows;
+  }
+
+  // ---------------------------------------------------------------- sheet
+  function sheet(profile, fileName, options = {}) {
+    const show = options.showSpaces ? (text) => options.showSpaces(text).text : (text) => text;
+    const totalRows = Number(profile.total_rows) || 0;
+    const columns = profile.columns || [];
+    const stem = String(fileName || "Dataset").replace(/\.[^.]+$/, "");
+    const summary = [
+      `File: ${fileName}`,
+      `Rows: ${n(profile.total_rows)}`,
+      `Columns: ${n(profile.total_columns ?? columns.length)}`,
+      has(profile.duplicate_row_count) ? `Duplicate rows: ${n(profile.duplicate_row_count)} (${profile.duplicate_row_percentage}%)` : null,
+      profile.profiled_in_browser ? "Profiled in the browser (file not uploaded)" : null,
+      options.generatedAt ? `Generated: ${options.generatedAt}` : null,
+    ].filter(Boolean).join(" | ");
+
+    const rows = [
+      [{ value: `1. Data Profiling - ${stem}`, style: "title" }, { value: summary, style: "note" }],
+      HEADERS.map((h) => ({ value: h, style: "header" })),
+    ];
+    for (const c of columns) {
+      const name = String(c.name ?? c.column_name ?? "");
+      rows.push([
+        name,
+        `Total Count - ${n(totalRows)}\nNull Count - ${n(c.null_count)}\nDistinct Count - ${n(c.distinct_count)}`,
+        "",
+        c.inferred_type || c.data_type || "",
+        "",   // declared length: from the target data model, filled in by the analyst
+        has(c.cleaned_max_length) ? c.cleaned_max_length : "",
+        has(c.cleaned_min_length) ? c.cleaned_min_length : "",
+        has(c.cleaned_avg_length) ? c.cleaned_avg_length : "",
+        comment(c, totalRows),
+      ]);
+      for (const [label, result] of checks(c, totalRows, show)) rows.push([name, label, result]);
+    }
+    return { name: stem, rows, widths: WIDTHS, freezeRows: 2 };
+  }
+
+  const api = { sheet, comment, HEADERS };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.OpenProfileExport = api;
+})(typeof window !== "undefined" ? window : this);

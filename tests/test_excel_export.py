@@ -1,0 +1,176 @@
+"""Excel export (frontend/static/profile-export.js + xlsx-writer.js).
+
+The export runs in the browser; these tests run the same files with Node.js
+on a profile from the real profiler, then open the .xlsx with openpyxl.
+Skipped if Node.js is not installed (except the page-wiring test).
+"""
+import io
+import json
+import random
+import shutil
+import subprocess
+import zipfile
+import zlib
+from pathlib import Path
+
+import openpyxl
+import polars as pl
+import pytest
+
+from backend.app.core.profiler import profile_dataframe
+
+STATIC = Path(__file__).resolve().parents[1] / "frontend" / "static"
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+
+HEADERS = ["Column Name", "Data Profiling", "Distinct Values", "Data Type", "Length",
+           "Max_Length", "Min_Length", "Avg_Length", "Comments"]
+
+
+def run_node(body, payload):
+    script = (
+        "const X = require(process.argv[1]), E = require(process.argv[2]), D = require(process.argv[3]);"
+        "const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        f"const out = (() => {{ {body} }})();"
+        "process.stdout.write(Buffer.from(out).toString('base64'));"
+    )
+    result = subprocess.run(
+        [NODE, "-e", script, str(STATIC / "xlsx-writer.js"), str(STATIC / "profile-export.js"),
+         str(STATIC / "value-display.js")],
+        input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", check=True,
+    )
+    import base64
+    return base64.b64decode(result.stdout)
+
+
+def export(profile, file_name="sample.csv"):
+    data = run_node(
+        "return X.write([E.sheet(input.profile, input.name, { showSpaces: D.showSpaces, generatedAt: '2026-12-08 10:00' })]);",
+        {"profile": profile, "name": file_name},
+    )
+    assert zipfile.ZipFile(io.BytesIO(data)).testzip() is None
+    return openpyxl.load_workbook(io.BytesIO(data)).active
+
+
+SAMPLE = pl.DataFrame({
+    "customer_id": ["C1", "C2", "C3", "C4", "C5", "C6"],
+    "title": ["DR.", "DR", "Mr", "NA", None, "AKASH  KUMAR"],
+    "joined": ["15-AUG-22", "01-JAN-85", "01-JAN-45", "31-DEC-49", "01-JAN-50", None],
+    "qty": ["1", "2", "3", "400", "5", "6"],
+})
+
+
+def blocks(ws):
+    """{column name: [rows]} for every block below the two header rows."""
+    out = {}
+    for row in ws.iter_rows(min_row=3, values_only=True):
+        out.setdefault(row[0], []).append(row)
+    return out
+
+
+@needs_node
+def test_title_summary_and_headers():
+    ws = export(profile_dataframe(SAMPLE))
+
+    assert ws.title == "sample"
+    assert ws["A1"].value == "1. Data Profiling - sample"
+    assert "Rows: 6" in ws["B1"].value and "Columns: 4" in ws["B1"].value
+    assert "Duplicate rows: 0" in ws["B1"].value
+    assert [c.value for c in ws[2]] == HEADERS
+    assert ws.freeze_panes == "A3"
+
+
+@needs_node
+def test_every_column_gets_a_block_with_a_summary_row_first():
+    ws = export(profile_dataframe(SAMPLE))
+    found = blocks(ws)
+
+    assert list(found) == ["customer_id", "title", "joined", "qty"]
+    summary = found["title"][0]
+    assert summary[1] == "Total Count - 6\nNull Count - 1\nDistinct Count - 5"
+    assert summary[3] == "String"
+    assert summary[4] is None                       # declared length: left for the analyst
+    assert all(row[0] == "title" for row in found["title"])
+
+
+@needs_node
+def test_cleaned_lengths_are_numbers_for_text_and_empty_for_dates_and_numbers():
+    ws = export(profile_dataframe(SAMPLE))
+    found = blocks(ws)
+
+    title_row = next(r for r in ws.iter_rows(min_row=3) if r[0].value == "title")
+    assert [c.data_type for c in title_row[5:8]] == ["n", "n", "n"]
+    assert (found["title"][0][5], found["title"][0][6]) == (11, 2)   # "AKASH  KUMAR" -> 11 after TRIM
+    assert found["joined"][0][5:8] == (None, None, None)
+    assert found["qty"][0][5:8] == (None, None, None)
+
+
+@needs_node
+def test_check_rows_follow_the_column_type():
+    labels = {name: [r[1] for r in rows[1:]] for name, rows in blocks(export(profile_dataframe(SAMPLE))).items()}
+
+    assert "Value distribution (Distinct Values column)" in labels["title"]
+    assert "Placeholder values (NA, NULL, -, ...)" in labels["title"]
+    assert "Variants (spaces / case / punctuation)" in labels["title"]
+    assert "Future dates" in labels["joined"] and "Null count, min & max date" in labels["joined"]
+    assert "Numeric statistics" in labels["qty"]
+    assert "Future dates" not in labels["qty"] and "Numeric statistics" not in labels["joined"]
+
+
+@needs_node
+def test_comments_are_a_narrative_of_what_needs_attention():
+    found = blocks(export(profile_dataframe(SAMPLE)))
+
+    title_comment = found["title"][0][8]
+    assert "placeholder value (NA) should be treated as missing" in title_comment
+    assert "only by punctuation or spaces (e.g. DR / DR.)" in title_comment   # ties: alphabetical
+    joined_comment = found["joined"][0][8]
+    assert "century assumed" in joined_comment and "2 dates are in the future" in joined_comment   # 2045 and 2049
+    assert "can serve as a key" in found["customer_id"][0][8]
+
+
+@needs_node
+def test_values_with_extra_spaces_are_shown_visibly():
+    found = blocks(export(profile_dataframe(SAMPLE)))
+    distribution = next(r[2] for r in found["title"] if r[1] == "Value distribution (Distinct Values column)")
+
+    assert "AKASH··KUMAR : 1" in distribution
+
+
+@needs_node
+def test_awkward_text_produces_a_valid_file():
+    df = pl.DataFrame({"note": ["ctrl\x01x", "_x0041_", "﻿BOM", "a" * 40000, "<&>\"'", "tab\tline\nbreak"]})
+    ws = export(profile_dataframe(df), "we:ird/name*?.csv")
+
+    assert ws.title == "we ird name"
+    assert ws.max_row > 3
+
+
+@needs_node
+def test_zip_checksums_match_zlib():
+    rng = random.Random(3)
+    samples = [bytes(rng.randrange(256) for _ in range(rng.randrange(0, 5000))) for _ in range(20)]
+    got = json.loads(run_node(
+        "return Buffer.from(JSON.stringify(input.map((b) => X.crc32(Buffer.from(b, 'base64')))));",
+        [__import__("base64").b64encode(s).decode() for s in samples],
+    ))
+    assert got == [zlib.crc32(s) for s in samples]
+
+
+def test_main_page_loads_the_export_scripts_and_has_the_button():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    app = html.index('<script src="/static/app.js" defer></script>')
+    assert html.index('<script src="/static/xlsx-writer.js" defer></script>') < app
+    assert html.index('<script src="/static/profile-export.js" defer></script>') < app
+    assert 'id="exportExcelButton"' in html
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert '$("exportExcelButton").addEventListener("click", exportProfileToExcel);' in js
+
+
+@needs_node
+def test_comments_do_not_call_date_separators_special_characters():
+    df = pl.DataFrame({"CreatedDate": ["2015-06-30", "6/23/2015", "12-05-2019", "2015-06-23"]})
+    comment = blocks(export(profile_dataframe(df)))["CreatedDate"][0][8]
+
+    assert "Dates are written in 3 formats" in comment
+    assert "special characters" not in comment
