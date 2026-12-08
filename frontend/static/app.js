@@ -193,6 +193,10 @@ function isExcelType(fileType) {
   return fileType === "xlsx" || fileType === "xls";
 }
 
+// Measured: the browser needs about 5x the file size in memory (a 419 MB file
+// peaked at 2.2 GB) and a tab can use about 4 GB, so warn from 700 MB.
+const LARGE_BROWSER_FILE_BYTES = 700 * 1024 * 1024;
+
 // CSV and TXT files above the upload limit are profiled in the browser
 // (DuckDB-WASM, /static/browser-profiler.js) instead of being refused.
 function textFileOverLimit(file, fileType) {
@@ -269,6 +273,8 @@ const el = {
   completenessFoot: $("completenessFoot"),
   columnsWithNulls: $("columnsWithNulls"),
   resultsMessage: $("resultsMessage"),
+  cancelBrowserButton: $("cancelBrowserButton"),
+  browserProgress: $("browserProgress"),
 
   columnSearch: $("columnSearch"),
   typeFilter: $("typeFilter"),
@@ -594,9 +600,13 @@ function setFile(file) {
     inBrowser
       ? `${file.name} is ${formatBytes(file.size)}, above the upload limit, so it ` +
         "will be profiled in this browser: the file is not uploaded. " +
+        (file.size > LARGE_BROWSER_FILE_BYTES
+          ? "It is very large: the browser may run out of memory (it needs about " +
+            "5 times the file size, and a tab can use about 4 GB). Close other tabs first. "
+          : "") +
         "Click Analyze dataset to continue."
       : "File selected. Click Analyze dataset to continue.",
-    "success"
+    inBrowser && file.size > LARGE_BROWSER_FILE_BYTES ? "error" : "success"
   );
 
   showMessage(el.profileMessage, "");
@@ -671,15 +681,52 @@ async function profileCsv() {
 // server, a file with rows of the wrong width is refused, not profiled.
 async function profileTextFileInBrowser() {
   const file = state.file;
+  const started = performance.now();
+  let lastText = "Loading the in-browser engine (about 34 MB the first time, then cached)...";
+  let engine = null;
+
+  // Status line with elapsed time, refreshed every second.
+  const elapsed = () => `${Math.round((performance.now() - started) / 1000)} s`;
+  const show = () => showMessage(el.uploadMessage, `${lastText} | ${elapsed()}`);
+  const timer = setInterval(show, 1000);
+  const onStatus = (text, progress) => {
+    lastText = text;
+    if (progress && progress.total) {
+      el.browserProgress.max = progress.total + 1;   // the last step counts duplicate rows
+      el.browserProgress.value = progress.step === "rows" ? progress.total : progress.done;
+    }
+    show();
+  };
+
+  // Cancel stops the engine; the app does not wait for the stopped run.
+  let cancelRun;
+  const cancelled = new Promise(resolve => { cancelRun = resolve; });
+  const onCancel = async () => {
+    el.cancelBrowserButton.disabled = true;
+    if (engine) await engine.cancel();
+    cancelRun({ cancelled: true });
+  };
+
   setBusy(el.detectButton, true, "Profiling...");
-  showMessage(el.uploadMessage,
-    "Loading the in-browser engine (about 34 MB the first time, then cached)...");
+  el.browserProgress.value = 0;
+  el.browserProgress.removeAttribute("value");          // indeterminate until columns start
+  el.browserProgress.classList.remove("hidden");
+  el.cancelBrowserButton.disabled = false;
+  el.cancelBrowserButton.classList.remove("hidden");
+  el.cancelBrowserButton.addEventListener("click", onCancel, { once: true });
+  show();
 
   try {
-    const engine = await import("/static/browser-profiler.js");
-    await engine.startEngine();
-    const result = await engine.profileFile(file, "auto",
-      text => showMessage(el.uploadMessage, text));
+    engine = await import("/static/browser-profiler.js");
+    const outcome = await Promise.race([
+      engine.startEngine().then(() => engine.profileFile(file, "auto", onStatus)),
+      cancelled,
+    ]);
+    if (outcome && outcome.cancelled) {
+      showMessage(el.uploadMessage, "Cancelled. Nothing was uploaded.");
+      return;
+    }
+    const result = outcome;
 
     if (result.rejected_rows) {
       const examples = result.rejected_examples
@@ -699,7 +746,7 @@ async function profileTextFileInBrowser() {
       profiled_in_browser: true,
     }, file.name);
 
-    const seconds = result.seconds_total.toFixed(1);
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);   // includes loading the engine
     showMessage(el.uploadMessage,
       `Profiled in this browser in ${seconds} s. The file was not uploaded.`, "success");
     showMessage(el.resultsMessage,
@@ -707,9 +754,17 @@ async function profileTextFileInBrowser() {
       "success");
     navigateTo("overview");
   } catch (error) {
-    showMessage(el.uploadMessage,
-      `${textFileLabel()} profiling in the browser failed: ${error.message || error}`, "error");
+    const text = String(error && error.message || error);
+    const outOfMemory = /out of memory|memory access out of bounds|allocation|Array buffer/i.test(text);
+    showMessage(el.uploadMessage, outOfMemory
+      ? "The browser ran out of memory for this file. Close other tabs and try again, " +
+        "or split the file into smaller parts."
+      : `${textFileLabel()} profiling in the browser failed: ${text}`, "error");
   } finally {
+    clearInterval(timer);
+    el.cancelBrowserButton.removeEventListener("click", onCancel);
+    el.cancelBrowserButton.classList.add("hidden");
+    el.browserProgress.classList.add("hidden");
     setBusy(el.detectButton, false);
   }
 }

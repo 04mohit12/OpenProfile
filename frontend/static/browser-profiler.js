@@ -30,6 +30,19 @@ function startEngine() {
 
 const engineReady = () => Boolean(db);
 
+// Stops a running profile at once by shutting the engine down (DuckDB-WASM
+// cannot interrupt a single long query otherwise). The next profile starts
+// the engine again, from the browser cache.
+let cancelled = false;
+async function cancel() {
+  if (!db) return;
+  cancelled = true;
+  const engine = db;
+  db = null;
+  starting = null;
+  await engine.terminate().catch(() => {});
+}
+
 async function loadEngine() {
   duckdb = await import(MODULE_URL);
   const bundle = await duckdb.selectBundle({
@@ -574,8 +587,19 @@ function summaryFields(rows, nulls, blanks, distinct, nonBlankDistinct, info) {
 // ------------------------------------------------------------------
 // Profiling
 // ------------------------------------------------------------------
-// onStatus(text) receives progress messages for the page to show.
+// onStatus(text, progress) receives progress for the page to show;
+// progress is { step, done, total } (step: "read", "columns" or "rows").
 async function profile(file, chosenDelimiter = "auto", onStatus = () => {}) {
+  cancelled = false;
+  try {
+    return await profileOnce(file, chosenDelimiter, onStatus);
+  } catch (error) {
+    if (cancelled) throw new Error("Cancelled.");
+    throw error;
+  }
+}
+
+async function profileOnce(file, chosenDelimiter, onStatus) {
   const started = performance.now();
   const head = (await file.slice(0, 64 * 1024).text()).replace(/^\ufeff/, "");
   const records = firstRecords(head);
@@ -585,9 +609,11 @@ async function profile(file, chosenDelimiter = "auto", onStatus = () => {}) {
     : chosenDelimiter === "none" ? SINGLE_COLUMN : chosenDelimiter;
   const columns = uniqueNames(splitRecord(records[0], delimiter));
 
-  await db.dropFile("input.csv").catch(() => {});
-  await db.registerFileHandle("input.csv", file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);
-  const conn = await db.connect();
+  if (!db) throw new Error("The engine is not loaded.");
+  const engine = db;   // kept even if cancel() clears db during the run
+  await engine.dropFile("input.csv").catch(() => {});
+  await engine.registerFileHandle("input.csv", file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);
+  const conn = await engine.connect();
 
   try {
     const columnSpec = (names) => "{" + names.map((c) => `${sqlString(c)}: 'VARCHAR'`).join(", ") + "}";
@@ -596,7 +622,7 @@ async function profile(file, chosenDelimiter = "auto", onStatus = () => {}) {
         quote = '"', escape = '"', columns = ${columnSpec(names)},
         strict_mode = ${strict}, store_rejects = true${extra})`;
 
-    onStatus("Reading the file\u2026");
+    onStatus("Reading the file\u2026", { step: "read", done: 0, total: columns.length });
     await conn.query("DROP TABLE IF EXISTS data");
 
     // Strict mode rejects rows with the wrong number of fields (listed below).
@@ -617,7 +643,7 @@ async function profile(file, chosenDelimiter = "auto", onStatus = () => {}) {
     }
     const loaded = performance.now();
 
-    onStatus("Profiling columns\u2026");
+    onStatus("Profiling columns\u2026", { step: "columns", done: 0, total: columns.length });
     // Each column is grouped into (value, count) first, and every metric is
     // computed from the groups: the same results as row by row, but a column
     // with few distinct values needs only a few trims instead of one per row.
@@ -684,10 +710,10 @@ async function profile(file, chosenDelimiter = "auto", onStatus = () => {}) {
         ...(await textQuality(conn, row, inferred.type, validation.validation_type, numbers.numeric_invalid_count)),
       };
       typeSeconds += (performance.now() - typeStarted) / 1000;
-      if (i % 10 === 9) onStatus(`Profiling columns\u2026 ${i + 1} of ${columns.length}`);
+      onStatus(`Profiling columns\u2026 ${i + 1} of ${columns.length}`, { step: "columns", done: i + 1, total: columns.length });
     }
     // Whole rows repeated exactly (all columns; NULLs count as equal in DISTINCT).
-    onStatus("Counting duplicate rows\u2026");
+    onStatus("Counting duplicate rows\u2026", { step: "rows", done: columns.length, total: columns.length });
     const distinctRows = Number((await conn.query(
       "SELECT count(*) AS n FROM (SELECT DISTINCT * FROM data)")).toArray()[0].toJSON().n);
     const statsDone = performance.now();
@@ -739,9 +765,12 @@ async function profile(file, chosenDelimiter = "auto", onStatus = () => {}) {
     for (const table of ["data", "g", "ut", "nums", "pm", "pv"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
     return result;
   } finally {
-    await conn.close();
-    await db.dropFile("input.csv").catch(() => {});
+    // After cancel() the engine is gone: there is nothing to clean up.
+    if (!cancelled) {
+      await conn.close();
+      await engine.dropFile("input.csv").catch(() => {});
+    }
   }
 }
 
-export { VERSION, startEngine, engineReady, profile as profileFile };
+export { VERSION, startEngine, engineReady, cancel, profile as profileFile };

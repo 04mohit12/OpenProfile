@@ -155,8 +155,10 @@
         </label>
         <div class="upload-actions">
           <p class="helper-text" id="uploadMessage" role="status">Your selected file will be processed by the configured local API.</p>
+          <button class="button button-secondary hidden" id="cancelBrowserButton" type="button">Cancel</button>
           <button class="button button-primary" id="detectButton" type="button" disabled>Analyze dataset <span>→</span></button>
         </div>
+        <progress class="browser-progress hidden" id="browserProgress" max="1" value="0" aria-label="In-browser profiling progress"></progress>
 
         <section class="workflow-panel hidden" id="detectionPanel">
           <div class="workflow-title">

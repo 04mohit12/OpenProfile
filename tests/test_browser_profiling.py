@@ -44,3 +44,26 @@ def test_browser_path_refuses_files_with_bad_rows_like_the_server():
     body = js[start:js.index("\n}\n", start)]
     assert "if (result.rejected_rows)" in body
     assert body.index("if (result.rejected_rows)") < body.index("renderResults(")
+
+
+def test_upload_card_has_progress_and_cancel_hidden_by_default():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert '<button class="button button-secondary hidden" id="cancelBrowserButton" type="button">Cancel</button>' in html
+    assert 'id="browserProgress"' in html and 'class="browser-progress hidden"' in html
+
+
+def test_engine_can_be_cancelled_and_reports_progress_per_column():
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    assert "export { VERSION, startEngine, engineReady, cancel, profile as profileFile };" in engine
+    # Progress after every column, with counts the page can show as a bar.
+    assert '{ step: "columns", done: i + 1, total: columns.length }' in engine
+    # After a cancel the stopped engine is not used again for clean-up.
+    assert "if (!cancelled) {" in engine
+
+
+def test_very_large_files_get_a_memory_warning_and_a_clear_error():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "const LARGE_BROWSER_FILE_BYTES = 700 * 1024 * 1024;" in js
+    assert "The browser ran out of memory for this file." in js
+    # The app does not wait for a cancelled run: it races the run against Cancel.
+    assert "Promise.race([" in js
