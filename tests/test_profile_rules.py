@@ -195,3 +195,10 @@ def test_duckdb_page_uses_the_same_pattern_masks_as_the_main_app():
         (r"\p{N}", "9"), (r"\p{M}", ""), (r"\p{Lu}", "A"), (r"\p{Ll}", "a"), (r"[^\P{L}Aa]", "A"),
     ]
     assert browser_steps == python_steps
+
+
+@needs_node
+def test_placeholder_values_and_character_check_types_match_python():
+    got = run_js("return [rules.PLACEHOLDER_VALUES, rules.CHARACTER_CHECK_TYPES];", None)
+    assert sorted(got[0]) == sorted(profiler.PLACEHOLDER_VALUES)
+    assert sorted(got[1]) == sorted(profiler.CHARACTER_CHECK_TYPES)

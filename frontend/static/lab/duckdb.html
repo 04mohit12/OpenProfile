@@ -430,6 +430,66 @@ async function calculatePatterns(conn) {
   };
 }
 
+// Mirrors calculate_text_quality() and calculate_distinct_variants().
+const PLACEHOLDER_VALUES = R.PLACEHOLDER_VALUES;
+const CHARACTER_CHECK_TYPES = new Set(R.CHARACTER_CHECK_TYPES);
+
+// raw: counts over the stored (untrimmed) non-blank values, taken from the
+// first statistics pass so the values are not trimmed a second time.
+async function textQuality(conn, raw, inferredType, validationType, numericInvalidCount) {
+  const rowsOf = async (sql) => (await conn.query(sql)).toArray().map((r) => r.toJSON());
+  const placeholderList = `[${PLACEHOLDER_VALUES.map(sqlString).join(", ")}]`;
+  const [q] = await rowsOf(`SELECT count(*) AS trimmed_distinct,
+      count(DISTINCT lower(t)) AS case_insensitive_distinct,
+      coalesce(sum(n), 0) AS checked,
+      coalesce(sum(n) FILTER (WHERE regexp_matches(t, '[${WS_CLASS}]{2,}')), 0) AS double_space,
+      coalesce(sum(n) FILTER (WHERE list_contains(${placeholderList}, upper(t))), 0) AS placeholders
+    FROM u`);
+  const checked = Number(q.checked);
+  const trimmedDistinct = Number(q.trimmed_distinct), caseInsensitive = Number(q.case_insensitive_distinct);
+  const variants = {
+    trimmed_distinct_count: trimmedDistinct,
+    case_insensitive_distinct_count: caseInsensitive,
+    whitespace_variant_count: Number(raw.raw_distinct) - trimmedDistinct,
+    case_variant_count: trimmedDistinct - caseInsensitive,
+  };
+  const result = {
+    text_checked_count: 0, leading_trailing_space_count: 0, double_space_count: 0, non_ascii_count: 0,
+    placeholder_count: 0, placeholder_values: [], special_character_count: null, contains_digit_count: null,
+    uppercase_count: null, lowercase_count: null, mixed_case_count: null,
+  };
+  if (!checked) return { ...result, ...variants };
+
+  const placeholders = Number(q.placeholders);
+  Object.assign(result, {
+    text_checked_count: checked,
+    leading_trailing_space_count: Number(raw.lead_trail),
+    double_space_count: Number(q.double_space),
+    non_ascii_count: Number(raw.non_ascii),
+    placeholder_count: placeholders,
+    placeholder_values: placeholders ? (await rowsOf(`SELECT t AS value, n AS count FROM u
+      WHERE list_contains(${placeholderList}, upper(t)) ORDER BY n DESC, t`)).map((r) => ({ value: r.value, count: Number(r.count) })) : [],
+  });
+
+  if (CHARACTER_CHECK_TYPES.has(inferredType) && numericInvalidCount === null) {
+    const [c] = await rowsOf(`SELECT
+        coalesce(sum(n) FILTER (WHERE regexp_matches(t, '[^\\p{L}\\p{M}\\p{N}${WS_CLASS}]')), 0) AS special,
+        coalesce(sum(n) FILTER (WHERE regexp_matches(t, '[0-9]')), 0) AS digit,
+        coalesce(sum(n) FILTER (WHERE up AND NOT low), 0) AS upper_only,
+        coalesce(sum(n) FILTER (WHERE low AND NOT up), 0) AS lower_only,
+        coalesce(sum(n) FILTER (WHERE up AND low), 0) AS mixed
+      FROM (SELECT t, n, regexp_matches(t, '\\p{Lu}') AS up, regexp_matches(t, '\\p{Ll}') AS low FROM u)`);
+    Object.assign(result, {
+      special_character_count: validationType ? null : Number(c.special),
+      contains_digit_count: Number(c.digit),
+      uppercase_count: Number(c.upper_only),
+      lowercase_count: Number(c.lower_only),
+      mixed_case_count: Number(c.mixed),
+    });
+  }
+  return { ...result, ...variants };
+}
+
 // ------------------------------------------------------------------
 // Profiling
 // ------------------------------------------------------------------
@@ -500,6 +560,8 @@ async function profile(file, chosenDelimiter) {
           max(length(val)) AS max_len,
           sum(length(val) * n) FILTER (WHERE val IS NOT NULL) / sum(n) FILTER (WHERE val IS NOT NULL) AS avg_len,
           coalesce(sum(n) FILTER (WHERE trimmed <> '' AND val <> trimmed), 0) AS lead_trail,
+          count(*) FILTER (WHERE trimmed <> '') AS raw_distinct,
+          coalesce(sum(n) FILTER (WHERE trimmed <> '' AND strlen(val) <> length(val)), 0) AS non_ascii,
           list_slice(
             list({'value': val, 'count': n} ORDER BY n DESC, val) FILTER (WHERE val IS NOT NULL), 1, 5
           ) AS top
@@ -528,11 +590,14 @@ async function profile(file, chosenDelimiter) {
         await conn.query("CREATE OR REPLACE TEMP VIEW u AS SELECT t, n FROM ut");
       }
       const inferred = await inferType(conn, name);
+      const validation = await validateColumn(conn, name);
+      const numbers = await numericStatistics(conn, inferred.type, name);
       typeInfo[i] = {
         inferred_type: inferred.type,
-        ...(await validateColumn(conn, name)),
-        ...(await numericStatistics(conn, inferred.type, name)),
+        ...validation,
+        ...numbers,
         ...(await calculatePatterns(conn)),
+        ...(await textQuality(conn, row, inferred.type, validation.validation_type, numbers.numeric_invalid_count)),
       };
       typeSeconds += (performance.now() - typeStarted) / 1000;
       if (i % 10 === 9) setStatus(`Profiling columns… ${i + 1} of ${columns.length}`);
@@ -599,6 +664,20 @@ function checksText(c) {
     if (c.numeric_outlier_count) parts.push(plural(c.numeric_outlier_count, "outlier", "outliers"));
     if (c.numeric_invalid_count) parts.push(plural(c.numeric_invalid_count, "value is not a number", "values are not numbers"));
   }
+  // Text quality: only what needs attention.
+  const issues = [
+    [c.placeholder_count, "placeholder", "placeholders"],
+    [c.double_space_count, "repeated space", "repeated spaces"],
+    [c.special_character_count, "with special characters", "with special characters"],
+    [c.case_variant_count, "case variant", "case variants"],
+    [c.whitespace_variant_count, "space variant", "space variants"],
+  ];
+  for (const [n, one, many] of issues) {
+    if (n) parts.push(`${fmt(n)} ${Number(n) === 1 ? one : many}`);
+  }
+  if (c.placeholder_values?.length) {
+    parts.push(`(${c.placeholder_values.slice(0, 3).map((p) => OpenProfileDisplay.showSpaces(p.value).text).join(", ")})`);
+  }
   return parts.join(" · ") || "–";
 }
 
@@ -630,7 +709,7 @@ function render(result, fileName) {
       [c.name, ""], [c.inferred_type, "type"], [fmt(c.null_count), "num"], [fmt(c.blank_count), "num"], [fmt(c.distinct_count), "num"],
       [fmt(c.min_length), "num"], [fmt(c.max_length), "num"], [c.avg_length ?? "–", "num"],
       [fmt(c.leading_trailing_space_count), "num" + (c.leading_trailing_space_count ? " issue" : "")],
-      [checksText(c), "checks" + (c.invalid_count || c.numeric_invalid_count ? " issue" : "")],
+      [checksText(c), "checks" + (c.invalid_count || c.numeric_invalid_count || c.placeholder_count ? " issue" : "")],
     ];
     for (const [text, cls] of cells) {
       const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td);

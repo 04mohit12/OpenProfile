@@ -40,6 +40,15 @@
   const PHONE_HINTS = ["phone", "mobile", "phonenumber", "telephone", "contactnumber"];
   const EMAIL_HINTS = ["email", "emailaddress"];
 
+  // Text meaning "no real value" (compared trimmed, upper-cased). "0" is a real number.
+  const PLACEHOLDER_VALUES = [
+    "NA", "N/A", "N.A.", "N.A", "#N/A", "NULL", "NONE", "NIL", "NAN",
+    "-", "--", ".", "?", "XXX", "XXXX", "TBD", "TBA", "UNKNOWN",
+    "NOT AVAILABLE", "NOT APPLICABLE", "DUMMY",
+  ];
+  // Character checks (case, digits, special characters) only for text-like types.
+  const CHARACTER_CHECK_TYPES = ["String", "Identifier", "Postal Code", "Phone Number", "Code"];
+
   function nameTokens(columnName) {
     const spaced = String(columnName).replace(CAMEL_BOUNDARY, " ");
     return spaced.toLowerCase().split(NAME_SEPARATORS).filter(Boolean);
@@ -180,7 +189,7 @@
 
   const api = {
     WHITESPACE_CHARS, isIdentifierName, isCodeName, isDateName, compactName, hasHint,
-    POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS,
+    POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS, PLACEHOLDER_VALUES, CHARACTER_CHECK_TYPES,
     DATE_FORMATS, DATETIME_FORMATS, COMPACT_DATE_FORMAT, formatShape, MONTH_NAMES, describeDateFormat,
     INTEGER_SHAPE, DECIMAL_SHAPE, INT64_MIN, INT64_MAX, roundHalfEven,
   };
