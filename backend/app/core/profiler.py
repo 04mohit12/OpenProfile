@@ -298,8 +298,22 @@ LOW_CARDINALITY_LIMIT = 20
 TOP_VALUE_LIMIT = 10
 
 
-def calculate_distinct_variants(values: pl.Series | None) -> dict[str, int]:
-    """Distinct counts of non-blank text after trimming and ignoring case."""
+PUNCTUATION_VARIANT_GROUP_LIMIT = 5
+PUNCTUATION_VARIANT_VALUE_LIMIT = 5
+
+
+def calculate_distinct_variants(
+    values: pl.Series | None,
+    check_punctuation: bool = True,
+) -> dict[str, Any]:
+    """Distinct counts of non-blank text after trimming and ignoring case.
+
+    Punctuation variants are values that become the same once case,
+    punctuation, symbols and spaces are ignored (DR. / DR, S/O / SO).
+    Values with nothing left (-, ., --) are left to the placeholder check.
+    check_punctuation=False for numbers and dates, where 1.25 and 12.5 would
+    otherwise look like variants of each other.
+    """
 
     if values is None or values.dtype != pl.String:
         return {
@@ -307,6 +321,8 @@ def calculate_distinct_variants(values: pl.Series | None) -> dict[str, int]:
             "case_insensitive_distinct_count": 0,
             "whitespace_variant_count": 0,
             "case_variant_count": 0,
+            "punctuation_variant_count": 0,
+            "punctuation_variant_groups": [],
         }
 
     non_null = values.drop_nulls()
@@ -315,7 +331,37 @@ def calculate_distinct_variants(values: pl.Series | None) -> dict[str, int]:
 
     raw_distinct = usable.n_unique()
     trimmed_distinct = stripped.n_unique()
-    case_insensitive_distinct = stripped.str.to_lowercase().n_unique()
+    lowered = stripped.str.to_lowercase()
+    case_insensitive_distinct = lowered.n_unique()
+
+    keyed = pl.DataFrame({
+        "value": stripped,
+        "lowered": lowered,
+        "key": lowered.str.replace_all(r"[^\p{L}\p{M}\p{N}]", ""),
+    }).filter(pl.col("key") != "")
+    punctuation_variant_count = (
+        keyed["lowered"].n_unique() - keyed["key"].n_unique() if check_punctuation else 0
+    )
+
+    groups: list[dict[str, Any]] = []
+    if punctuation_variant_count:
+        per_key = (
+            keyed.group_by("key")
+            .agg(pl.len().alias("count"), pl.col("lowered").n_unique().alias("forms"))
+            .filter(pl.col("forms") > 1)
+            .sort(["count", "key"], descending=[True, False])
+            .head(PUNCTUATION_VARIANT_GROUP_LIMIT)
+        )
+        for group in per_key.to_dicts():
+            counts = (
+                keyed.filter(pl.col("key") == group["key"])["value"].value_counts()
+                .sort(["count", "value"], descending=[True, False])
+                .head(PUNCTUATION_VARIANT_VALUE_LIMIT)
+            )
+            groups.append({
+                "count": int(group["count"]),
+                "values": [{"value": row["value"], "count": int(row["count"])} for row in counts.to_dicts()],
+            })
 
     return {
         "trimmed_distinct_count": trimmed_distinct,
@@ -324,6 +370,10 @@ def calculate_distinct_variants(values: pl.Series | None) -> dict[str, int]:
         "whitespace_variant_count": raw_distinct - trimmed_distinct,
         # Distinct trimmed values that become identical ignoring case.
         "case_variant_count": trimmed_distinct - case_insensitive_distinct,
+        # Distinct values (ignoring case) that become identical ignoring
+        # punctuation, symbols and spaces too.
+        "punctuation_variant_count": punctuation_variant_count,
+        "punctuation_variant_groups": groups,
     }
 
 
@@ -836,7 +886,13 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                     numeric_statistics["numeric_invalid_count"] is not None
                 ),
             )
-            distinct_variants = calculate_distinct_variants(non_null)
+            distinct_variants = calculate_distinct_variants(
+                non_null,
+                check_punctuation=(
+                    inferred_type in CHARACTER_CHECK_TYPES
+                    and numeric_statistics["numeric_invalid_count"] is None
+                ),
+            )
             date_statistics = calculate_date_statistics(
                 non_null, inferred_type, column_name=name
             )

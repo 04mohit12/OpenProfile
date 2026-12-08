@@ -506,6 +506,39 @@ const CHARACTER_CHECK_TYPES = new Set(R.CHARACTER_CHECK_TYPES);
 
 // raw: counts over the stored (untrimmed) non-blank values, taken from the
 // first statistics pass so the values are not trimmed a second time.
+// Mirrors the punctuation part of calculate_distinct_variants(): values that
+// match once case, punctuation, symbols and spaces are ignored (DR. / DR).
+// Skipped when every mask (from calculatePatterns) is only letters and
+// digits: then nothing can differ by punctuation.
+const PUNCTUATION_VARIANT_GROUP_LIMIT = 5;
+const PUNCTUATION_VARIANT_VALUE_LIMIT = 5;
+async function punctuationVariants(conn, check) {
+  const none = { punctuation_variant_count: 0, punctuation_variant_groups: [] };
+  if (!check) return none;
+  const rowsOf = async (sql) => (await conn.query(sql)).toArray().map((r) => r.toJSON());
+  const [gate] = await rowsOf("SELECT count(*) AS n FROM pm WHERE NOT regexp_matches(mask, '^[Aa9]*$')");
+  if (!Number(gate.n)) return none;
+  await conn.query(`CREATE OR REPLACE TEMP TABLE pv AS
+    SELECT * FROM (SELECT t, n, lower(t) AS lowered, regexp_replace(lower(t), '[^\\p{L}\\p{M}\\p{N}]', '', 'g') AS k FROM u)
+    WHERE k <> ''`);
+  const [c] = await rowsOf("SELECT count(DISTINCT lowered) - count(DISTINCT k) AS variants FROM pv");
+  const count = Number(c.variants);
+  if (!count) return none;
+  const groups = await rowsOf(`SELECT k, sum(n) AS total FROM pv GROUP BY k HAVING count(DISTINCT lowered) > 1
+    ORDER BY total DESC, k LIMIT ${PUNCTUATION_VARIANT_GROUP_LIMIT}`);
+  const members = await rowsOf(`SELECT k, t, n FROM (
+      SELECT k, t, n, row_number() OVER (PARTITION BY k ORDER BY n DESC, t) AS rank FROM pv
+      WHERE k IN (${groups.map((g) => sqlString(g.k)).join(", ")}))
+    WHERE rank <= ${PUNCTUATION_VARIANT_VALUE_LIMIT} ORDER BY rank`);
+  return {
+    punctuation_variant_count: count,
+    punctuation_variant_groups: groups.map((g) => ({
+      count: Number(g.total),
+      values: members.filter((m) => m.k === g.k).map((m) => ({ value: m.t, count: Number(m.n) })),
+    })),
+  };
+}
+
 async function textQuality(conn, raw, inferredType, validationType, numericInvalidCount) {
   const rowsOf = async (sql) => (await conn.query(sql)).toArray().map((r) => r.toJSON());
   const placeholderList = `[${PLACEHOLDER_VALUES.map(sqlString).join(", ")}]`;
@@ -522,6 +555,7 @@ async function textQuality(conn, raw, inferredType, validationType, numericInval
     case_insensitive_distinct_count: caseInsensitive,
     whitespace_variant_count: Number(raw.raw_distinct) - trimmedDistinct,
     case_variant_count: trimmedDistinct - caseInsensitive,
+    ...(await punctuationVariants(conn, CHARACTER_CHECK_TYPES.has(inferredType) && numericInvalidCount === null)),
   };
   const result = {
     text_checked_count: 0, leading_trailing_space_count: 0, double_space_count: 0, non_ascii_count: 0,
@@ -748,7 +782,7 @@ async function profile(file, chosenDelimiter) {
       })),
     };
     await conn.query("DROP VIEW IF EXISTS u");
-    for (const table of ["data", "g", "ut", "nums", "pm"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
+    for (const table of ["data", "g", "ut", "nums", "pm", "pv"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
     return result;
   } finally {
     await conn.close();
@@ -787,9 +821,13 @@ function checksText(c) {
     [c.special_character_count, "with special characters", "with special characters"],
     [c.case_variant_count, "case variant", "case variants"],
     [c.whitespace_variant_count, "space variant", "space variants"],
+    [c.punctuation_variant_count, "punctuation variant", "punctuation variants"],
   ];
   for (const [n, one, many] of issues) {
     if (n) parts.push(`${fmt(n)} ${Number(n) === 1 ? one : many}`);
+  }
+  if (c.punctuation_variant_groups?.length) {
+    parts.push(`(${c.punctuation_variant_groups[0].values.map((v) => OpenProfileDisplay.showSpaces(v.value).text).join(" / ")})`);
   }
   if (c.placeholder_values?.length) {
     parts.push(`(${c.placeholder_values.slice(0, 3).map((p) => OpenProfileDisplay.showSpaces(p.value).text).join(", ")})`);

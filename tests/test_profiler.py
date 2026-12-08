@@ -1073,3 +1073,96 @@ def test_empty_file_has_no_duplicate_rows():
     result = profile_dataframe(df)
 
     assert (result["distinct_row_count"], result["duplicate_row_count"], result["duplicate_row_percentage"]) == (0, 0, 0.0)
+
+
+# ------------------------------------------------------------
+# Punctuation variants (DR. vs DR)
+# ------------------------------------------------------------
+
+def test_punctuation_variants_are_counted_and_grouped():
+    column = _column(["DR.", "DR", "DR.", "dr", "MR", "S/O", "SO", "To-be Validated", "To be validated"], "title")
+
+    # Groups: {DR., DR, dr} -> 1 extra beyond case; {S/O, SO}; {To-be Validated, To be validated}
+    assert column["punctuation_variant_count"] == 3
+    assert column["punctuation_variant_groups"] == [
+        {"count": 4, "values": [{"value": "DR.", "count": 2}, {"value": "DR", "count": 1}, {"value": "dr", "count": 1}]},
+        {"count": 2, "values": [{"value": "S/O", "count": 1}, {"value": "SO", "count": 1}]},
+        {"count": 2, "values": [{"value": "To be validated", "count": 1}, {"value": "To-be Validated", "count": 1}]},
+    ]
+
+
+def test_case_only_differences_are_not_punctuation_variants():
+    column = _column(["DR", "dr", "Dr"], "title")
+
+    assert column["case_variant_count"] == 2
+    assert column["punctuation_variant_count"] == 0
+    assert column["punctuation_variant_groups"] == []
+
+
+def test_punctuation_only_values_are_left_to_the_placeholder_check():
+    column = _column(["-", "--", ".", "N/A", "NA"], "remarks")
+
+    # "-", "--" and "." become empty and are ignored; N/A and NA are variants.
+    assert column["punctuation_variant_count"] == 1
+    assert [len(g["values"]) for g in column["punctuation_variant_groups"]] == [2]
+
+
+def test_spaces_inside_and_around_values_count_as_punctuation_variants():
+    column = _column(["AKASH KUMAR", "AKASHKUMAR", " AKASH KUMAR "], "name")
+
+    # " AKASH KUMAR " trims to "AKASH KUMAR" (a space variant, not this one).
+    assert column["punctuation_variant_count"] == 1
+
+
+def test_letters_in_other_scripts_and_digits_are_kept():
+    column = _column(["कुमार", "कुमार.", "A1", "A-1", "A2"], "name")
+
+    assert column["punctuation_variant_count"] == 2
+
+
+def test_at_most_five_groups_and_five_values_each_are_listed():
+    values = [f"V{i}{p}" for i in range(7) for p in ("", ".", "-", "/", "_", "#", "!")]
+    column = _column(values, "code_name")
+
+    assert column["punctuation_variant_count"] == 7 * 6
+    assert len(column["punctuation_variant_groups"]) == 5
+    assert all(len(g["values"]) == 5 for g in column["punctuation_variant_groups"])
+    assert all(g["count"] == 7 for g in column["punctuation_variant_groups"])
+
+
+def test_non_text_columns_have_no_punctuation_variants():
+    from backend.app.core.profiler import calculate_distinct_variants
+
+    result = calculate_distinct_variants(None)
+    assert result["punctuation_variant_count"] == 0
+    assert result["punctuation_variant_groups"] == []
+
+
+@pytest.mark.parametrize(
+    "column_name, values",
+    [
+        ("amount", ["1.25", "12.5", "125"]),               # Decimal
+        ("price", ["1.25", "12.5", "x"]),                  # mostly numeric text
+        ("joined", ["2020-1-12", "2020-11-2"]),             # Date: different days, same digits
+    ],
+)
+def test_numbers_and_dates_are_not_checked_for_punctuation_variants(column_name, values):
+    column = _column(values, column_name)
+
+    assert column["punctuation_variant_count"] == 0
+    assert column["punctuation_variant_groups"] == []
+
+
+def test_mixed_date_formats_in_a_text_column_are_punctuation_variants():
+    # Not a Date column (two formats), so the same date written two ways is flagged.
+    column = _column(["01-02-2020", "01/02/2020"], "joined")
+
+    assert column["inferred_type"] == "String"
+    assert column["punctuation_variant_count"] == 1
+
+
+def test_phone_numbers_are_checked_for_punctuation_variants():
+    column = _column(["98450-12345", "9845012345", "98450 12345"], "mobile")
+
+    assert column["inferred_type"] == "Phone Number"
+    assert column["punctuation_variant_count"] == 2

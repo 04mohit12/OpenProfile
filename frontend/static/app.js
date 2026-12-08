@@ -1277,6 +1277,8 @@ function normalizeColumn(raw, index, totalRows) {
     caseInsensitiveDistinct: raw.case_insensitive_distinct_count ?? null,
     whitespaceVariants: raw.whitespace_variant_count ?? null,
     caseVariants: raw.case_variant_count ?? null,
+    punctuationVariants: raw.punctuation_variant_count ?? null,
+    punctuationVariantGroups: Array.isArray(raw.punctuation_variant_groups) ? raw.punctuation_variant_groups : [],
     textQuality: {
       checked: raw.text_checked_count ?? null,
       leadingTrailing: raw.leading_trailing_space_count ?? null,
@@ -1747,6 +1749,17 @@ function renderUniqueness(column) {
   appendCheckRow(el.uniquenessList, "Values differing only by case",
     column.caseVariants ? formatNumber(column.caseVariants) : "None",
     column.caseVariants ? "issue" : "ok");
+
+  // Older results without the field skip the row.
+  if (column.punctuationVariants !== null) {
+    const examples = column.punctuationVariantGroups.slice(0, 3)
+      .map(group => group.values.map(item => OpenProfileDisplay.showSpaces(item.value).text).join(" / "))
+      .join("; ");
+    appendCheckRow(el.uniquenessList, "Values differing only by punctuation or spaces",
+      column.punctuationVariants ? formatNumber(column.punctuationVariants) : "None",
+      column.punctuationVariants ? "issue" : "ok",
+      examples ? `e.g. ${examples}` : "");
+  }
 }
 
 function renderTextQuality(column) {
