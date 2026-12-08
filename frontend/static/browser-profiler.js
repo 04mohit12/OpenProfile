@@ -137,6 +137,12 @@ const R = window.OpenProfileRules;
 const round2 = (value) => R.roundHalfEven(value, 2);
 const round4 = (value) => R.roundHalfEven(value, 4);
 
+// Text read back from DuckDB loses one leading U+FEFF (byte-order mark) on its
+// way to JavaScript, so a value starting with one gets a second: exactly the
+// original then arrives. Used for every value shown to the user.
+const keepLeadingBom = (expr) =>
+  `(CASE WHEN starts_with(${expr}, chr(65279)) THEN chr(65279) || ${expr} ELSE ${expr} END)`;
+
 const sqlString = (text) => `'${text.replace(/'/g, "''")}'`;
 const sqlIdent = (text) => `"${text.replace(/"/g, '""')}"`;
 const delimiterLabel = (d) => ({ ",": "Comma", ";": "Semicolon", "|": "Pipe", "\t": "Tab", " ": "Space" }[d] || "None (single column)");
@@ -458,9 +464,9 @@ async function calculatePatterns(conn) {
     percentage: round2(Number(r.n) / total * 100),
   }));
   // Only the top rows come back, with the number of distinct keys alongside.
-  const top = (grouped) => rowsOf(`SELECT k, n, count(*) OVER () AS distinct_keys
+  const top = (grouped, text) => rowsOf(`SELECT ${text ? keepLeadingBom("k") : "k"} AS k, n, count(*) OVER () AS distinct_keys
     FROM (${grouped}) ORDER BY n DESC, k LIMIT ${TOP_PATTERN_LIMIT}`);
-  const patterns = await top("SELECT mask AS k, sum(n) AS n FROM pm GROUP BY k");
+  const patterns = await top("SELECT mask AS k, sum(n) AS n FROM pm GROUP BY k", true);
   const lengths = await top(`SELECT length(val) AS k, sum(n) AS n FROM g
     WHERE val IS NOT NULL AND trim(val, ${WS}) <> '' GROUP BY k`);
   const numeric = Number(totals.numeric), alphabetic = Number(totals.alphabetic), alphanumeric = Number(totals.alphanumeric);
@@ -500,7 +506,7 @@ async function punctuationVariants(conn, check) {
   if (!count) return none;
   const groups = await rowsOf(`SELECT k, sum(n) AS total FROM pv GROUP BY k HAVING count(DISTINCT lowered) > 1
     ORDER BY total DESC, k LIMIT ${PUNCTUATION_VARIANT_GROUP_LIMIT}`);
-  const members = await rowsOf(`SELECT k, t, n FROM (
+  const members = await rowsOf(`SELECT k, ${keepLeadingBom("t")} AS t, n FROM (
       SELECT k, t, n, row_number() OVER (PARTITION BY k ORDER BY n DESC, t) AS rank FROM pv
       WHERE k IN (${groups.map((g) => sqlString(g.k)).join(", ")}))
     WHERE rank <= ${PUNCTUATION_VARIANT_VALUE_LIMIT} ORDER BY rank`);
@@ -547,7 +553,7 @@ async function textQuality(conn, raw, inferredType, validationType, numericInval
     double_space_count: Number(q.double_space),
     non_ascii_count: Number(raw.non_ascii),
     placeholder_count: placeholders,
-    placeholder_values: placeholders ? (await rowsOf(`SELECT t AS value, n AS count FROM u
+    placeholder_values: placeholders ? (await rowsOf(`SELECT ${keepLeadingBom("t")} AS value, n AS count FROM u
       WHERE list_contains(${placeholderList}, upper(t)) ORDER BY n DESC, t`)).map((r) => ({ value: r.value, count: Number(r.count) })) : [],
   });
 
@@ -682,7 +688,7 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
           count(*) FILTER (WHERE trimmed <> '') AS raw_distinct,
           coalesce(sum(n) FILTER (WHERE trimmed <> '' AND strlen(val) <> length(val)), 0) AS non_ascii,
           list_slice(
-            list({'value': val, 'count': n} ORDER BY n DESC, val) FILTER (WHERE val IS NOT NULL), 1, ${LOW_CARDINALITY_LIMIT}
+            list({'value': ${keepLeadingBom("val")}, 'count': n} ORDER BY n DESC, val) FILTER (WHERE val IS NOT NULL), 1, ${LOW_CARDINALITY_LIMIT}
           ) AS top
         FROM t`)).toArray()[0].toJSON();
 
@@ -730,7 +736,7 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
     const statsDone = performance.now();
     const topDone = performance.now();
     const rejects = (await conn.query(
-      "SELECT line, error_type, csv_line FROM reject_errors ORDER BY line LIMIT 5")).toArray().map((r) => r.toJSON());
+      `SELECT line, error_type, ${keepLeadingBom("csv_line")} AS csv_line FROM reject_errors ORDER BY line LIMIT 5`)).toArray().map((r) => r.toJSON());
     const rejectCount = Number((await conn.query("SELECT count(*) AS n FROM reject_errors")).toArray()[0].toJSON().n);
 
     const num = (v) => (v === null || v === undefined ? null : Number(v));

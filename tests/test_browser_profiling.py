@@ -67,3 +67,18 @@ def test_very_large_files_get_a_memory_warning_and_a_clear_error():
     assert "The browser ran out of memory for this file." in js
     # The app does not wait for a cancelled run: it races the run against Cancel.
     assert "Promise.race([" in js
+
+
+def test_values_starting_with_a_byte_order_mark_keep_it():
+    # Text from DuckDB-WASM loses one leading U+FEFF on its way to JavaScript;
+    # every value shown to the user goes through keepLeadingBom.
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    assert "const keepLeadingBom = (expr) =>" in engine
+    for shown in (
+        """{'value': ${keepLeadingBom("val")}, 'count': n}""",            # top values
+        """${text ? keepLeadingBom("k") : "k"} AS k""",                     # patterns
+        """${keepLeadingBom("t")} AS t, n FROM (""",                        # punctuation groups
+        """SELECT ${keepLeadingBom("t")} AS value, n AS count""",           # placeholders
+        """${keepLeadingBom("csv_line")} AS csv_line FROM reject_errors""",  # rejected lines
+    ):
+        assert shown in engine, shown
