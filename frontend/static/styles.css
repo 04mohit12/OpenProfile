@@ -335,6 +335,15 @@ html[data-theme="dark"] .helper-text.success { color: var(--green); }
 .key-repeats th, .key-repeats td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; overflow-wrap: anywhere; }
 .key-repeats td.num, .key-repeats th.num { text-align: right; white-space: nowrap; }
 html[data-theme="dark"] .key-chip { background: var(--surface-soft); color: var(--text); }
+.rel-group { display: grid; gap: 6px; }
+.rel-group + .rel-group { margin-top: 6px; }
+.rel-group-title { font-weight: 700; color: #4b4f66; overflow-wrap: anywhere; }
+.key-chip .rel-arrow { color: #9a9eb0; font-weight: 400; }
+.detail-relations { margin: 10px 0 0; padding: 10px 12px; border-radius: 9px; background: #f6f6fc; font-size: 11px; line-height: 1.5; display: grid; gap: 4px; }
+.detail-relations b { font-weight: 700; }
+.detail-relations .rel-line { white-space: pre-line; overflow-wrap: anywhere; }
+html[data-theme="dark"] .rel-group-title { color: var(--text); }
+html[data-theme="dark"] .detail-relations { background: var(--surface-soft); color: var(--text); }
 html[data-theme="dark"] .key-details { color: var(--muted); }
 
 .content-grid { display: grid; grid-template-columns: minmax(0, 1fr) 315px; align-items: start; gap: 17px; }

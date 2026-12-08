@@ -203,6 +203,54 @@
     return text;
   }
 
+  // ---------------------------------------------------------- relationships
+
+  // One line for the summary note, or null when nothing was found.
+  function relationshipSummary(rel) {
+    if (!rel) return null;
+    const parts = [];
+    if (rel.same_information.length) {
+      parts.push(plural(rel.same_information.length, "group of columns with the same information",
+        "groups of columns with the same information"));
+    }
+    if (rel.rules.length) parts.push(plural(rel.rules.length, "rule", "rules"));
+    if (rel.exceptions.length) parts.push(plural(rel.exceptions.length, "rule with exceptions", "rules with exceptions"));
+    if (!parts.length) return null;
+    let text = `Relationships: ${parts.join(", ")}`;
+    if (!rel.search_complete) text += ` (first ${n(rel.columns_considered.length)} columns checked)`;
+    return text;
+  }
+
+  // [label, text] lines about one column: what it says the same as, what it
+  // depends on, what it decides. Used by the export and the field inspector.
+  function relationshipLines(rel, name, show = (text) => text) {
+    if (!rel) return [];
+    const lines = [];
+    const group = rel.same_information.find((g) => g.includes(name));
+    if (group) lines.push(["Same information as", group.filter((other) => other !== name).join(", ")]);
+    for (const r of rel.rules) {
+      if (r.dependent === name) {
+        lines.push([`Depends on ${r.determinant}`,
+          `Every ${r.determinant} has one ${name} (${n(r.tested_values)} values checked)`]);
+      }
+    }
+    for (const e of rel.exceptions) {
+      if (e.dependent !== name) continue;
+      const examples = e.examples.map((x) => `${show(x.value)} : ` +
+        x.dependents.map((d) => `${show(d.value)} \u00d7${n(d.rows)}`).join(", ")).join("\n");
+      lines.push([`Depends on ${e.determinant}`,
+        `${n(e.tested_values - e.inconsistent_values)} of ${n(e.tested_values)} ${e.determinant} values have one ${name} ` +
+        `(${e.consistency_percentage}%); ${n(e.inconsistent_values)} ${Number(e.inconsistent_values) === 1 ? "has" : "have"} more than one:\n` +
+        examples]);
+    }
+    const decides = [
+      ...rel.rules.filter((r) => r.determinant === name).map((r) => r.dependent),
+      ...rel.exceptions.filter((e) => e.determinant === name).map((e) => `${e.dependent} (with exceptions)`),
+    ];
+    if (decides.length) lines.push(["Determines", decides.join(", ")]);
+    return lines;
+  }
+
   // ---------------------------------------------------------------- sheet
   function sheet(profile, fileName, options = {}) {
     const show = options.showSpaces ? (text) => options.showSpaces(text).text : (text) => text;
@@ -215,6 +263,7 @@
       `Columns: ${n(profile.total_columns ?? columns.length)}`,
       has(profile.duplicate_row_count) ? `Duplicate rows: ${n(profile.duplicate_row_count)} (${profile.duplicate_row_percentage}%)` : null,
       keySummary(profile.key_analysis),
+      relationshipSummary(profile.relationships),
       profile.profiled_in_browser ? "Profiled in the browser (file not uploaded)" : null,
       options.generatedAt ? `Generated: ${options.generatedAt}` : null,
     ].filter(Boolean).join(" | ");
@@ -238,11 +287,12 @@
         comment(c, totalRows),
       ]);
       for (const [label, result] of checks(c, totalRows, show)) rows.push([name, label, result]);
+      for (const [label, result] of relationshipLines(profile.relationships, name, show)) rows.push([name, label, result]);
     }
     return { name: stem, rows, widths: WIDTHS, freezeRows: 2 };
   }
 
-  const api = { sheet, comment, keySummary, HEADERS };
+  const api = { sheet, comment, keySummary, relationshipSummary, relationshipLines, HEADERS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileExport = api;
 })(typeof window !== "undefined" ? window : this);

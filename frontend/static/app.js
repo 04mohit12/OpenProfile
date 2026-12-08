@@ -272,6 +272,11 @@ const el = {
   keyNote: $("keyNote"),
   keyHeadline: $("keyHeadline"),
   keyDetails: $("keyDetails"),
+  relPanel: $("relPanel"),
+  relNote: $("relNote"),
+  relHeadline: $("relHeadline"),
+  relDetails: $("relDetails"),
+  detailRelations: $("detailRelations"),
   totalColumns: $("totalColumns"),
   overallCompleteness: $("overallCompleteness"),
   completenessFoot: $("completenessFoot"),
@@ -1493,6 +1498,7 @@ function renderResults(data, filename) {
   }
 
   renderKeyAnalysis(data?.key_analysis);
+  renderRelationships(data?.relationships);
 
   const knownNulls = state.columns.filter(c => c.nullCount !== null);
 
@@ -1730,6 +1736,23 @@ function showColumnDetails(column) {
       : "";
     el.detailComment.textContent = text;
     el.detailComment.classList.toggle("hidden", !text);
+  }
+
+  // Same information as / depends on / determines (column relationships).
+  if (el.detailRelations) {
+    const lines = window.OpenProfileExport
+      ? OpenProfileExport.relationshipLines(state.profile?.relationships, column.name,
+        (text) => OpenProfileDisplay.showSpaces(text).text)
+      : [];
+    el.detailRelations.replaceChildren(...lines.map(([label, text]) => {
+      const line = document.createElement("div");
+      line.className = "rel-line";
+      const strong = document.createElement("b");
+      strong.textContent = `${label}: `;
+      line.append(strong, text);
+      return line;
+    }));
+    el.detailRelations.classList.toggle("hidden", !lines.length);
   }
 
   // NULL, blank, distinct and non-NULL counts
@@ -2180,6 +2203,105 @@ function renderKeyAnalysis(analysis) {
     ? `Most repeated (${formatNumber(near.repeated_combinations.length)} of ${formatNumber(near.repeated_combination_count)}):`
     : "Repeated:";
   el.keyDetails.append(caption, table);
+}
+
+// Column relationships: groups of columns with the same information, rules
+// (A always has one B) and rules with exceptions, with the examples.
+function renderRelationships(rel) {
+  if (!el.relPanel) return;
+  el.relDetails.replaceChildren();
+  const headline = OpenProfileExport.relationshipSummary(rel);
+  if (!rel || !headline) {
+    el.relPanel.classList.add("hidden");
+    return;
+  }
+  el.relPanel.classList.remove("hidden");
+  el.relHeadline.textContent = headline.replace(/^Relationships: /, "");
+  el.relHeadline.classList.toggle("has-issue", rel.exceptions.length > 0);
+  el.relNote.textContent =
+    `Checked on ${formatNumber(rel.rows_checked)} distinct rows \u00b7 ` +
+    `${formatNumber(rel.columns_considered.length)} of ${formatNumber(state.columns.length)} columns considered`;
+  el.relNote.title = "A rule: every value of the first column appears with one value of the second. " +
+    "Shown only when the data gives real evidence for it (values seen on several rows that chance would not explain). " +
+    "Values are trimmed; blanks are ignored.";
+
+  const chip = (names, separator, tagText) => {
+    const node = document.createElement("span");
+    node.className = "key-chip";
+    names.forEach((name, i) => {
+      if (i) {
+        const sep = document.createElement("span");
+        sep.className = "rel-arrow";
+        sep.textContent = separator;
+        node.append(sep);
+      }
+      node.append(name);
+    });
+    if (tagText) {
+      const tag = document.createElement("span");
+      tag.className = "key-tag";
+      tag.textContent = tagText;
+      node.append(tag);
+    }
+    return node;
+  };
+  const section = (title, items) => {
+    if (!items.length) return;
+    const group = document.createElement("div");
+    group.className = "rel-group";
+    const head = document.createElement("div");
+    head.className = "rel-group-title";
+    head.textContent = title;
+    const chips = document.createElement("div");
+    chips.className = "key-chips";
+    chips.append(...items);
+    group.append(head, chips);
+    el.relDetails.append(group);
+  };
+
+  section("Same information", rel.same_information.map((group) => chip(group, " = ")));
+  section("Rules", rel.rules.map((r) => chip([r.determinant, r.dependent], " \u2192 ",
+    `${formatNumber(r.tested_values)} values checked`)));
+
+  for (const e of rel.exceptions) {
+    const group = document.createElement("div");
+    group.className = "rel-group";
+    const head = document.createElement("div");
+    head.className = "rel-group-title";
+    head.textContent = `${e.determinant} \u2192 ${e.dependent}: ${formatNumber(e.inconsistent_values)} of ` +
+      `${formatNumber(e.tested_values)} values have more than one ${e.dependent} (${e.consistency_percentage}% consistent)`;
+    const table = document.createElement("table");
+    table.className = "key-repeats";
+    const headRow = table.createTHead().insertRow();
+    for (const [text, cls] of [[e.determinant, ""], [e.dependent, ""], ["Rows", "num"]]) {
+      const th = document.createElement("th");
+      th.textContent = text;
+      if (cls) th.className = cls;
+      headRow.append(th);
+    }
+    const body = table.createTBody();
+    const valueCell = (tr, value) => {
+      const td = tr.insertCell();
+      const shown = OpenProfileDisplay.showSpaces(value);
+      td.textContent = shown.text;
+      if (shown.flagged) {
+        td.classList.add("hidden-whitespace");
+        td.title = `${shown.text}\n${shown.note}`;
+      }
+    };
+    for (const example of e.examples) {
+      example.dependents.forEach((dep, i) => {
+        const tr = body.insertRow();
+        if (i) tr.insertCell(); else valueCell(tr, example.value);
+        valueCell(tr, dep.value);
+        const count = tr.insertCell();
+        count.className = "num";
+        count.textContent = formatNumber(dep.rows);
+      });
+    }
+    group.append(head, table);
+    el.relDetails.append(group);
+  }
 }
 
 function renderTopValues(column) {

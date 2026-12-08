@@ -255,3 +255,75 @@ def test_overview_has_a_key_panel_filled_from_the_profile():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "renderKeyAnalysis(data?.key_analysis);" in js
     assert "OpenProfileExport.keySummary(" in js
+
+
+# --------------------------------------------------
+# Column relationships in the export and on the page
+# --------------------------------------------------
+
+def branch_profile(wrong_region=False):
+    codes = [f"{i:03d}" for i in range(40) for _ in range(3)]
+    data = {
+        "branch_code": codes,
+        "branch_name": [f"Branch {c}" for c in codes],
+        "region": [f"R{int(c) % 6}" for c in codes],
+        "txn_no": [str(i) for i in range(len(codes))],
+    }
+    if wrong_region:
+        data["region"][1] = "r0"
+    return profile_dataframe(pl.DataFrame(data))
+
+
+def check_rows(ws, column, label):
+    return [row[2].value for row in ws.iter_rows(min_row=3) if row[0].value == column and row[1].value == label]
+
+
+def relationship_summary(rel):
+    return run_node("return E.relationshipSummary(input.rel) ?? '<none>';", {"rel": rel}).decode("utf-8")
+
+
+@needs_node
+def test_summary_note_counts_relationships():
+    note = export(branch_profile(wrong_region=True))["C1"].value
+    assert "Relationships: 1 group of columns with the same information, 1 rule with exceptions" in note
+
+
+@needs_node
+def test_relationship_summary_wording():
+    base = {"rows_checked": 10, "columns_considered": ["a", "b"], "search_complete": True,
+            "same_information": [], "rules": [], "exceptions": []}
+    assert relationship_summary(None) == "<none>"
+    assert relationship_summary(base) == "<none>"
+    rule = {"determinant": "a", "dependent": "b", "values": 5, "tested_values": 5, "rows": 10}
+    assert relationship_summary({**base, "rules": [rule, rule]}) == "Relationships: 2 rules"
+    assert relationship_summary({**base, "same_information": [["a", "b"], ["c", "d"]], "rules": [rule],
+                                 "search_complete": False, "columns_considered": [f"c{i}" for i in range(60)]}) \
+        == "Relationships: 2 groups of columns with the same information, 1 rule (first 60 columns checked)"
+
+
+@needs_node
+def test_dependent_column_block_names_the_rule_and_its_exceptions():
+    ws = export(branch_profile(wrong_region=True))
+    assert check_rows(ws, "region", "Depends on branch_code") == [
+        "39 of 40 branch_code values have one region (97.5%); 1 has more than one:\n"
+        "000 : R0 ×2, r0 ×1"]
+    assert check_rows(ws, "branch_name", "Same information as") == ["branch_code"]
+    assert check_rows(ws, "branch_code", "Same information as") == ["branch_name"]
+    assert check_rows(ws, "branch_code", "Determines") == ["region (with exceptions)"]
+
+
+@needs_node
+def test_exact_rule_rows():
+    ws = export(branch_profile())
+    assert check_rows(ws, "region", "Depends on branch_code") == ["Every branch_code has one region (40 values checked)"]
+    assert check_rows(ws, "branch_code", "Determines") == ["region"]
+
+
+def test_overview_has_a_relationships_panel_and_the_inspector_lists_them():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert 'id="relPanel"' in html and 'id="relHeadline"' in html and 'id="relDetails"' in html
+    assert 'id="detailRelations"' in html
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "renderRelationships(data?.relationships);" in js
+    assert "OpenProfileExport.relationshipSummary(" in js
+    assert "OpenProfileExport.relationshipLines(" in js
