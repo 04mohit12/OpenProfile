@@ -123,6 +123,7 @@ DATETIME_FORMATS = (
     "%d/%m/%Y %H:%M:%S",
     "%m/%d/%Y %H:%M:%S",
     "%d/%m/%Y %H:%M",
+    "%m/%d/%Y %H:%M",    # 3/30/2022 18:28 (Excel's default export)
     "%d-%b-%Y %H:%M:%S",
 )
 

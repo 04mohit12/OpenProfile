@@ -1232,3 +1232,33 @@ def test_date_and_number_columns_have_no_date_format_mix(values):
     assert column["inferred_type"] in ("Date", "Integer")
     assert column["date_format_mix"] == []
     assert column["unparsed_date_count"] is None
+
+
+# ------------------------------------------------------------
+# Month-first date with hours and minutes (Excel's default export)
+# ------------------------------------------------------------
+
+def test_month_first_datetime_without_seconds_is_detected():
+    column = _column(["3/30/2022 18:28", "12/22/2020 10:40", "11/25/2020 2:12"], "signed_at")
+
+    assert column["inferred_type"] == "Datetime"
+    assert column["date_format"] == "MM/DD/YYYY HH:MI"
+    assert column["date_min"] == "2020-11-25 02:12:00"
+    assert column["date_max"] == "2022-03-30 18:28:00"
+
+
+def test_day_first_still_wins_when_both_readings_work():
+    column = _column(["03/04/2022 10:00", "05/06/2022 11:30"], "signed_at")
+
+    assert column["date_format"] == "DD/MM/YYYY HH:MI"
+    assert column["date_format_ambiguous"] is True
+
+
+def test_month_first_datetimes_count_in_a_mixed_column():
+    column = _column(["2017-05-24 19:00:00", "3/30/2022 18:28", "12/22/2020 10:40", "1-Jan"], "signed_at")
+
+    assert column["date_format_mix"] == [
+        {"format": "MM/DD/YYYY HH:MI", "count": 2},
+        {"format": "YYYY-MM-DD HH:MI:SS", "count": 1},
+    ]
+    assert column["unparsed_date_count"] == 1
