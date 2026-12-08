@@ -1313,3 +1313,73 @@ def test_month_first_datetimes_count_in_a_mixed_column():
         {"format": "YYYY-MM-DD HH:MI:SS", "count": 1},
     ]
     assert column["unparsed_date_count"] == 1
+
+
+# ------------------------------------------------------------
+# Cleaned lengths (Excel TRIM) and hidden-space characters
+# ------------------------------------------------------------
+
+def test_cleaned_lengths_use_excel_trim_on_ordinary_spaces():
+    # "  AKHILESH  KUMAR " -> "AKHILESH KUMAR" (14); "   " is empty after cleaning.
+    column = _column(["  AKHILESH  KUMAR ", "RAVI", "   ", None], "name")
+
+    assert (column["min_length"], column["max_length"]) == (3, 18)   # as stored, unchanged
+    assert column["cleaned_min_length"] == 4
+    assert column["cleaned_max_length"] == 14
+    assert column["cleaned_avg_length"] == 9.0
+
+
+def test_cleaned_average_rounds_half_away_from_zero_like_excel():
+    # Lengths 5, 5, 5, 6, 6, 6, 5, 3 -> 41 / 8 = 5.125 -> Excel ROUND gives 5.13.
+    values = ["AAAAA", "BBBBB", "CCCCC", "DDDDDD", "EEEEEE", "FFFFFF", "GGGGG", "HHH"]
+    assert _column(values, "code_name")["cleaned_avg_length"] == 5.13
+
+
+def test_cleaning_leaves_tabs_line_breaks_and_non_breaking_spaces_in_place():
+    column = _column(["A\tB", "A\nB", "A\u00a0\u00a0B", " A  B "], "name")
+
+    # Tab, line break and non-breaking spaces stay (3, 3 and 4 characters);
+    # only the last value has ordinary spaces to clean (" A  B " -> "A B", 3).
+    assert (column["cleaned_min_length"], column["cleaned_max_length"]) == (3, 4)
+
+
+@pytest.mark.parametrize(
+    "column_name, values",
+    [
+        ("joined", ["2020-01-01", "2021-12-31"]),
+        ("qty", ["1", "250"]),
+        ("rate", ["1.5", "22.75"]),
+        ("posted_at", ["2021-05-20 15:44:22", "2021-05-21 09:00:00"]),
+    ],
+)
+def test_dates_and_numbers_have_no_cleaned_lengths(column_name, values):
+    column = _column(values, column_name)
+
+    assert column["inferred_type"] in ("Date", "Integer", "Decimal", "Datetime")
+    assert column["cleaned_min_length"] is None
+    assert column["cleaned_max_length"] is None
+    assert column["cleaned_avg_length"] is None
+    assert column["max_length"] is not None          # as-stored lengths are kept
+
+
+def test_codes_and_identifiers_have_cleaned_lengths():
+    assert _column(["00123", "0045"], "branch")["cleaned_max_length"] == 5
+    assert _column(["A1", "B22"], "customer_id")["cleaned_max_length"] == 3
+
+
+def test_hidden_space_characters_are_counted_separately():
+    values = [
+        "26.1234\n", "LINE1\r\nLINE2", "PARA\u2029", "26\u00a0.5", "A\u202fB",
+        "\u200b26.1", "ZWJ\u200dX", "\ufeffBOM", "plain", None,
+    ]
+    column = _column(values, "latitude_text")
+
+    assert column["line_break_count"] == 3
+    assert column["non_breaking_space_count"] == 2
+    assert column["zero_width_count"] == 3
+
+
+def test_hidden_space_counts_are_zero_for_clean_columns():
+    column = _column(["PATNA", "GAYA"], "city")
+
+    assert (column["line_break_count"], column["non_breaking_space_count"], column["zero_width_count"]) == (0, 0, 0)

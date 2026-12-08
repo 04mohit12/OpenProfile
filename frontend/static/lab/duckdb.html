@@ -124,6 +124,10 @@ function checksText(c) {
     parts.push(`mixed date formats: ${c.date_format_mix.map((m) => `${m.format} ${fmt(m.count)}`).join(", ")}` +
       (c.unparsed_date_count ? `; ${fmt(c.unparsed_date_count)} not a date` : ""));
   }
+  if (c.cleaned_max_length !== null && c.cleaned_max_length !== undefined
+      && (c.cleaned_max_length !== c.max_length || c.cleaned_min_length !== c.min_length)) {
+    parts.push(`length after TRIM ${c.cleaned_min_length} to ${c.cleaned_max_length}`);
+  }
   // Text quality: only what needs attention.
   const issues = [
     [c.placeholder_count, "placeholder", "placeholders"],
@@ -131,6 +135,9 @@ function checksText(c) {
     [c.special_character_count, "with special characters", "with special characters"],
     [c.case_variant_count, "case variant", "case variants"],
     [c.whitespace_variant_count, "space variant", "space variants"],
+    [c.line_break_count, "with line breaks", "with line breaks"],
+    [c.non_breaking_space_count, "with non-breaking spaces", "with non-breaking spaces"],
+    [c.zero_width_count, "with zero-width characters", "with zero-width characters"],
     [c.punctuation_variant_count, "punctuation variant", "punctuation variants"],
   ];
   for (const [n, one, many] of issues) {

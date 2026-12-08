@@ -576,6 +576,42 @@ async function textQuality(conn, raw, inferredType, validationType, numericInval
   return { ...result, ...variants };
 }
 
+// Mirrors calculate_cleaned_lengths(): lengths after Excel's TRIM (ordinary
+// spaces only), for text-stored columns; hidden characters counted for all.
+// The average is rounded half away from zero like Excel's ROUND, exactly.
+const NON_TEXT_TYPES = new Set(["Date", "Datetime", "Integer", "Decimal"]);
+function roundHalfAwayFromZero(numerator, denominator, digits = 2) {
+  const scale = 10n ** BigInt(digits);
+  const n = BigInt(numerator), d = BigInt(denominator);
+  return Number((n * scale * 2n + d) / (2n * d)) / Number(scale);
+}
+async function cleanedLengths(conn, inferredType) {
+  const [r] = (await conn.query(`SELECT
+      coalesce(sum(n) FILTER (WHERE regexp_matches(val, '[\\n\\r\\x{2028}\\x{2029}]')), 0) AS line_breaks,
+      coalesce(sum(n) FILTER (WHERE regexp_matches(val, '[\\x{00a0}\\x{2007}\\x{202f}]')), 0) AS non_breaking,
+      coalesce(sum(n) FILTER (WHERE regexp_matches(val, '[\\x{200b}\\x{200c}\\x{200d}\\x{2060}\\x{feff}]')), 0) AS zero_width
+    FROM g WHERE val IS NOT NULL`)).toArray().map((x) => x.toJSON());
+  const result = {
+    cleaned_min_length: null, cleaned_max_length: null, cleaned_avg_length: null,
+    line_break_count: Number(r.line_breaks),
+    non_breaking_space_count: Number(r.non_breaking),
+    zero_width_count: Number(r.zero_width),
+  };
+  if (NON_TEXT_TYPES.has(inferredType)) return result;
+  const [c] = (await conn.query(`SELECT min(len) AS mn, max(len) AS mx,
+      coalesce(sum(len * n), 0) AS total, coalesce(sum(n), 0) AS values_counted FROM (
+        SELECT length(regexp_replace(trim(val, ' '), ' {2,}', ' ', 'g')) AS len, n FROM g WHERE val IS NOT NULL)
+    WHERE len > 0`)).toArray().map((x) => x.toJSON());
+  if (Number(c.values_counted)) {
+    Object.assign(result, {
+      cleaned_min_length: Number(c.mn),
+      cleaned_max_length: Number(c.mx),
+      cleaned_avg_length: roundHalfAwayFromZero(c.total, c.values_counted),
+    });
+  }
+  return result;
+}
+
 // Mirrors the per-column summary in profile_dataframe(): percentages of rows,
 // uniqueness and candidate keys.
 function summaryFields(rows, nulls, blanks, distinct, nonBlankDistinct, info) {
@@ -724,6 +760,7 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
         ...numbers,
         ...(await calculatePatterns(conn)),
         ...(await dateStatistics(conn, inferred, name)),
+        ...(await cleanedLengths(conn, inferred.type)),
         ...(await textQuality(conn, row, inferred.type, validation.validation_type, numbers.numeric_invalid_count)),
       };
       typeSeconds += (performance.now() - typeStarted) / 1000;

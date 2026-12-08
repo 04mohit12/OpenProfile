@@ -1418,6 +1418,12 @@ function normalizeColumn(raw, index, totalRows) {
       upper: raw.uppercase_count ?? null,
       lower: raw.lowercase_count ?? null,
       mixed: raw.mixed_case_count ?? null,
+      lineBreaks: raw.line_break_count ?? null,
+      nonBreakingSpaces: raw.non_breaking_space_count ?? null,
+      zeroWidth: raw.zero_width_count ?? null,
+      cleanedMin: raw.cleaned_min_length ?? null,
+      cleanedMax: raw.cleaned_max_length ?? null,
+      cleanedAvg: raw.cleaned_avg_length ?? null,
     },
     topValues: firstDefined(raw, [
       "top_values", "value_counts", "frequencies",
@@ -1940,6 +1946,20 @@ function renderTextQuality(column) {
   issue("Repeated spaces inside", tq.doubleSpace);
   issue("Special characters", tq.special);
   issue("Non-ASCII characters", tq.nonAscii);
+  // Invisible characters that look like spaces; Excel's TRIM leaves them in.
+  issue("Line breaks inside values", tq.lineBreaks);
+  issue("Non-breaking spaces", tq.nonBreakingSpaces);
+  issue("Zero-width characters", tq.zeroWidth);
+
+  if (tq.cleanedMax !== null) {
+    appendCheckRow(
+      el.textQualityList,
+      "Length after Excel TRIM",
+      `${formatNumber(tq.cleanedMin)} to ${formatNumber(tq.cleanedMax)} \u00b7 avg ${tq.cleanedAvg}`,
+      "info",
+      "Text values only, ordinary spaces trimmed and collapsed: the size the target field needs"
+    );
+  }
 
   if (tq.digits !== null && tq.digits !== undefined) {
     appendCheckRow(

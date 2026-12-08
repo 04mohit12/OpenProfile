@@ -919,6 +919,64 @@ def validate_column(
 
 
 
+# Cleaned lengths are for sizing text fields in the target system, so dates
+# and numbers (fixed-size types there) get none.
+NON_TEXT_TYPES = frozenset({"Date", "Datetime", "Integer", "Decimal"})
+
+# Hidden characters reported on their own: Excel's TRIM (and the cleaned
+# lengths) leave them in place, and they look like spaces on screen.
+LINE_BREAK_PATTERN = "[\n\r\u2028\u2029]"
+NON_BREAKING_SPACE_PATTERN = "[\u00a0\u2007\u202f]"
+ZERO_WIDTH_PATTERN = "[\u200b\u200c\u200d\u2060\ufeff]"
+
+
+def round_half_away_from_zero(numerator: int, denominator: int, digits: int = 2) -> float:
+    """numerator / denominator rounded like Excel's ROUND, computed exactly."""
+    scale = 10 ** digits
+    scaled = abs(numerator) * scale * 2 + denominator
+    quotient = scaled // (2 * denominator)
+    sign = -1 if (numerator < 0) != (denominator < 0) else 1
+    return sign * quotient / scale
+
+
+def calculate_cleaned_lengths(values: pl.Series | None, inferred_type: str) -> dict[str, Any]:
+    """Min/max/average length after Excel's TRIM, for text-stored columns.
+
+    TRIM removes leading/trailing ordinary spaces and collapses runs of them
+    to one; tabs, line breaks and non-breaking spaces are left in place.
+    Values empty after cleaning are not counted.
+    """
+    result: dict[str, Any] = {
+        "cleaned_min_length": None,
+        "cleaned_max_length": None,
+        "cleaned_avg_length": None,
+        "line_break_count": 0,
+        "non_breaking_space_count": 0,
+        "zero_width_count": 0,
+    }
+    if values is None or values.dtype != pl.String:
+        return result
+
+    non_null = values.drop_nulls()
+    result.update({
+        "line_break_count": int(non_null.str.contains(LINE_BREAK_PATTERN).sum() or 0),
+        "non_breaking_space_count": int(non_null.str.contains(NON_BREAKING_SPACE_PATTERN).sum() or 0),
+        "zero_width_count": int(non_null.str.contains(ZERO_WIDTH_PATTERN).sum() or 0),
+    })
+    if inferred_type in NON_TEXT_TYPES:
+        return result
+
+    cleaned = non_null.str.strip_chars(" ").str.replace_all(" {2,}", " ")
+    lengths = cleaned.filter(cleaned != "").str.len_chars()
+    if len(lengths):
+        result.update({
+            "cleaned_min_length": int(lengths.min()),
+            "cleaned_max_length": int(lengths.max()),
+            "cleaned_avg_length": round_half_away_from_zero(int(lengths.sum()), len(lengths)),
+        })
+    return result
+
+
 def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
     """Generate statistics and data-quality indicators per column."""
     row_count = df.height
@@ -994,6 +1052,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 non_null, inferred_type, column_name=name
             )
             patterns = calculate_patterns(non_null)
+            cleaned_lengths = calculate_cleaned_lengths(non_null, inferred_type)
         else:
             inferred_type = str(dtype)
             distinct_usable_count = distinct_count
@@ -1001,6 +1060,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
             distinct_variants = calculate_distinct_variants(None)
             date_statistics = calculate_date_statistics(None, inferred_type)
             patterns = calculate_patterns(None)
+            cleaned_lengths = calculate_cleaned_lengths(None, inferred_type)
             distinct_variants["trimmed_distinct_count"] = distinct_count
             distinct_variants["case_insensitive_distinct_count"] = distinct_count
 
@@ -1089,6 +1149,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 **distinct_variants,
                 **date_statistics,
                 **patterns,
+                **cleaned_lengths,
             }
         )
 
