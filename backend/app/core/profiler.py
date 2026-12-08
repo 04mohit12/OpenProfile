@@ -34,9 +34,13 @@ JOINED_ID_PREFIXES = frozenset({
     "device", "asset", "project", "task", "team", "role", "group", "user",
     "patient", "hcp", "student", "supplier", "partner", "lead", "campaign",
     "sku", "plan", "contract", "mdm", "golden", "master", "parent", "child",
+    "mem",
 })
 # Record numbers (MDM style: memrecno, srcrecno) are identifiers too.
 RECORD_NUMBER_SUFFIXES = ("recno", "recid")
+# "ID number" written together (memidnum, cust_idno, Id_number): an ID when
+# nothing comes before it, or one of the words above (so validno is not).
+ID_NUMBER_SUFFIXES = ("idnumber", "idnum", "idnbr", "idno")
 
 
 def name_tokens(column_name: str) -> list[str]:
@@ -67,6 +71,12 @@ def is_identifier_name(column_name: str) -> bool:
     compact = "".join(tokens)
     if compact.endswith(RECORD_NUMBER_SUFFIXES):
         return True
+
+    for suffix in ID_NUMBER_SUFFIXES:
+        if compact.endswith(suffix):
+            prefix = compact[: -len(suffix)]
+            if not prefix or prefix in JOINED_ID_PREFIXES:
+                return True
 
     return any(hint in compact for hint in IDENTIFIER_NAME_HINTS)
 

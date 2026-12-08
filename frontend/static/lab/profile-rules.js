@@ -32,8 +32,10 @@
     "device", "asset", "project", "task", "team", "role", "group", "user",
     "patient", "hcp", "student", "supplier", "partner", "lead", "campaign",
     "sku", "plan", "contract", "mdm", "golden", "master", "parent", "child",
+    "mem",
   ]);
   const RECORD_NUMBER_SUFFIXES = ["recno", "recid"];
+  const ID_NUMBER_SUFFIXES = ["idnumber", "idnum", "idnbr", "idno"];
   const CODE_NAME_WORDS = new Set(["code", "no", "num", "number", "nbr"]);
   const DATE_NAME_TOKENS = new Set(["date", "dt", "dob"]);
   const POSTAL_HINTS = ["zipcode", "postalcode", "postcode", "pincode"];
@@ -62,6 +64,12 @@
     if (last.endsWith("id") && JOINED_ID_PREFIXES.has(last.slice(0, -2))) return true;
     const compact = tokens.join("");
     if (RECORD_NUMBER_SUFFIXES.some((suffix) => compact.endsWith(suffix))) return true;
+    for (const suffix of ID_NUMBER_SUFFIXES) {
+      if (compact.endsWith(suffix)) {
+        const prefix = compact.slice(0, -suffix.length);
+        if (!prefix || JOINED_ID_PREFIXES.has(prefix)) return true;
+      }
+    }
     return IDENTIFIER_NAME_HINTS.some((hint) => compact.includes(hint));
   }
 

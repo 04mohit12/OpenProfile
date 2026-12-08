@@ -52,6 +52,7 @@ COLUMN_NAMES = [
     # record numbers, joined "...id" names, and words that only end in "id"
     "curentrecno", "memrecno", "srcrecno", "rec_no", "Batchid", "orderid", "groupid",
     "TxnId", "valid", "paid", "rapid", "covid", "recnote", "record_count", "hcpid",
+    "memidnum", "MemIdNum", "memid", "cust_idno", "member_id_num", "partyIdNbr", "validno", "rapidnum",
     # code / number names
     "medicalRegcode", "AffiliationCode", "invoice_no", "AccountNumber", "policy_num",
     "member_nbr", "no_of_items", "unit_cost", "codename", "barcode",
