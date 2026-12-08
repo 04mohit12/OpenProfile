@@ -1397,6 +1397,7 @@ function normalizeColumn(raw, index, totalRows) {
       dummy: raw.dummy_date_count ?? null,
       mix: Array.isArray(raw.date_format_mix) ? raw.date_format_mix : [],
       unparsed: raw.unparsed_date_count ?? null,
+      centuryAssumed: raw.century_assumed === true,
     },
     allValuesListed: raw.all_values_listed === true,
     trimmedDistinct: raw.trimmed_distinct_count ?? null,
@@ -1870,6 +1871,10 @@ function renderDates(column) {
   appendCheckRow(el.dateChecks, "Day and month order",
     dates.ambiguous ? "Unclear, read as day-first" : "Clear",
     dates.ambiguous ? "issue" : "ok");
+  if (dates.centuryAssumed) {
+    appendCheckRow(el.dateChecks, "Century", "Assumed", "issue",
+      "Two-digit years read by Oracle's RR rule: 00-49 as 2000-2049, 50-99 as 1950-1999");
+  }
 }
 
 function renderUniqueness(column) {

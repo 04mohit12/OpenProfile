@@ -100,8 +100,9 @@ CHARACTER_CHECK_TYPES = frozenset({
 
 
 # Formats tried in order. Day-first is tried before month-first.
-# Two-digit years (15-AUG-22) are deliberately not supported: the century
-# would be a guess, and a wrong guess invents future dates.
+# Two-digit years (%y) follow Oracle's RR rule (see expand_two_digit_years) and
+# come after every four-digit form. DD.MM.YY is left out on purpose: it looks
+# exactly like a version number (1.10.12).
 DATE_FORMATS = (
     "%Y-%m-%d",
     "%d-%m-%Y",
@@ -111,6 +112,10 @@ DATE_FORMATS = (
     "%Y/%m/%d",
     "%d.%m.%Y",
     "%d-%b-%Y",      # 15-AUG-2022 (Oracle / Finacle style)
+    "%d-%b-%y",      # 15-AUG-22 (Oracle DD-MON-RR)
+    "%d-%m-%y",
+    "%d/%m/%y",
+    "%m/%d/%y",
 )
 
 DATETIME_FORMATS = (
@@ -125,6 +130,9 @@ DATETIME_FORMATS = (
     "%d/%m/%Y %H:%M",
     "%m/%d/%Y %H:%M",    # 3/30/2022 18:28 (Excel's default export)
     "%d-%b-%Y %H:%M:%S",
+    "%d-%b-%y %H:%M:%S",
+    "%d/%m/%y %H:%M",
+    "%m/%d/%y %H:%M",
 )
 
 # Compact dates (20211225) look exactly like numbers, so they are only
@@ -140,12 +148,21 @@ AMBIGUOUS_DATE_ALTERNATIVES = {
     "%d-%m-%Y %H:%M:%S": "%m-%d-%Y %H:%M:%S",
     "%d/%m/%Y %H:%M:%S": "%m/%d/%Y %H:%M:%S",
     "%d/%m/%Y %H:%M": "%m/%d/%Y %H:%M",
+    "%d-%m-%y": "%m-%d-%y",
+    "%d/%m/%y": "%m/%d/%y",
+    "%d/%m/%y %H:%M": "%m/%d/%y %H:%M",
 }
+
+# Oracle's RR rule for two-digit years: 00-49 -> 2000-2049, 50-99 -> 1950-1999.
+# It is the rule the source systems (Oracle, Finacle DD-MON-RR) apply
+# themselves. Polars' own %y differs (50-69 -> 2050-2069), so years are
+# expanded to four digits here and then parsed with %Y.
+TWO_DIGIT_YEAR_PIVOT = 50
 
 # Order matters: "%.f" must be replaced before "%S" and friends.
 FORMAT_LABELS = {
     "%.f": ".FFF",
-    "%Y": "YYYY", "%m": "MM", "%d": "DD", "%b": "MON",
+    "%Y": "YYYY", "%y": "YY", "%m": "MM", "%d": "DD", "%b": "MON",
     "%H": "HH", "%M": "MI", "%S": "SS",
 }
 
@@ -166,6 +183,7 @@ def describe_date_format(date_format: str) -> str:
 _FORMAT_SHAPES = {
     "%.f": r"(\.[0-9]+)?",
     "%Y": r"[0-9]{4}",
+    "%y": r"[0-9]{2}",
     "%m": r"[0-9]{1,2}",
     "%d": r"[0-9]{1,2}",
     "%b": r"[A-Za-z]{3}",
@@ -190,11 +208,32 @@ def format_shape_regex(temporal_format: str) -> str:
     return f"^{pattern}$"
 
 
+def expand_two_digit_years(values: pl.Series, temporal_format: str) -> tuple[pl.Series, str]:
+    """Rewrite two-digit years as four digits (RR rule); return values and a %Y format."""
+    if "%y" not in temporal_format:
+        return values, temporal_format
+    before, after = temporal_format.split("%y", 1)
+    pre, post = format_shape_regex(before)[1:-1], format_shape_regex(after)[1:-1]
+    expanded = values
+    for first_digit, century in (("[0-4]", "20"), ("[5-9]", "19")):
+        expanded = expanded.str.replace(
+            rf"^(?P<pre>{pre})(?P<yy>{first_digit}[0-9])(?P<post>{post})$",
+            f"${{pre}}{century}${{yy}}${{post}}",
+        )
+    return expanded, temporal_format.replace("%y", "%Y")
+
+
+def parse_temporal(values: pl.Series, temporal_format: str, as_datetime: bool) -> pl.Series:
+    """Parse with the format (two-digit years by the RR rule); null where it does not fit."""
+    expanded, full_format = expand_two_digit_years(values, temporal_format)
+    parser = expanded.str.to_datetime if as_datetime else expanded.str.to_date
+    return parser(format=full_format, strict=False)
+
+
 def _parses_all(usable: pl.Series, temporal_format: str, as_datetime: bool) -> bool:
     if not usable.str.contains(format_shape_regex(temporal_format)).all():
         return False
-    parser = usable.str.to_datetime if as_datetime else usable.str.to_date
-    return bool(parser(format=temporal_format, strict=False).is_not_null().all())
+    return bool(parse_temporal(usable, temporal_format, as_datetime).is_not_null().all())
 
 
 def is_date_name(column_name: str) -> bool:
@@ -234,8 +273,7 @@ def detect_temporal_format(
 def _parse_mask(usable: pl.Series, temporal_format: str, as_datetime: bool) -> pl.Series:
     """True for each value that has the format's shape and is a real date/time."""
     shaped = usable.str.contains(format_shape_regex(temporal_format))
-    parser = usable.str.to_datetime if as_datetime else usable.str.to_date
-    return shaped & parser(format=temporal_format, strict=False).is_not_null()
+    return shaped & parse_temporal(usable, temporal_format, as_datetime).is_not_null()
 
 
 def calculate_date_format_mix(usable: pl.Series, column_name: str = "") -> tuple[list[dict[str, Any]], int] | None:
@@ -298,6 +336,7 @@ def calculate_date_statistics(
         "dummy_date_count": None,
         "date_format_mix": [],
         "unparsed_date_count": None,
+        "century_assumed": None,
     }
 
     if values is not None and inferred_type == "String":
@@ -321,12 +360,8 @@ def calculate_date_statistics(
     kind, temporal_format = detected
     today = today or date.today()
 
-    if kind == "Date":
-        parsed = usable.str.to_date(format=temporal_format, strict=False)
-        days = parsed
-    else:
-        parsed = usable.str.to_datetime(format=temporal_format, strict=False)
-        days = parsed.dt.date()
+    parsed = parse_temporal(usable, temporal_format, kind == "Datetime")
+    days = parsed if kind == "Date" else parsed.dt.date()
 
     alternative = AMBIGUOUS_DATE_ALTERNATIVES.get(temporal_format)
     ambiguous = False
@@ -343,6 +378,7 @@ def calculate_date_statistics(
 
     result.update({
         "date_format": describe_date_format(temporal_format),
+        "century_assumed": "%y" in temporal_format,
         "date_format_ambiguous": ambiguous,
         "date_min": as_text.min(),
         "date_max": as_text.max(),

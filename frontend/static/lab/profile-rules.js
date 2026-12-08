@@ -93,11 +93,13 @@
   // ---------------------------------------------------------------- dates
   const DATE_FORMATS = [
     "%Y-%m-%d", "%d-%m-%Y", "%m-%d-%Y", "%d/%m/%Y", "%m/%d/%Y", "%Y/%m/%d", "%d.%m.%Y", "%d-%b-%Y",
+    "%d-%b-%y", "%d-%m-%y", "%d/%m/%y", "%m/%d/%y",
   ];
   const DATETIME_FORMATS = [
     "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f",
     "%Y-%m-%d %H:%M", "%d-%m-%Y %H:%M:%S", "%d/%m/%Y %H:%M:%S", "%m/%d/%Y %H:%M:%S",
     "%d/%m/%Y %H:%M", "%m/%d/%Y %H:%M", "%d-%b-%Y %H:%M:%S",
+    "%d-%b-%y %H:%M:%S", "%d/%m/%y %H:%M", "%m/%d/%y %H:%M",
   ];
   const COMPACT_DATE_FORMAT = "%Y%m%d";
   // When every value also reads the other way round, day and month cannot be told apart.
@@ -108,7 +110,12 @@
     "%d-%m-%Y %H:%M:%S": "%m-%d-%Y %H:%M:%S",
     "%d/%m/%Y %H:%M:%S": "%m/%d/%Y %H:%M:%S",
     "%d/%m/%Y %H:%M": "%m/%d/%Y %H:%M",
+    "%d-%m-%y": "%m-%d-%y",
+    "%d/%m/%y": "%m/%d/%y",
+    "%d/%m/%y %H:%M": "%m/%d/%y %H:%M",
   };
+  // Oracle's RR rule for two-digit years: below the pivot -> 2000s, else 1900s.
+  const TWO_DIGIT_YEAR_PIVOT = 50;
 
   // Days since 1970-01-01 in the proleptic Gregorian calendar (year 0 exists),
   // and back. Integer-only (H. Hinnant's algorithm), shifted by 10000 years so
@@ -146,6 +153,7 @@
   const TOKEN_SHAPES = [
     ["%.f", "(\\.[0-9]+)?", "fraction"],
     ["%Y", "([0-9]{4})", "year"],
+    ["%y", "([0-9]{2})", "year2"],
     ["%m", "([0-9]{1,2})", "month"],
     ["%d", "([0-9]{1,2})", "day"],
     ["%b", "([A-Za-z]{3})", "monthName"],
@@ -179,7 +187,7 @@
 
   // Readable mask, e.g. %d/%m/%Y -> DD/MM/YYYY.
   const FORMAT_LABELS = [
-    ["%.f", ".FFF"], ["%Y", "YYYY"], ["%m", "MM"], ["%d", "DD"], ["%b", "MON"],
+    ["%.f", ".FFF"], ["%Y", "YYYY"], ["%y", "YY"], ["%m", "MM"], ["%d", "DD"], ["%b", "MON"],
     ["%H", "HH"], ["%M", "MI"], ["%S", "SS"],
   ];
   function describeDateFormat(dateFormat) {
@@ -231,7 +239,7 @@
     WHITESPACE_CHARS, isIdentifierName, isCodeName, isDateName, compactName, hasHint,
     POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS, PLACEHOLDER_VALUES, CHARACTER_CHECK_TYPES,
     DATE_FORMATS, DATETIME_FORMATS, COMPACT_DATE_FORMAT, formatShape, MONTH_NAMES, describeDateFormat,
-    AMBIGUOUS_DATE_ALTERNATIVES, daysFromCivil, civilFromDays, formatMoment, SHIFT_YEARS, SHIFT_DAYS,
+    AMBIGUOUS_DATE_ALTERNATIVES, TWO_DIGIT_YEAR_PIVOT, daysFromCivil, civilFromDays, formatMoment, SHIFT_YEARS, SHIFT_DAYS,
     INTEGER_SHAPE, DECIMAL_SHAPE, INT64_MIN, INT64_MAX, roundHalfEven,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

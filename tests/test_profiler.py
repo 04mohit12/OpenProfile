@@ -899,12 +899,63 @@ def test_ambiguous_dash_and_datetime_dates_are_flagged():
     )["date_format_ambiguous"] is True
 
 
-def test_two_digit_years_are_not_guessed():
-    # 01-JAN-85 could be 1985 or 2085; guessing would invent future dates.
-    column = _column(["15-AUG-22", "01-JAN-85"], "value_date")
+# Two-digit years use Oracle's RR rule (00-49 -> 2000s, 50-99 -> 1900s), the
+# rule the source systems (Oracle, Finacle DD-MON-RR) use themselves. Every
+# such column is marked century_assumed so the guess is visible.
 
-    assert column["inferred_type"] == "String"
-    assert column["date_min"] is None
+def test_two_digit_years_use_the_oracle_rr_rule():
+    column = _column(["15-AUG-22", "01-JAN-85", "31-DEC-49", "01-JAN-50"], "value_date")
+
+    assert column["inferred_type"] == "Date"
+    assert column["date_format"] == "DD-MON-YY"
+    assert column["century_assumed"] is True
+    assert column["date_min"] == "1950-01-01"
+    assert column["date_max"] == "2049-12-31"
+
+
+def test_a_wrong_century_guess_shows_up_as_a_future_date():
+    # A 1945 birth date written 45 becomes 2045: the future-date check catches it.
+    column = _column(["01-JAN-45", "01-JAN-85"], "birth_date")
+
+    assert column["future_date_count"] == 1
+
+
+def test_rr_century_decides_leap_years():
+    # 29 Feb 00 is valid (2000 is a leap year); 29 Feb 01 is not.
+    assert _column(["02/29/00", "12/31/99"], "value_date")["date_format"] == "MM/DD/YY"
+    assert _column(["29/02/01", "28/02/01"], "value_date")["inferred_type"] == "String"
+
+
+def test_two_digit_day_month_order_is_flagged_when_ambiguous():
+    column = _column(["01/02/03", "04/05/06"], "value_date")
+
+    assert column["date_format"] == "DD/MM/YY"
+    assert column["date_format_ambiguous"] is True
+
+
+def test_four_digit_years_are_unchanged_and_not_assumed():
+    column = _column(["15-AUG-2022", "01-JAN-1985"], "value_date")
+
+    assert column["date_format"] == "DD-MON-YYYY"
+    assert column["century_assumed"] is False
+
+
+def test_two_digit_year_datetimes():
+    column = _column(["15-AUG-22 10:30:00", "01-JAN-85 23:59:59"], "posted_at")
+
+    assert column["inferred_type"] == "Datetime"
+    assert column["date_format"] == "DD-MON-YY HH:MI:SS"
+    assert column["date_min"] == "1985-01-01 23:59:59"
+
+
+def test_two_digit_years_count_in_mixed_date_columns():
+    column = _column(["15-AUG-22", "2022-08-15", "01-JAN-85", "x"], "value_date")
+
+    assert {"format": "DD-MON-YY", "count": 2} in column["date_format_mix"]
+
+
+def test_non_date_columns_have_no_century_flag():
+    assert _column(["PATNA", "GAYA"], "city")["century_assumed"] is None
 
 
 def test_compact_dates_need_exactly_eight_digits():

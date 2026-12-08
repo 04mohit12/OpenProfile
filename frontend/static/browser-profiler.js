@@ -159,11 +159,19 @@ const NUMBER_EXCLUDED_TYPES = new Set([
 const yes = (expr) => `coalesce(${expr}, false)`;   // NULL never counts as "passes"
 
 // SQL that is true when t is a real calendar date/time in temporalFormat.
+// The year as SQL: four digits as written, or two digits by Oracle's RR rule.
+function yearSql(parts, re, cast) {
+  if (parts.year) return `${cast}(regexp_extract(t, ${re}, ${parts.year}) AS INTEGER)`;
+  const yy = `${cast}(regexp_extract(t, ${re}, ${parts.year2}) AS INTEGER)`;
+  return `(CASE WHEN ${yy} < ${R.TWO_DIGIT_YEAR_PIVOT} THEN 2000 + ${yy} ELSE 1900 + ${yy} END)`;
+}
+
 function temporalCheck(temporalFormat) {
   const { regex, parts } = R.formatShape(temporalFormat);
   const re = sqlString(regex);
   const part = (name, fallback = "0") =>
-    parts[name] ? `TRY_CAST(regexp_extract(t, ${re}, ${parts[name]}) AS INTEGER)` : fallback;
+    name === "year" ? yearSql(parts, re, "TRY_CAST")
+      : parts[name] ? `TRY_CAST(regexp_extract(t, ${re}, ${parts[name]}) AS INTEGER)` : fallback;
   const month = parts.monthName
     ? `list_position(${"[" + R.MONTH_NAMES.map(sqlString).join(", ") + "]"}, lower(regexp_extract(t, ${re}, ${parts.monthName})))`
     : part("month");
@@ -245,6 +253,7 @@ async function inferType(conn, name) {
 const EMPTY_DATES = {
   date_format: null, date_format_ambiguous: null, date_min: null, date_max: null,
   future_date_count: null, dummy_date_count: null, date_format_mix: [], unparsed_date_count: null,
+  century_assumed: null,
 };
 
 // Mirrors calculate_date_format_mix(): in a text column that is mostly dates,
@@ -278,7 +287,8 @@ async function dateStatistics(conn, inferred, name) {
   if (!["Date", "Datetime"].includes(inferred.type) || !inferred.format) return EMPTY_DATES;
   const { regex, parts } = R.formatShape(inferred.format);
   const re = sqlString(regex);
-  const part = (name) => parts[name] ? `CAST(regexp_extract(t, ${re}, ${parts[name]}) AS BIGINT)` : "0";
+  const part = (name) => name === "year" ? `(${yearSql(parts, re, "CAST")})::BIGINT`
+    : parts[name] ? `CAST(regexp_extract(t, ${re}, ${parts[name]}) AS BIGINT)` : "0";
   const month = parts.monthName
     ? `list_position(${"[" + R.MONTH_NAMES.map(sqlString).join(", ") + "]"}, lower(regexp_extract(t, ${re}, ${parts.monthName})))::BIGINT`
     : part("month");
@@ -309,6 +319,7 @@ async function dateStatistics(conn, inferred, name) {
   return {
     ...EMPTY_DATES,
     date_format: R.describeDateFormat(inferred.format),
+    century_assumed: inferred.format.includes("%y"),   // two-digit year, RR rule
     date_format_ambiguous: ambiguous,
     date_min: R.formatMoment(seconds(row.mn), withTime),
     date_max: R.formatMoment(seconds(row.mx), withTime),

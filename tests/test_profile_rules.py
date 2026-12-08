@@ -97,6 +97,8 @@ def test_date_format_lists_and_labels_match_python():
 
 
 SHAPE_SAMPLES = [
+    "15-AUG-22", "15-aug-22", "1-JAN-85", "15-AUG-022", "01/02/03", "1/2/03", "01/02/3",
+    "15-AUG-22 10:30:00", "1/2/03 9:05", "01.02.03",
     "2021-05-20", "2021-5-2", "21-05-20", "20-05-2021", "5/2/2021", "05/02/2021", "2021/05/20",
     "20.05.2021", "15-AUG-2022", "15-aug-2022", "15-Sept-2022", "2021-05-20 15:44:22",
     "2021-05-20T15:44:22", "2021-05-20 15:44:22.123", "2021-05-20 15:44:22.", "2021-05-20 9:05",
@@ -231,7 +233,7 @@ def test_year_zero_leap_seconds_and_alternatives():
         "const s = (y, m, d, h, mi, sec) => rules.daysFromCivil(y, m, d) * 86400 + h * 3600 + mi * 60 + sec;"
         " return { year0: rules.daysFromCivil(0, 1, 1), feb29: rules.civilFromDays(rules.daysFromCivil(0, 2, 29)),"
         " leap: rules.formatMoment(s(2021, 12, 31, 23, 59, 60), true), plain: rules.formatMoment(s(0, 1, 1, 0, 0, 0), false),"
-        " alternatives: rules.AMBIGUOUS_DATE_ALTERNATIVES };",
+        " alternatives: rules.AMBIGUOUS_DATE_ALTERNATIVES, pivot: rules.TWO_DIGIT_YEAR_PIVOT };",
         None,
     )
     # Year 0 is a leap year, 366 days before 0001-01-01.
@@ -240,6 +242,7 @@ def test_year_zero_leap_seconds_and_alternatives():
     assert got["leap"] == "2022-01-01 00:00:00"   # the main app rolls 23:59:60 into the next day
     assert got["plain"] == "0000-01-01"
     assert got["alternatives"] == profiler.AMBIGUOUS_DATE_ALTERNATIVES
+    assert got["pivot"] == profiler.TWO_DIGIT_YEAR_PIVOT
 
 
 def test_browser_profiler_returns_every_field_the_main_app_returns():
