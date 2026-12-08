@@ -138,6 +138,10 @@ def test_me_returns_401_when_session_database_fails(monkeypatch):
     client.cookies.clear()
 
 def test_session_lookup_database_failure_fails_closed(monkeypatch):
+    monkeypatch.setenv(
+        "SESSION_SECRET",
+        "test-secret-that-is-at-least-32-characters-long",
+    )
     monkeypatch.setattr(
         auth_service,
         "_approved_emails",
