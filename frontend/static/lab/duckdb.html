@@ -28,6 +28,8 @@
   th, td { padding: 7px 9px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; }
   th { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.checks { white-space: normal; min-width: 160px; }
+  td.type { color: var(--muted); }
   td.top { white-space: normal; min-width: 260px; color: var(--muted); }
   .issue { color: var(--bad); font-weight: 600; }
   .ws { color: var(--bad); white-space: pre; }
@@ -69,8 +71,8 @@
     <div class="table-wrap">
       <table>
         <thead><tr>
-          <th>Column</th><th>Nulls</th><th>Blanks</th><th>Distinct</th>
-          <th>Min len</th><th>Max len</th><th>Avg len</th><th>Leading/trailing spaces</th><th>Top values</th>
+          <th>Column</th><th>Type</th><th>Nulls</th><th>Blanks</th><th>Distinct</th>
+          <th>Min len</th><th>Max len</th><th>Avg len</th><th>Leading/trailing spaces</th><th>Checks</th><th>Top values</th>
         </tr></thead>
         <tbody id="results"></tbody>
       </table>
@@ -79,6 +81,7 @@
 </main>
 
 <script src="/static/value-display.js"></script>
+<script src="/static/lab/profile-rules.js"></script>
 <script type="module">
 // ------------------------------------------------------------------
 // Engine: pinned DuckDB-WASM release from the CDN. For offline testing,
@@ -192,17 +195,180 @@ function uniqueNames(names) {
   });
 }
 
-// Round half to even, like Python's round(), so results match the main app.
-function round2(value) {
-  const scaled = value * 100;
-  let rounded = Math.round(scaled);
-  if (Math.abs(scaled % 1) === 0.5) rounded = 2 * Math.round(scaled / 2);
-  return rounded / 100;
-}
+const R = window.OpenProfileRules;
+// Round half to even on the exact value, like Python's round(), so results match the main app.
+const round2 = (value) => R.roundHalfEven(value, 2);
+const round4 = (value) => R.roundHalfEven(value, 4);
 
 const sqlString = (text) => `'${text.replace(/'/g, "''")}'`;
 const sqlIdent = (text) => `"${text.replace(/"/g, '""')}"`;
 const delimiterLabel = (d) => ({ ",": "Comma", ";": "Semicolon", "|": "Pipe", "\t": "Tab", " ": "Space" }[d] || "None (single column)");
+
+// ------------------------------------------------------------------
+// Types, validation and number statistics: the same rules as the main app
+// (backend/app/core/profiler.py), computed in SQL on each column's distinct
+// trimmed values ("u": t = trimmed value, n = how many rows have it).
+// ------------------------------------------------------------------
+const hex4 = (ch) => ch.codePointAt(0).toString(16).padStart(4, "0");
+// Whitespace as SQL text for trim(), and as a regex class (RE2 \x{....}).
+const WS = R.WHITESPACE_CHARS.map((ch) => `chr(${ch.codePointAt(0)})`).join(" || ");
+const WS_CLASS = R.WHITESPACE_CHARS.map((ch) => `\\x{${hex4(ch)}}`).join("");
+const PHONE_STRIP = `[${WS_CLASS}().-]`;
+const PHONE_SHAPE = "^\\+?[0-9]{7,15}$";
+const EMAIL_SHAPE = "^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$";
+const NUMBER_EXCLUDED_TYPES = new Set([
+  "Code", "Identifier", "Postal Code", "Phone Number", "Date", "Datetime", "Boolean", "Empty",
+]);
+const yes = (expr) => `coalesce(${expr}, false)`;   // NULL never counts as "passes"
+
+// SQL that is true when t is a real calendar date/time in temporalFormat.
+function temporalCheck(temporalFormat) {
+  const { regex, parts } = R.formatShape(temporalFormat);
+  const re = sqlString(regex);
+  const part = (name, fallback = "0") =>
+    parts[name] ? `TRY_CAST(regexp_extract(t, ${re}, ${parts[name]}) AS INTEGER)` : fallback;
+  const month = parts.monthName
+    ? `list_position(${"[" + R.MONTH_NAMES.map(sqlString).join(", ") + "]"}, lower(regexp_extract(t, ${re}, ${parts.monthName})))`
+    : part("month");
+  return `CASE WHEN regexp_matches(t, ${re})
+    THEN ${yes(`op_valid_moment(${part("year")}, ${month}, ${part("day")}, ${part("hour")}, ${part("minute")}, ${part("second")})`)}
+    ELSE false END`;
+}
+
+async function defineMacros(conn) {
+  // Proleptic Gregorian calendar (year 0 is a leap year), hours 0-23,
+  // minutes 0-59, seconds 0-60 (a leap second is accepted, as in the main app).
+  await conn.query(`CREATE OR REPLACE TEMP MACRO op_days_in_month(y, m) AS
+    CASE WHEN m IN (4, 6, 9, 11) THEN 30
+         WHEN m = 2 THEN CASE WHEN y % 4 = 0 AND (y % 100 <> 0 OR y % 400 = 0) THEN 29 ELSE 28 END
+         ELSE 31 END`);
+  await conn.query(`CREATE OR REPLACE TEMP MACRO op_valid_moment(y, m, d, h, mi, s) AS
+    m BETWEEN 1 AND 12 AND d BETWEEN 1 AND op_days_in_month(y, m)
+    AND h BETWEEN 0 AND 23 AND mi BETWEEN 0 AND 59 AND s BETWEEN 0 AND 60`);
+}
+
+const INTEGER_CHECK = `regexp_matches(t, ${sqlString(R.INTEGER_SHAPE)})
+  AND TRY_CAST(t AS HUGEINT) BETWEEN ${R.INT64_MIN} AND ${R.INT64_MAX}`;
+const DECIMAL_VALUE = `CASE WHEN regexp_matches(t, ${sqlString(R.DECIMAL_SHAPE)}) THEN TRY_CAST(t AS DOUBLE) END`;
+
+// Mirrors infer_string_type(): the first rule that fits wins. Rules run one
+// at a time, and an "every value" rule stops at the first value that fails,
+// so a text column with many distinct values is rejected as a number quickly.
+async function inferType(conn, name) {
+  const q = async (sql) => (await conn.query(sql)).toArray()[0].toJSON();
+  const every = async (condition) =>
+    Number((await q(`SELECT count(*) AS n FROM (SELECT 1 FROM u WHERE NOT ${yes(condition)} LIMIT 1)`)).n) === 0;
+  const some = async (condition) =>
+    Number((await q(`SELECT count(*) AS n FROM (SELECT 1 FROM u WHERE ${yes(condition)} LIMIT 1)`)).n) === 1;
+
+  const totals = await q("SELECT count(*) AS k, coalesce(sum(n), 0) AS rows FROM u");
+  if (!Number(totals.k)) return { type: "Empty" };
+  const rows = Number(totals.rows);
+
+  if (R.hasHint(name, R.POSTAL_HINTS) && await every("regexp_matches(t, '^[0-9]{3,12}$')")) return { type: "Postal Code" };
+  if (R.hasHint(name, R.PHONE_HINTS)) {
+    const phone = await q(`SELECT coalesce(sum(n), 0) AS valid FROM u WHERE
+      regexp_matches(regexp_replace(t, ${sqlString(PHONE_STRIP)}, '', 'g'), ${sqlString(PHONE_SHAPE)})`);
+    if (Number(phone.valid) / rows >= 0.5) return { type: "Phone Number" };
+  }
+  if (R.isIdentifierName(name)) return { type: "Identifier" };
+  if (await every("lower(t) IN ('true', 'false', 'yes', 'no')")) return { type: "Boolean" };
+  if (R.isDateName(name) && await every("regexp_matches(t, '^[0-9]{8}$')")
+      && await every(temporalCheck(R.COMPACT_DATE_FORMAT))) {
+    return { type: "Date", format: R.COMPACT_DATE_FORMAT };
+  }
+  const digitsOnly = await every("regexp_matches(t, '^-?[0-9]+$')");
+  if (digitsOnly && await some("regexp_matches(t, '^-?0[0-9]')")) return { type: "Code" };
+  if (await every(INTEGER_CHECK)) return { type: "Integer" };
+  if (await every(`isfinite(${DECIMAL_VALUE})`)) return { type: "Decimal" };
+  if (await every("regexp_matches(t, '^[0-9]')")) {   // every date/time format starts with a digit
+    for (const [kind, formats] of [["Date", R.DATE_FORMATS], ["Datetime", R.DATETIME_FORMATS]]) {
+      for (const temporalFormat of formats) {
+        if (await every(temporalCheck(temporalFormat))) return { type: kind, format: temporalFormat };
+      }
+    }
+  }
+  return { type: "String" };
+}
+
+const EMPTY_VALIDATION = { validation_type: null, valid_count: null, invalid_count: null, validity_percentage: null };
+
+// Mirrors validate_column(): email / phone format checks for recognised names.
+async function validateColumn(conn, name) {
+  let kind, check;
+  if (R.hasHint(name, R.EMAIL_HINTS)) { kind = "Email"; check = `regexp_matches(t, ${sqlString(EMAIL_SHAPE)})`; }
+  else if (R.hasHint(name, R.PHONE_HINTS)) {
+    kind = "Phone Number";
+    check = `regexp_matches(regexp_replace(t, ${sqlString(PHONE_STRIP)}, '', 'g'), ${sqlString(PHONE_SHAPE)})`;
+  } else return EMPTY_VALIDATION;
+  const r = (await conn.query(`SELECT coalesce(sum(n), 0) AS checked,
+      coalesce(sum(n) FILTER (WHERE ${check}), 0) AS valid FROM u`)).toArray()[0].toJSON();
+  const checked = Number(r.checked), valid = Number(r.valid);
+  return {
+    validation_type: kind,
+    valid_count: valid,
+    invalid_count: checked - valid,
+    validity_percentage: checked ? round2(valid / checked * 100) : 0.0,
+  };
+}
+
+const EMPTY_NUMBERS = {
+  numeric_min: null, numeric_max: null, numeric_mean: null, numeric_median: null, numeric_stddev: null,
+  numeric_invalid_count: null, numeric_q1: null, numeric_q3: null, numeric_iqr: null, numeric_outlier_count: null,
+};
+
+// Mirrors calculate_numeric_statistics(), from (value, count) groups.
+// Quantiles use linear interpolation between the values at positions
+// floor and ceil of q * (N - 1), as Polars does.
+async function numericStatistics(conn, inferredType) {
+  if (NUMBER_EXCLUDED_TYPES.has(inferredType)) return EMPTY_NUMBERS;
+  await conn.query(`CREATE OR REPLACE TEMP TABLE nums AS
+    SELECT d, sum(n) AS n FROM (SELECT ${DECIMAL_VALUE} AS d, n FROM u) WHERE isfinite(d) GROUP BY d`);
+  const usable = Number((await conn.query("SELECT coalesce(sum(n), 0) AS n FROM u")).toArray()[0].toJSON().n);
+  const base = (await conn.query(`SELECT coalesce(sum(n), 0) AS valid, min(d) AS mn, max(d) AS mx,
+      fsum(d * n) / sum(n) AS mean FROM nums`)).toArray()[0].toJSON();
+  const valid = Number(base.valid);
+  if (valid === 0 || valid / usable < 0.5) return EMPTY_NUMBERS;
+
+  const mean = Number(base.mean);
+  // Value at each 0-based position of the sorted list, in one pass:
+  // the smallest value whose running count passes the position.
+  const valueAt = async (positions) => {
+    const picks = positions.map((pos, i) => `min(d) FILTER (WHERE upto > ${pos}) AS v${i}`).join(", ");
+    const row = (await conn.query(`SELECT ${picks} FROM
+      (SELECT d, sum(n) OVER (ORDER BY d ROWS UNBOUNDED PRECEDING) AS upto FROM nums)`)).toArray()[0].toJSON();
+    return new Map(positions.map((pos, i) => [pos, Number(row[`v${i}`])]));
+  };
+  const quantile = (q, values) => {
+    const index = (valid - 1) * q, lower = Math.floor(index), upper = Math.ceil(index);
+    const lo = values.get(lower), hi = values.get(upper);
+    return lo + (hi - lo) * (index - lower);
+  };
+  const positions = new Set();
+  for (const q of [0.25, 0.5, 0.75]) {
+    positions.add(Math.floor((valid - 1) * q)); positions.add(Math.ceil((valid - 1) * q));
+  }
+  const values = await valueAt([...positions]);
+  const q1 = quantile(0.25, values), q3 = quantile(0.75, values);
+  const midA = values.get(Math.floor((valid - 1) / 2)), midB = values.get(Math.ceil((valid - 1) / 2));
+  const median = valid % 2 ? midA : (midA + midB) / 2;
+  const iqr = q3 - q1, lowerBound = q1 - 1.5 * iqr, upperBound = q3 + 1.5 * iqr;
+  const spread = (await conn.query(`SELECT fsum(n * (d - ${mean}) * (d - ${mean})) AS ss,
+      coalesce(sum(n) FILTER (WHERE d < ${lowerBound} OR d > ${upperBound}), 0) AS outliers FROM nums`)).toArray()[0].toJSON();
+
+  return {
+    numeric_min: Number(base.mn),
+    numeric_max: Number(base.mx),
+    numeric_mean: round4(mean),
+    numeric_median: round4(median),
+    numeric_stddev: valid > 1 ? round4(Math.sqrt(Number(spread.ss) / (valid - 1))) : 0.0,
+    numeric_invalid_count: usable - valid,
+    numeric_q1: round4(q1),
+    numeric_q3: round4(q3),
+    numeric_iqr: round4(iqr),
+    numeric_outlier_count: Number(spread.outliers),
+  };
+}
 
 // ------------------------------------------------------------------
 // Profiling
@@ -253,17 +419,19 @@ async function profile(file, chosenDelimiter) {
     // Each column is grouped into (value, count) first, and every metric is
     // computed from the groups: the same results as row by row, but a column
     // with few distinct values needs only a few trims instead of one per row.
-    // Whitespace = space, tab, line feed, carriage return, vertical tab, form feed.
-    const WS = "' ' || chr(9) || chr(10) || chr(13) || chr(11) || chr(12)";
+    // Whitespace = every Unicode space character, as the main app trims (WS above).
+    await defineMacros(conn);
+    const typeInfo = [];
+    let typeSeconds = 0;
     const totalRows = (await conn.query("SELECT count(*) AS n FROM data")).toArray()[0].toJSON().n;
     const stats = { total_rows: totalRows };
     const topRows = [];
 
     for (const [i, name] of columns.entries()) {
       const c = sqlIdent(name);
+      await conn.query(`CREATE OR REPLACE TEMP TABLE g AS SELECT ${c} AS val, count(*) AS n FROM data GROUP BY ${c}`);
       const row = (await conn.query(`
-        WITH g AS (SELECT ${c} AS val, count(*) AS n FROM data GROUP BY ${c}),
-             t AS (SELECT val, n, trim(val, ${WS}) AS trimmed FROM g)
+        WITH t AS (SELECT val, n, trim(val, ${WS}) AS trimmed FROM g)
         SELECT
           coalesce(sum(n) FILTER (WHERE val IS NULL), 0) AS nulls,
           coalesce(sum(n) FILTER (WHERE val IS NOT NULL AND trimmed = ''), 0) AS blanks,
@@ -286,6 +454,26 @@ async function profile(file, chosenDelimiter) {
         const entry = item && typeof item.toJSON === "function" ? item.toJSON() : item;
         topRows.push({ col: name, val: entry.value, n: entry.count });
       }
+
+      const typeStarted = performance.now();
+      // u = distinct trimmed non-blank values. With no blanks and no
+      // leading/trailing spaces (both counted above), trimming changes
+      // nothing, so the groups are used as they are instead of copied.
+      if (Number(row.blanks) === 0 && Number(row.lead_trail) === 0) {
+        await conn.query("CREATE OR REPLACE TEMP VIEW u AS SELECT val AS t, n FROM g WHERE val IS NOT NULL");
+      } else {
+        await conn.query(`CREATE OR REPLACE TEMP TABLE ut AS
+          SELECT t, sum(n) AS n FROM (SELECT trim(val, ${WS}) AS t, n FROM g WHERE val IS NOT NULL)
+          WHERE t <> '' GROUP BY t`);
+        await conn.query("CREATE OR REPLACE TEMP VIEW u AS SELECT t, n FROM ut");
+      }
+      const inferred = await inferType(conn, name);
+      typeInfo[i] = {
+        inferred_type: inferred.type,
+        ...(await validateColumn(conn, name)),
+        ...(await numericStatistics(conn, inferred.type)),
+      };
+      typeSeconds += (performance.now() - typeStarted) / 1000;
       if (i % 10 === 9) setStatus(`Profiling columns… ${i + 1} of ${columns.length}`);
     }
     const statsDone = performance.now();
@@ -303,6 +491,7 @@ async function profile(file, chosenDelimiter) {
       seconds_read: (loaded - started) / 1000,
       seconds_stats: (statsDone - loaded) / 1000,
       seconds_top: (topDone - statsDone) / 1000,
+      seconds_types: typeSeconds,
       seconds_total: (performance.now() - started) / 1000,
       rejected_rows: rejectCount + extraFieldRows,
       extra_field_rows: extraFieldRows,
@@ -310,6 +499,7 @@ async function profile(file, chosenDelimiter) {
       rejected_examples: rejects.map((r) => ({ line: num(r.line), error: String(r.error_type), text: String(r.csv_line) })),
       columns: columns.map((name, i) => ({
         name,
+        ...typeInfo[i],
         null_count: num(stats[`n${i}`]),
         blank_count: num(stats[`b${i}`]),
         distinct_count: num(stats[`d${i}`]),
@@ -320,7 +510,8 @@ async function profile(file, chosenDelimiter) {
         top_values: topRows.filter((r) => r.col === name).map((r) => ({ value: r.val, count: num(r.n) })),
       })),
     };
-    await conn.query("DROP TABLE IF EXISTS data");
+    await conn.query("DROP VIEW IF EXISTS u");
+    for (const table of ["data", "g", "ut", "nums"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
     return result;
   } finally {
     await conn.close();
@@ -332,6 +523,23 @@ async function profile(file, chosenDelimiter) {
 // Rendering
 // ------------------------------------------------------------------
 const fmt = (n) => (n === null || n === undefined ? "–" : Number(n).toLocaleString("en-IN"));
+const fmtNumber = (n) => Number(n).toLocaleString("en-IN", { maximumFractionDigits: 4 });
+
+// Format validity (email / phone) and number statistics, in one short cell.
+function checksText(c) {
+  const parts = [];
+  if (c.validation_type) {
+    parts.push(`${c.validation_type}: ${c.validity_percentage}% valid` +
+      (c.invalid_count ? ` (${fmt(c.invalid_count)} invalid)` : ""));
+  }
+  if (c.numeric_min !== null && c.numeric_min !== undefined) {
+    parts.push(`${fmtNumber(c.numeric_min)} to ${fmtNumber(c.numeric_max)}, mean ${fmtNumber(c.numeric_mean)}`);
+    const plural = (n, one, many) => `${fmt(n)} ${Number(n) === 1 ? one : many}`;
+    if (c.numeric_outlier_count) parts.push(plural(c.numeric_outlier_count, "outlier", "outliers"));
+    if (c.numeric_invalid_count) parts.push(plural(c.numeric_invalid_count, "value is not a number", "values are not numbers"));
+  }
+  return parts.join(" · ") || "–";
+}
 
 function render(result, fileName) {
   $("summary").replaceChildren(...[
@@ -358,9 +566,10 @@ function render(result, fileName) {
   $("results").replaceChildren(...result.columns.map((c) => {
     const tr = document.createElement("tr");
     const cells = [
-      [c.name, ""], [fmt(c.null_count), "num"], [fmt(c.blank_count), "num"], [fmt(c.distinct_count), "num"],
+      [c.name, ""], [c.inferred_type, "type"], [fmt(c.null_count), "num"], [fmt(c.blank_count), "num"], [fmt(c.distinct_count), "num"],
       [fmt(c.min_length), "num"], [fmt(c.max_length), "num"], [c.avg_length ?? "–", "num"],
       [fmt(c.leading_trailing_space_count), "num" + (c.leading_trailing_space_count ? " issue" : "")],
+      [checksText(c), "checks" + (c.invalid_count || c.numeric_invalid_count ? " issue" : "")],
     ];
     for (const [text, cls] of cells) {
       const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td);
