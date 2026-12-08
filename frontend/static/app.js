@@ -1271,6 +1271,8 @@ function normalizeColumn(raw, index, totalRows) {
       max: raw.date_max ?? null,
       future: raw.future_date_count ?? null,
       dummy: raw.dummy_date_count ?? null,
+      mix: Array.isArray(raw.date_format_mix) ? raw.date_format_mix : [],
+      unparsed: raw.unparsed_date_count ?? null,
     },
     allValuesListed: raw.all_values_listed === true,
     trimmedDistinct: raw.trimmed_distinct_count ?? null,
@@ -1712,7 +1714,22 @@ function renderDates(column) {
   el.dateChecks.replaceChildren();
 
   const hasDates = Boolean(dates.format);
-  el.dateSection.classList.toggle("hidden", !hasDates);
+  const hasMix = !hasDates && dates.mix.length > 0;
+  el.dateSection.classList.toggle("hidden", !hasDates && !hasMix);
+
+  if (hasMix) {
+    // A text column holding dates written in more than one way.
+    el.dateMin.textContent = "-";
+    el.dateMax.textContent = "-";
+    el.dateFormat.textContent = dates.mix.length > 1 ? "Mixed" : dates.mix[0].format;
+    dates.mix.forEach(item => appendCheckRow(el.dateChecks, item.format,
+      formatNumber(item.count), dates.mix.length > 1 ? "issue" : "info"));
+    appendCheckRow(el.dateChecks, "Not a date",
+      dates.unparsed ? formatNumber(dates.unparsed) : "None",
+      dates.unparsed ? "issue" : "ok",
+      "Values that fit none of the supported date formats");
+    return;
+  }
   if (!hasDates) return;
 
   el.dateMin.textContent = dates.min ?? "-";

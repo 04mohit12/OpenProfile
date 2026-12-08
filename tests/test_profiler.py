@@ -1166,3 +1166,69 @@ def test_phone_numbers_are_checked_for_punctuation_variants():
 
     assert column["inferred_type"] == "Phone Number"
     assert column["punctuation_variant_count"] == 2
+
+
+# ------------------------------------------------------------
+# Mixed date formats in text columns
+# ------------------------------------------------------------
+
+def test_mixed_date_formats_are_counted_per_format():
+    column = _column(
+        ["2015-06-30", "2015-06-30", "2015-06-23", "6/23/2015", "12-05-2019", "1-Jan", None, ""],
+        "CreatedDate",
+    )
+
+    assert column["inferred_type"] == "String"
+    assert column["date_format_mix"] == [
+        {"format": "YYYY-MM-DD", "count": 3},
+        {"format": "DD-MM-YYYY", "count": 1},
+        {"format": "MM/DD/YYYY", "count": 1},
+    ]
+    assert column["unparsed_date_count"] == 1      # "1-Jan" has no year
+
+
+def test_each_value_takes_the_first_format_it_fits_day_first():
+    # 01/02/2020 fits both DD/MM and MM/DD; day-first wins, as in type detection.
+    column = _column(["01/02/2020", "13/02/2020", "02/13/2020"], "value_on")
+
+    assert column["date_format_mix"] == [
+        {"format": "DD/MM/YYYY", "count": 2},
+        {"format": "MM/DD/YYYY", "count": 1},
+    ]
+    assert column["unparsed_date_count"] == 0
+
+
+def test_datetimes_and_dates_mix():
+    column = _column(["2017-05-24 19:00:00", "2020-12-22", "not a date"], "signed")
+
+    assert column["date_format_mix"] == [
+        {"format": "YYYY-MM-DD", "count": 1},
+        {"format": "YYYY-MM-DD HH:MI:SS", "count": 1},
+    ]
+    assert column["unparsed_date_count"] == 1
+
+
+def test_compact_dates_count_only_in_date_named_columns():
+    dated = _column(["20210520", "2021-05-21"], "run_date")
+    plain = _column(["20210520", "2021-05-21"], "batch")
+
+    assert {"format": "YYYYMMDD", "count": 1} in dated["date_format_mix"]
+    assert plain["date_format_mix"] == [{"format": "YYYY-MM-DD", "count": 1}]
+    assert plain["unparsed_date_count"] == 1
+
+
+def test_mostly_non_date_text_has_no_date_format_mix():
+    # Only 1 of 3 values reads as a date: this is not a date column.
+    column = _column(["2020-01-01", "PATNA", "GAYA"], "city")
+
+    assert column["date_format_mix"] == []
+    assert column["unparsed_date_count"] is None
+
+
+@pytest.mark.parametrize("values", [["2020-01-01", "2020-01-02"], ["1", "2"]])
+def test_date_and_number_columns_have_no_date_format_mix(values):
+    column = _column(values, "value")
+
+    assert column["inferred_type"] in ("Date", "Integer")
+    assert column["date_format_mix"] == []
+    assert column["unparsed_date_count"] is None

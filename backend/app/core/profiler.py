@@ -230,6 +230,56 @@ def detect_temporal_format(
     return None
 
 
+def _parse_mask(usable: pl.Series, temporal_format: str, as_datetime: bool) -> pl.Series:
+    """True for each value that has the format's shape and is a real date/time."""
+    shaped = usable.str.contains(format_shape_regex(temporal_format))
+    parser = usable.str.to_datetime if as_datetime else usable.str.to_date
+    return shaped & parser(format=temporal_format, strict=False).is_not_null()
+
+
+def calculate_date_format_mix(usable: pl.Series, column_name: str = "") -> tuple[list[dict[str, Any]], int] | None:
+    """Per-format counts for a text column whose values are mostly dates.
+
+    Each value takes the first format it fits, in the order used for type
+    detection (so day-first wins over month-first). Returns None when fewer
+    than half the values read as a date. Each distinct value is checked once
+    and weighted by how often it occurs.
+    """
+    total = len(usable)
+    if total == 0:
+        return None
+    # Every date format starts with a digit: if fewer than half the values
+    # do, the column cannot be mostly dates (and names/addresses skip the work).
+    if int(usable.str.contains(r"^[0-9]").sum() or 0) / total < 0.5:
+        return None
+
+    distinct = usable.rename("value").value_counts()
+    values, weights = distinct["value"], distinct["count"]
+
+    candidates: list[tuple[str, bool]] = []
+    if is_date_name(column_name):
+        candidates.append((COMPACT_DATE_FORMAT, False))
+    candidates += [(f, False) for f in DATE_FORMATS] + [(f, True) for f in DATETIME_FORMATS]
+
+    remaining = pl.Series([True] * len(values))
+    counts: list[dict[str, Any]] = []
+    for temporal_format, as_datetime in candidates:
+        mask = _parse_mask(values, temporal_format, as_datetime)
+        if temporal_format == COMPACT_DATE_FORMAT:
+            mask = mask & values.str.contains(r"^[0-9]{8}$")
+        taken = mask & remaining
+        count = int(weights.filter(taken).sum() or 0)
+        if count:
+            counts.append({"format": describe_date_format(temporal_format), "count": count})
+            remaining = remaining & ~taken
+
+    unparsed = int(weights.filter(remaining).sum() or 0)
+    if (total - unparsed) / total < 0.5:
+        return None
+    counts.sort(key=lambda item: (-item["count"], item["format"]))
+    return counts, unparsed
+
+
 def calculate_date_statistics(
     values: pl.Series | None,
     inferred_type: str,
@@ -245,7 +295,17 @@ def calculate_date_statistics(
         "date_max": None,
         "future_date_count": None,
         "dummy_date_count": None,
+        "date_format_mix": [],
+        "unparsed_date_count": None,
     }
+
+    if values is not None and inferred_type == "String":
+        # A text column can still be mostly dates written several ways.
+        non_null = values.drop_nulls().str.strip_chars()
+        mix = calculate_date_format_mix(non_null.filter(non_null != ""), column_name)
+        if mix is not None:
+            result["date_format_mix"], result["unparsed_date_count"] = mix
+        return result
 
     if values is None or inferred_type not in ("Date", "Datetime"):
         return result
