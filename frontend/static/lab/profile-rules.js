@@ -100,11 +100,51 @@
     "%d/%m/%Y %H:%M", "%d-%b-%Y %H:%M:%S",
   ];
   const COMPACT_DATE_FORMAT = "%Y%m%d";
+  // When every value also reads the other way round, day and month cannot be told apart.
+  const AMBIGUOUS_DATE_ALTERNATIVES = {
+    "%d-%m-%Y": "%m-%d-%Y",
+    "%d/%m/%Y": "%m/%d/%Y",
+    "%d.%m.%Y": "%m.%d.%Y",
+    "%d-%m-%Y %H:%M:%S": "%m-%d-%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M:%S": "%m/%d/%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M": "%m/%d/%Y %H:%M",
+  };
+
+  // Days since 1970-01-01 in the proleptic Gregorian calendar (year 0 exists),
+  // and back. Integer-only (H. Hinnant's algorithm), shifted by 10000 years so
+  // every intermediate value is positive.
+  const SHIFT_YEARS = 10000, SHIFT_DAYS = 25 * 146097;
+  function daysFromCivil(y, m, d) {
+    const yy = y - (m <= 2 ? 1 : 0) + SHIFT_YEARS;
+    const era = Math.floor(yy / 400), yoe = yy - era * 400;
+    const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+    const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+    return era * 146097 + doe - 719468 - SHIFT_DAYS;
+  }
+  function civilFromDays(days) {
+    const z = days + 719468 + SHIFT_DAYS;
+    const era = Math.floor(z / 146097), doe = z - era * 146097;
+    const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+    const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+    const mp = Math.floor((5 * doy + 2) / 153);
+    const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+    const m = mp + (mp < 10 ? 3 : -9);
+    return [era * 400 + yoe + (m <= 2 ? 1 : 0) - SHIFT_YEARS, m, d];
+  }
+  const pad = (n, width) => String(n).padStart(width, "0");
+  // A moment as whole seconds since 1970 -> "YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS".
+  function formatMoment(totalSeconds, withTime) {
+    const days = Math.floor(totalSeconds / 86400), secs = totalSeconds - days * 86400;
+    const [y, m, d] = civilFromDays(days);
+    const date = `${pad(y, 4)}-${pad(m, 2)}-${pad(d, 2)}`;
+    if (!withTime) return date;
+    return `${date} ${pad(Math.floor(secs / 3600), 2)}:${pad(Math.floor(secs / 60) % 60, 2)}:${pad(secs % 60, 2)}`;
+  }
 
   // What each token must look like (same shapes as the Python app), with a
   // capture group so the parts can be checked against the calendar.
   const TOKEN_SHAPES = [
-    ["%.f", "(\\.[0-9]+)?", null],
+    ["%.f", "(\\.[0-9]+)?", "fraction"],
     ["%Y", "([0-9]{4})", "year"],
     ["%m", "([0-9]{1,2})", "month"],
     ["%d", "([0-9]{1,2})", "day"],
@@ -191,6 +231,7 @@
     WHITESPACE_CHARS, isIdentifierName, isCodeName, isDateName, compactName, hasHint,
     POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS, PLACEHOLDER_VALUES, CHARACTER_CHECK_TYPES,
     DATE_FORMATS, DATETIME_FORMATS, COMPACT_DATE_FORMAT, formatShape, MONTH_NAMES, describeDateFormat,
+    AMBIGUOUS_DATE_ALTERNATIVES, daysFromCivil, civilFromDays, formatMoment, SHIFT_YEARS, SHIFT_DAYS,
     INTEGER_SHAPE, DECIMAL_SHAPE, INT64_MIN, INT64_MAX, roundHalfEven,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

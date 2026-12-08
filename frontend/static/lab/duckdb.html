@@ -242,6 +242,16 @@ async function defineMacros(conn) {
     CASE WHEN m IN (4, 6, 9, 11) THEN 30
          WHEN m = 2 THEN CASE WHEN y % 4 = 0 AND (y % 100 <> 0 OR y % 400 = 0) THEN 29 ELSE 28 END
          ELSE 31 END`);
+  // Days since 1970-01-01, same algorithm as R.daysFromCivil (all values positive).
+  await conn.query(`CREATE OR REPLACE TEMP MACRO op_shifted_year(y, m) AS
+    y - (CASE WHEN m <= 2 THEN 1 ELSE 0 END) + ${R.SHIFT_YEARS}`);
+  await conn.query(`CREATE OR REPLACE TEMP MACRO op_days(y, m, d) AS
+    (op_shifted_year(y, m) // 400) * 146097
+    + (op_shifted_year(y, m) - (op_shifted_year(y, m) // 400) * 400) * 365
+    + (op_shifted_year(y, m) - (op_shifted_year(y, m) // 400) * 400) // 4
+    - (op_shifted_year(y, m) - (op_shifted_year(y, m) // 400) * 400) // 100
+    + (153 * (m + CASE WHEN m > 2 THEN -3 ELSE 9 END) + 2) // 5 + d - 1
+    - 719468 - ${R.SHIFT_DAYS}`);
   await conn.query(`CREATE OR REPLACE TEMP MACRO op_valid_moment(y, m, d, h, mi, s) AS
     m BETWEEN 1 AND 12 AND d BETWEEN 1 AND op_days_in_month(y, m)
     AND h BETWEEN 0 AND 23 AND mi BETWEEN 0 AND 59 AND s BETWEEN 0 AND 60`);
@@ -289,6 +299,63 @@ async function inferType(conn, name) {
     }
   }
   return { type: "String" };
+}
+
+// Mirrors calculate_date_statistics(): format, range, future and dummy dates,
+// ambiguous day/month. Each value becomes microseconds since 1970 (a leap
+// second rolls into the next minute, fractions beyond microseconds are
+// dropped, as the main app's parser does); min/max are formatted from those.
+const EMPTY_DATES = {
+  date_format: null, date_format_ambiguous: null, date_min: null, date_max: null,
+  future_date_count: null, dummy_date_count: null,
+};
+
+async function dateStatistics(conn, inferred) {
+  if (!["Date", "Datetime"].includes(inferred.type) || !inferred.format) return EMPTY_DATES;
+  const { regex, parts } = R.formatShape(inferred.format);
+  const re = sqlString(regex);
+  const part = (name) => parts[name] ? `CAST(regexp_extract(t, ${re}, ${parts[name]}) AS BIGINT)` : "0";
+  const month = parts.monthName
+    ? `list_position(${"[" + R.MONTH_NAMES.map(sqlString).join(", ") + "]"}, lower(regexp_extract(t, ${re}, ${parts.monthName})))::BIGINT`
+    : part("month");
+  const micros = parts.fraction
+    ? `CASE WHEN regexp_extract(t, ${re}, ${parts.fraction}) = '' THEN 0
+        ELSE CAST(rpad(substr(regexp_extract(t, ${re}, ${parts.fraction}), 2, 6), 6, '0') AS BIGINT) END`
+    : "0";
+  const now = new Date();
+  const today = R.daysFromCivil(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  const dummyDays = [R.daysFromCivil(1900, 1, 1), R.daysFromCivil(9999, 12, 31)];
+  const row = (await conn.query(`
+    WITH p AS (SELECT n, op_days(${part("year")}, ${month}, ${part("day")}) AS days,
+                      ${part("hour")} * 3600 + ${part("minute")} * 60 + ${part("second")} AS secs,
+                      ${micros} AS micros FROM u),
+         k AS (SELECT n, days + secs // 86400 AS day, (days * 86400 + secs) * 1000000 + micros AS moment FROM p)
+    SELECT min(moment) AS mn, max(moment) AS mx,
+      coalesce(sum(n) FILTER (WHERE day > ${today}), 0) AS future,
+      coalesce(sum(n) FILTER (WHERE day < ${dummyDays[0]} OR day IN (${dummyDays.join(", ")})), 0) AS dummy
+    FROM k`)).toArray()[0].toJSON();
+  // Whole seconds, rounded down (moments before 1970 are negative).
+  const seconds = (moment) => {
+    const big = BigInt(moment), million = 1000000n;
+    return Number((big - (((big % million) + million) % million)) / million);
+  };
+  const alternative = R.AMBIGUOUS_DATE_ALTERNATIVES[inferred.format];
+  const ambiguous = alternative ? await everyValue(conn, temporalCheck(alternative)) : false;
+  const withTime = inferred.type === "Datetime";
+  return {
+    date_format: R.describeDateFormat(inferred.format),
+    date_format_ambiguous: ambiguous,
+    date_min: R.formatMoment(seconds(row.mn), withTime),
+    date_max: R.formatMoment(seconds(row.mx), withTime),
+    future_date_count: Number(row.future),
+    dummy_date_count: Number(row.dummy),
+  };
+}
+
+// True when the condition holds for every value in u (stops at the first failure).
+async function everyValue(conn, condition) {
+  const r = (await conn.query(`SELECT count(*) AS n FROM (SELECT 1 FROM u WHERE NOT ${yes(condition)} LIMIT 1)`)).toArray()[0].toJSON();
+  return Number(r.n) === 0;
 }
 
 const EMPTY_VALIDATION = { validation_type: null, valid_count: null, invalid_count: null, validity_percentage: null };
@@ -597,6 +664,7 @@ async function profile(file, chosenDelimiter) {
         ...validation,
         ...numbers,
         ...(await calculatePatterns(conn)),
+        ...(await dateStatistics(conn, inferred)),
         ...(await textQuality(conn, row, inferred.type, validation.validation_type, numbers.numeric_invalid_count)),
       };
       typeSeconds += (performance.now() - typeStarted) / 1000;
@@ -664,6 +732,11 @@ function checksText(c) {
     if (c.numeric_outlier_count) parts.push(plural(c.numeric_outlier_count, "outlier", "outliers"));
     if (c.numeric_invalid_count) parts.push(plural(c.numeric_invalid_count, "value is not a number", "values are not numbers"));
   }
+  if (c.date_min) {
+    parts.push(`${c.date_min} to ${c.date_max} (${c.date_format}${c.date_format_ambiguous ? ", day/month ambiguous" : ""})`);
+    if (c.future_date_count) parts.push(`${fmt(c.future_date_count)} in the future`);
+    if (c.dummy_date_count) parts.push(`${fmt(c.dummy_date_count)} dummy dates`);
+  }
   // Text quality: only what needs attention.
   const issues = [
     [c.placeholder_count, "placeholder", "placeholders"],
@@ -709,7 +782,8 @@ function render(result, fileName) {
       [c.name, ""], [c.inferred_type, "type"], [fmt(c.null_count), "num"], [fmt(c.blank_count), "num"], [fmt(c.distinct_count), "num"],
       [fmt(c.min_length), "num"], [fmt(c.max_length), "num"], [c.avg_length ?? "–", "num"],
       [fmt(c.leading_trailing_space_count), "num" + (c.leading_trailing_space_count ? " issue" : "")],
-      [checksText(c), "checks" + (c.invalid_count || c.numeric_invalid_count || c.placeholder_count ? " issue" : "")],
+      [checksText(c), "checks" + (c.invalid_count || c.numeric_invalid_count || c.placeholder_count
+        || c.future_date_count || c.dummy_date_count || c.date_format_ambiguous ? " issue" : "")],
     ];
     for (const [text, cls] of cells) {
       const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td);

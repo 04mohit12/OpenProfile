@@ -202,3 +202,38 @@ def test_placeholder_values_and_character_check_types_match_python():
     got = run_js("return [rules.PLACEHOLDER_VALUES, rules.CHARACTER_CHECK_TYPES];", None)
     assert sorted(got[0]) == sorted(profiler.PLACEHOLDER_VALUES)
     assert sorted(got[1]) == sorted(profiler.CHARACTER_CHECK_TYPES)
+
+
+@needs_node
+def test_calendar_helpers_match_python_dates():
+    from datetime import date
+
+    rng = random.Random(5)
+    ordinals = [1, 2, 59, 60, 61, 365, 366, date(1900, 1, 1).toordinal(), date(1970, 1, 1).toordinal(),
+                date(2000, 2, 29).toordinal(), date(9999, 12, 31).toordinal()]
+    ordinals += [rng.randint(1, date(9999, 12, 31).toordinal()) for _ in range(3000)]
+    dates = [date.fromordinal(o) for o in ordinals]
+    epoch = date(1970, 1, 1).toordinal()
+    got = run_js(
+        "return input.map(([y, m, d]) => { const n = rules.daysFromCivil(y, m, d);"
+        " return [n, rules.civilFromDays(n)]; });",
+        [[d.year, d.month, d.day] for d in dates],
+    )
+    assert got == [[d.toordinal() - epoch, [d.year, d.month, d.day]] for d in dates]
+
+
+@needs_node
+def test_year_zero_leap_seconds_and_alternatives():
+    got = run_js(
+        "const s = (y, m, d, h, mi, sec) => rules.daysFromCivil(y, m, d) * 86400 + h * 3600 + mi * 60 + sec;"
+        " return { year0: rules.daysFromCivil(0, 1, 1), feb29: rules.civilFromDays(rules.daysFromCivil(0, 2, 29)),"
+        " leap: rules.formatMoment(s(2021, 12, 31, 23, 59, 60), true), plain: rules.formatMoment(s(0, 1, 1, 0, 0, 0), false),"
+        " alternatives: rules.AMBIGUOUS_DATE_ALTERNATIVES };",
+        None,
+    )
+    # Year 0 is a leap year, 366 days before 0001-01-01.
+    assert got["year0"] == -719162 - 366
+    assert got["feb29"] == [0, 2, 29]
+    assert got["leap"] == "2022-01-01 00:00:00"   # the main app rolls 23:59:60 into the next day
+    assert got["plain"] == "0000-01-01"
+    assert got["alternatives"] == profiler.AMBIGUOUS_DATE_ALTERNATIVES
