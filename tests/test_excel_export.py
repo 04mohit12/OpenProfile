@@ -74,10 +74,14 @@ def test_title_summary_and_headers():
 
     assert ws.title == "sample"
     assert ws["A1"].value == "1. Data Profiling - sample"
-    assert "Rows: 6" in ws["B1"].value and "Columns: 4" in ws["B1"].value
-    assert "Duplicate rows: 0" in ws["B1"].value
+    # B1 stays empty so the title can spill across A1:B1; the note goes in wide C1.
+    assert ws["B1"].value is None
+    assert "Rows: 6" in ws["C1"].value and "Columns: 4" in ws["C1"].value
+    assert "Duplicate rows: 0" in ws["C1"].value
     assert [c.value for c in ws[2]] == HEADERS
     assert ws.freeze_panes == "A3"
+    # Wide enough that bold "Max_Length" / "Min_Length" / "Avg_Length" do not break mid-word.
+    assert all(ws.column_dimensions[col].width >= 13 for col in "FGH")
 
 
 @needs_node

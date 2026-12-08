@@ -12,7 +12,7 @@
     "Column Name", "Data Profiling", "Distinct Values", "Data Type", "Length",
     "Max_Length", "Min_Length", "Avg_Length", "Comments",
   ];
-  const WIDTHS = [26, 34, 60, 14, 9, 11, 11, 11, 60];
+  const WIDTHS = [26, 34, 60, 14, 9, 13, 13, 13, 60];
   const NUMERIC_TYPES = new Set(["Integer", "Decimal"]);
   const DATE_TYPES = new Set(["Date", "Datetime"]);
 
@@ -187,7 +187,8 @@
     ].filter(Boolean).join(" | ");
 
     const rows = [
-      [{ value: `1. Data Profiling - ${stem}`, style: "title" }, { value: summary, style: "note" }],
+      // B1 left empty so a long title can spill over it; the note goes in the wide column C.
+      [{ value: `1. Data Profiling - ${stem}`, style: "title" }, null, { value: summary, style: "note" }],
       HEADERS.map((h) => ({ value: h, style: "header" })),
     ];
     for (const c of columns) {
