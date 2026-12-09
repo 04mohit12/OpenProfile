@@ -1,9 +1,9 @@
 # Status
 
-**As of 2026-12-08, end of day.** **[GUESS]** Nothing was recorded after that, so check `git log -3 --oneline` before relying on this.
+**As of 2026-12-09.**
 
 ## Latest
-- **Latest commit:** `818a2ad`, pushed.
+- **Latest commit:** `a9577c8` "Add CLAUDE.md, project docs, and release skill for Claude Code" (2026-12-09), not yet pushed. Previous commit `818a2ad` is on origin.
 - **Row key:** checked on the live site with the 6-lakh file ("Key: id (also unique: memrecno, Vacci_Opti_id, memidnum)").
 - **Column relationships:** pushed but **not yet checked on the live site**.
 - **Tests:** 573 passed, 20 skipped.
@@ -14,6 +14,11 @@
 - Row key analysis and panel; the cache fix (`no-cache`).
 - Joined ID-number names (`memidnum` etc.) recognised as IDs; faster cross-check tests.
 - Column relationships in both engines, with the panel, inspector lines and export rows. Main app vs browser: 0 mismatches in 31,526 checks.
+
+## Done on 2026-12-09
+- `CLAUDE.md`, `docs/` and the `openprofile-release` skill added.
+- `settings.json` blocks reads of `.env`.
+- The untracked test folder was moved outside the repo.
 
 ## Next (suggested order)
 1. **Live check of `818a2ad`.** The 6-lakh file should show "5 groups of columns with the same information, 6 rules". Then check a column's relationship lines in the inspector.
