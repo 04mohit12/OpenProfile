@@ -1,0 +1,42 @@
+# Testing
+
+## Run
+```powershell
+cd C:\Users\Mohit\OpenProfile
+.\.venv\Scripts\Activate.ps1
+python -m pytest -q tests
+```
+- **Expected (2026-12-08):** `573 passed, 20 skipped`, about 20–36 s on the office laptop.
+- **The 20 skipped** are the PostgreSQL versions of the login tests. They run only when `TEST_DATABASE_URL` points at a throwaway database.
+- **One harmless warning:** `StarletteDeprecationWarning` (httpx with the test client). Clearing it needs a new dependency (`httpx2`) and a compatibility check first.
+- **[GUESS]** Node.js must be on PATH for the cross-check tests. Those tests ran on the office laptop, so it is there, but the version isn't recorded.
+
+## Test files (`tests/`)
+- `test_profiler`: Python profiling engine.
+- `test_accuracy`: compares against exact answers from Python's csv module, through the real upload path.
+- `test_profile_rules`: the browser rules and search must equal Python's, checked via Node.
+- `test_browser_profiling`: browser engine wiring, cache headers, the reload guard.
+- `test_excel_export`: the export (run through Node, read back with openpyxl) and the page wiring.
+- `test_value_display`: how hidden spaces and characters are shown.
+- `test_auth_api`, `test_auth_service`: login.
+- `test_main_api`: routes.
+- `test_requirements`: every requirement pinned with `==`.
+- `test_env_example`: `.env.example` lists exactly the settings the app reads, with no real secret values.
+- Others.
+
+## Login tests
+- They use an in-memory store and never touch Neon.
+- Their PostgreSQL versions use their own schema (`openprofile_test`) and refuse to run if `TEST_DATABASE_URL` equals `DATABASE_URL`.
+
+## Browser-vs-Python cross-checks
+- The key and relationship searches are each checked against Python on random tables. Each set runs in **one** Node call, because starting Node per case is slow on Windows.
+- There are also hand-built edge-case tables, plus checks that the constants are equal on both sides.
+- To prove a cross-check works, break the JS rule on purpose and confirm the test fails, then restore it.
+
+## Not in the repo
+Field-by-field main-app-vs-browser harnesses (headless Chromium + DuckDB-WASM), used on the test pack, fuzz files, synthetic files, a 600k×101 wide file and the real file. **[GUESS]** They lived only in the earlier sandbox. Claude Code won't have them unless they are re-created.
+
+## Rules
+- **Bugs:** write a failing test first and show it fails, then fix.
+- **ASCII:** JS files stay ASCII-only; `test_browser_profiling` enforces this for `browser-profiler.js`.
+- **Real data:** never use it as test data; build synthetic files.
