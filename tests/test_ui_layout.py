@@ -90,6 +90,9 @@ def test_expand_button_toggles_full_width():
     assert "grid-template-columns: minmax(0, 1fr);" in _rule(".content-grid.inspector-expanded")
     assert "display: none;" in _rule(
         ".content-grid.inspector-expanded .explorer-panel, .content-grid.inspector-expanded .pane-divider")
+    # Full width: cards wrap and stretch, so the last row has no empty cells.
+    assert "flex-wrap: wrap;" in _rule(".content-grid.inspector-expanded .detail-grid")
+    assert "flex: 1 1 160px;" in _rule(".content-grid.inspector-expanded .detail-card")
 
 
 def test_divider_and_expand_hidden_when_stacked():

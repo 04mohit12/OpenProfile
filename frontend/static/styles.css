@@ -419,7 +419,9 @@ select { padding: 0 28px 0 var(--sp-2); }
 .content-grid.inspector-expanded { grid-template-columns: minmax(0, 1fr); }
 .content-grid.inspector-expanded .explorer-panel, .content-grid.inspector-expanded .pane-divider { display: none; }
 .content-grid.inspector-expanded .details-panel { position: static; max-height: none; overflow-y: visible; }
-.content-grid.inspector-expanded .detail-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+/* Full width: cards wrap and the last row stretches, so no empty cells show */
+.content-grid.inspector-expanded .detail-grid { display: flex; flex-wrap: wrap; }
+.content-grid.inspector-expanded .detail-card { flex: 1 1 160px; }
 
 /* Divider between the explorer and the inspector: drag it, or focus it and use the arrow keys */
 .pane-divider { position: sticky; top: var(--sp-4); align-self: stretch; width: 8px; min-height: 120px; border-radius: var(--radius-sm); cursor: col-resize; touch-action: none; }
