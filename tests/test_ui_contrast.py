@@ -138,3 +138,43 @@ def test_no_font_size_below_11px():
 
 def test_numbers_use_tabular_figures():
     assert "font-variant-numeric: tabular-nums" in _css()
+
+
+# --- Components and copy ------------------------------------------------------
+
+INDEX = CSS.parent / "index.html"
+APP = CSS.parent / "app.js"
+
+
+def _light_rules():
+    """Rules outside the dark-theme overrides."""
+    text = re.sub(r"/\*.*?\*/", "", _css(), flags=re.S)
+    return [(sel.strip(), body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", text)
+            if 'data-theme="dark"' not in sel]
+
+
+def test_flat_surfaces_no_drop_shadows_in_light_rules():
+    for sel, body in _light_rules():
+        for shadow in re.findall(r"box-shadow:\s*([^;]+)", body):
+            assert shadow.strip().startswith(("inset", "none")), (sel, shadow)
+
+
+def test_gradients_only_draw_the_completeness_bar():
+    for sel, body in _light_rules():
+        if "gradient(" in body:
+            assert sel == ".quality-pill::before", sel
+
+
+def test_marketing_copy_is_gone():
+    html = INDEX.read_text(encoding="utf-8")
+    js = APP.read_text(encoding="utf-8")
+    for phrase in ["DATA INTELLIGENCE", "Secure workspace", "Understand your data."]:
+        assert phrase not in html, phrase
+        assert phrase not in js, phrase
+
+
+def test_page_heading_is_plain_or_the_dataset_name():
+    html = INDEX.read_text(encoding="utf-8")
+    assert '<h1 id="pageTitle">Data profile</h1>' in html
+    js = APP.read_text(encoding="utf-8")
+    assert re.search(r'state\.profile \? state\.profileFileName \|\| "Dataset" : "Data profile"', js)

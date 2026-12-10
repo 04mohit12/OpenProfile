@@ -520,6 +520,11 @@ function fileFormData(file) {
   return form;
 }
 
+// Page heading: the active dataset's name once one is profiled.
+function profileHeading() {
+  return state.profile ? state.profileFileName || "Dataset" : "Data profile";
+}
+
 function navigateTo(view) {
   document.querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
@@ -528,17 +533,17 @@ function navigateTo(view) {
   const pages = {
     overview: [
       "Overview",
-      "Understand your data.",
+      profileHeading(),
       "Upload a dataset to explore its structure, completeness, and quality.",
     ],
     explorer: [
       "Column explorer",
-      "Explore every field.",
+      profileHeading(),
       "Search columns and inspect the available profiling statistics.",
     ],
     upload: [
       "Upload dataset",
-      "Bring your data in.",
+      "Upload dataset",
       "Choose a supported file to begin profiling.",
     ],
   };
@@ -1473,6 +1478,9 @@ function renderResults(data, filename) {
   );
 
   el.resultFilename.textContent = filename || "Dataset";
+  if ($("breadcrumbCurrent").textContent !== "Upload dataset") {
+    $("pageTitle").textContent = profileHeading();
+  }
   el.datasetMeta.textContent =
     `${formatNumber(totalRows)} rows | ${formatNumber(totalColumns)} columns`;
 
