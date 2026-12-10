@@ -2321,7 +2321,17 @@ function renderRelationships(rel) {
     group.append(head, table);
     return group;
   };
-  for (const e of rel.exceptions) el.relDetails.append(exceptionNode(e));
+  // Exceptions under headings: ID / merge consistency, identity attributes,
+  // geography, other (OpenProfileExport.exceptionGroup).
+  const byName = new Map((state.profile?.columns || []).map((c) => [c.name, c]));
+  for (const [key, title] of OpenProfileExport.EXCEPTION_GROUPS) {
+    const items = rel.exceptions.filter((e) => OpenProfileExport.exceptionGroup(e, byName, OpenProfileRules.isIdentifierLike) === key);
+    if (!items.length) continue;
+    const head = document.createElement("div");
+    head.className = "rel-group-title rel-section-title";
+    head.textContent = `${title} (${formatNumber(items.length)})`;
+    el.relDetails.append(head, ...items.map(exceptionNode));
+  }
   const hidden = Number(rel.exceptions_hidden) || 0;
   if (hidden) {
     const more = document.createElement("div");

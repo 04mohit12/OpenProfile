@@ -388,6 +388,49 @@ def test_the_panel_lists_rows_left_out_of_relationships():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "placeholders_left_out" in js
 
+
+RULES_JS = STATIC / "lab" / "profile-rules.js"
+
+
+def exception_groups(pairs, columns):
+    """Group name for each (determinant, dependent), with the real ID check."""
+    script = (
+        "const E = require(process.argv[1]), R = require(process.argv[2]);"
+        "const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        "const byName = new Map(input.columns.map((c) => [c.name, c]));"
+        "const out = input.pairs.map(([a, b]) => E.exceptionGroup({ determinant: a, dependent: b }, byName, R.isIdentifierLike));"
+        "process.stdout.write(JSON.stringify(out));"
+    )
+    result = subprocess.run([NODE, "-e", script, str(STATIC / "profile-export.js"), str(RULES_JS)],
+                            input=json.dumps({"pairs": pairs, "columns": columns}),
+                            capture_output=True, text=True, encoding="utf-8", check=True)
+    return json.loads(result.stdout)
+
+
+def col(name, inferred="String", validation=None):
+    return {"name": name, "inferred_type": inferred, "validation_type": validation}
+
+
+@needs_node
+def test_exceptions_are_grouped_by_what_the_dependent_column_holds():
+    columns = [col("memrecno", "Identifier"), col("srcrecno", "Identifier"), col("CityCode", "Code"),
+               col("name"), col("panno"), col("email", validation="Email"), col("Mobile", validation="Phone Number"),
+               col("vcmob"), col("PhoneNo"), col("contact", "Phone Number"), col("aadhaar_no"),
+               col("City"), col("State"), col("zipcode"), col("pin", "Postal Code"), col("Geography"), col("Zone"),
+               col("district_name"), col("speciality"), col("Panel"), col("emailvalidated")]
+    pairs = [["memrecno", "srcrecno"], ["memrecno", "CityCode"],                       # both ID-like
+             ["name", "panno"], ["name", "email"], ["name", "Mobile"], ["name", "vcmob"],
+             ["name", "PhoneNo"], ["name", "contact"], ["name", "aadhaar_no"],          # identity
+             ["memrecno", "City"], ["name", "State"], ["name", "zipcode"], ["name", "pin"],
+             ["name", "Geography"], ["name", "Zone"], ["name", "district_name"],        # geography
+             ["name", "speciality"], ["name", "Panel"], ["CityCode", "name"]]          # other
+    assert exception_groups(pairs, columns) == ["id"] * 2 + ["identity"] * 7 + ["geography"] * 7 + ["other"] * 3
+
+
+def test_the_panel_groups_exceptions():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "OpenProfileExport.exceptionGroup(" in js and "OpenProfileExport.EXCEPTION_GROUPS" in js
+
 def test_overview_has_a_relationships_panel_and_the_inspector_lists_them():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert 'id="relPanel"' in html and 'id="relHeadline"' in html and 'id="relDetails"' in html

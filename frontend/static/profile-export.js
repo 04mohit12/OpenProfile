@@ -270,6 +270,42 @@
     return lines;
   }
 
+  // Panel groups for exceptions, checked in this order: both columns ID-like
+  // (ID / merge consistency), then what B holds by type or name.
+  const EXCEPTION_GROUPS = [
+    ["id", "ID / merge consistency"],
+    ["identity", "Identity attributes"],
+    ["geography", "Geography"],
+    ["other", "Other"],
+  ];
+  const IDENTITY_WORDS = ["pan", "email", "mail", "mobile", "mob", "phone", "aadhaar", "aadhar"];
+  const GEOGRAPHY_WORDS = ["state", "city", "zip", "zipcode", "pin", "pincode", "postal", "postcode",
+    "district", "country", "town", "region", "geography", "zone"];
+  const NUMBER_SUFFIXES = ["", "no", "num", "number", "nbr"];
+  const WORD_ENDINGS = ["mobile", "mob", "phone", "email", "mail"];
+
+  function columnWords(columnName) {
+    return String(columnName).replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  }
+
+  // A word matches as itself or with a number suffix ("panno", "phoneno");
+  // contact words also at the end of a word ("vcmob", "altmobile"). "panel"
+  // is not "pan".
+  function hasWord(columnName, words) {
+    return columnWords(columnName).some((t) => words.some((w) =>
+      NUMBER_SUFFIXES.some((suffix) => t === w + suffix) || (WORD_ENDINGS.includes(w) && t.endsWith(w))));
+  }
+
+  function exceptionGroup(e, byName, isIdentifierLike) {
+    const a = byName.get(e.determinant) || { name: e.determinant };
+    const b = byName.get(e.dependent) || { name: e.dependent };
+    if (isIdentifierLike(a) && isIdentifierLike(b)) return "id";
+    if (b.validation_type === "Email" || b.validation_type === "Phone Number" || b.inferred_type === "Phone Number"
+      || hasWord(b.name, IDENTITY_WORDS)) return "identity";
+    if (b.inferred_type === "Postal Code" || hasWord(b.name, GEOGRAPHY_WORDS)) return "geography";
+    return "other";
+  }
+
   // ---------------------------------------------------------------- sheet
   function sheet(profile, fileName, options = {}) {
     const show = options.showSpaces ? (text) => options.showSpaces(text).text : (text) => text;
@@ -311,7 +347,9 @@
     return { name: stem, rows, widths: WIDTHS, freezeRows: 2 };
   }
 
-  const api = { sheet, comment, keySummary, relationshipSummary, relationshipLines, coverageNote, HEADERS };
+  const api = {
+    sheet, comment, keySummary, relationshipSummary, relationshipLines, coverageNote, exceptionGroup, EXCEPTION_GROUPS, HEADERS,
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileExport = api;
 })(typeof window !== "undefined" ? window : this);
