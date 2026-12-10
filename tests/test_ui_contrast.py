@@ -52,6 +52,10 @@ def luminance(hex_colour):
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 
 
+def _css():
+    return CSS.read_text(encoding="utf-8")
+
+
 def contrast(a, b):
     la, lb = sorted((luminance(a), luminance(b)), reverse=True)
     return (la + 0.05) / (lb + 0.05)
@@ -89,13 +93,22 @@ def test_text_pairs_meet_wcag_aa(theme, fg, bg):
     assert ratio >= AA_TEXT, f"{theme}: {fg} {t[fg]} on {bg} {t[bg]} is {ratio:.2f}:1"
 
 
-@pytest.mark.parametrize("theme", ["light", "dark"])
-def test_older_token_names_follow_the_new_tokens(theme):
-    t = tokens(theme)
-    assert t["--primary"] == t["--accent"]
-    assert t["--green"] == t["--ok"]
-    assert t["--amber"] == t["--warn"]
-    assert t["--surface-soft"] == t["--sunken"]
+def test_dark_theme_only_redefines_tokens():
+    """Dark mode is the same rules with a second palette: no per-component overrides."""
+    text = re.sub(r"/\*.*?\*/", "", _css(), flags=re.S)
+    dark_selectors = [sel.strip() for sel in re.findall(r"([^{}]+)\{", text) if 'data-theme="dark"' in sel]
+    assert dark_selectors == ['html[data-theme="dark"]']
+    for body in _blocks('html[data-theme="dark"]'):
+        for line in body.strip().splitlines():
+            line = line.strip()
+            assert not line or line.startswith("--") or line == "color-scheme: dark;", line
+
+
+def test_dark_palette_defines_every_colour_token():
+    light = _declarations(_blocks(":root")[0])
+    dark = _declarations(_blocks('html[data-theme="dark"]')[0])
+    colours = {k for k, v in light.items() if v.strip().startswith("#")}
+    assert colours and colours <= set(dark), sorted(colours - set(dark))
 
 
 def test_contrast_helper_matches_known_values():
@@ -111,9 +124,6 @@ def test_no_low_contrast_greys_left_in_light_rules():
 
 
 # --- Typography -------------------------------------------------------------
-
-def _css():
-    return CSS.read_text(encoding="utf-8")
 
 
 def test_no_web_font_download():
