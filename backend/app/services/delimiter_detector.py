@@ -18,6 +18,28 @@ SUPPORTED_DELIMITERS = {
 }
 
 
+def is_single_column(sample: str, candidates: dict[str, str]) -> bool:
+    """True when no candidate delimiter splits any row of the sample.
+
+    Space is not considered: values such as "In Progress" contain spaces.
+    Quoted values may contain a delimiter ("Chennai, TN").
+    """
+
+    for delimiter in candidates:
+        if delimiter == " ":
+            continue
+
+        try:
+            reader = csv.reader(StringIO(sample), delimiter=delimiter, strict=True)
+
+            if any(len(row) > 1 for row in reader):
+                return False
+        except (csv.Error, TypeError):
+            return False
+
+    return True
+
+
 def detect_delimiter(
     text: str,
     max_rows: int = 20,
@@ -33,6 +55,7 @@ def detect_delimiter(
             "needs_confirmation": True,
             "sample_rows": 0,
             "preview_rows": [],
+            "single_column": False,
         }
 
     candidates = dict(SUPPORTED_DELIMITERS)
@@ -85,6 +108,7 @@ def detect_delimiter(
             best_row_count = len(rows)
 
     # Avoid guessing when no delimiter produces a consistent structure.
+    # A file whose rows are never split is one column, not unknown.
     if best_delimiter is None:
         return {
             "delimiter": None,
@@ -93,6 +117,7 @@ def detect_delimiter(
             "needs_confirmation": True,
             "sample_rows": len(sample_lines),
             "preview_rows": sample_lines[:PREVIEW_ROW_LIMIT],
+            "single_column": is_single_column(sample, candidates),
         }
 
     return {
@@ -102,6 +127,7 @@ def detect_delimiter(
         "needs_confirmation": best_score < 0.75,
         "sample_rows": best_row_count,
         "preview_rows": sample_lines[:PREVIEW_ROW_LIMIT],
+        "single_column": False,
     }
 
 

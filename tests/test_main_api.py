@@ -528,3 +528,51 @@ def test_upload_limits_route_caps_excel_at_general_limit(monkeypatch):
     response = client.get("/api/v1/upload-limits")
 
     assert response.json()["max_excel_upload_bytes"] == 5 * 1024 * 1024
+
+
+# ------------------------------------------------------------
+# Single-column CSV on the direct /profile/csv route
+# ------------------------------------------------------------
+
+def test_single_column_csv_profiles_as_one_column():
+    response = client.post(
+        "/api/v1/profile/csv",
+        files={"file": (
+            "single.csv",
+            b"status\nNew\nIn Progress\nClosed\nNew\n",
+            "text/csv",
+        )},
+    )
+
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["total_columns"] == 1
+    assert result["total_rows"] == 4
+    assert [c["name"] for c in result["columns"]] == ["status"]
+    assert result["delimiter_character"] is None
+
+
+def test_single_column_csv_with_leading_blank_line_and_quoted_blanks():
+    response = client.post(
+        "/api/v1/profile/csv",
+        files={"file": (
+            "completeness.csv",
+            b'\r\ncity\r\nChennai\r\n""\r\n"   "\r\n',
+            "text/csv",
+        )},
+    )
+
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["total_columns"] == 1
+    assert [c["name"] for c in result["columns"]] == ["city"]
+    assert result["total_rows"] == 3
+
+
+def test_malformed_one_field_csv_is_still_refused():
+    response = client.post(
+        "/api/v1/profile/csv",
+        files={"file": ("bad.csv", b"a\nb,c\nd\n", "text/csv")},
+    )
+
+    assert response.status_code == 400

@@ -151,3 +151,34 @@ def test_detection_returns_preview_lines_not_only_a_count():
 
 def test_empty_text_has_empty_preview():
     assert detect_delimiter("")["preview_rows"] == []
+
+
+def test_single_column_text_is_reported_as_single_column():
+    """A one-column file has no delimiter, but it is still a valid table."""
+    result = detect_delimiter("status\nNew\nIn Progress\nClosed\nNew\n")
+
+    assert result["delimiter"] is None
+    assert result["single_column"] is True
+
+
+def test_single_column_with_quoted_comma_is_single_column():
+    result = detect_delimiter('city\n"Chennai, TN"\nDelhi\n')
+
+    assert result["delimiter"] is None
+    assert result["single_column"] is True
+
+
+def test_rows_split_by_some_delimiter_are_not_single_column():
+    """One row with a comma and others without is malformed, not one column."""
+    result = detect_delimiter("a\nb,c\nd\n")
+
+    assert result["delimiter"] is None
+    assert result["single_column"] is False
+
+
+def test_detected_delimiter_is_not_single_column():
+    assert detect_delimiter("id,name\n1,A\n2,B\n")["single_column"] is False
+
+
+def test_empty_text_is_not_single_column():
+    assert detect_delimiter("")["single_column"] is False

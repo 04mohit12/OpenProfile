@@ -10,6 +10,10 @@ from backend.app.core.profiler import profile_dataframe
 
 
 
+# Unit separator: used to read a one-column file as one field per line.
+SINGLE_COLUMN_SEPARATOR = "\x1f"
+
+
 def profile_csv(file_path: str) -> dict:
     """Detect the delimiter, validate CSV rows, and profile the CSV."""
     from backend.app.services.delimiter_detector import (
@@ -23,6 +27,13 @@ def profile_csv(file_path: str) -> dict:
     )
 
     delimiter = detection.get("delimiter")
+
+    # A one-column file has no delimiter. Parse it with a character that
+    # never appears in text, so each line (quotes allowed) is one value.
+    single_column = not delimiter and detection.get("single_column")
+
+    if single_column:
+        delimiter = SINGLE_COLUMN_SEPARATOR
 
     if not delimiter:
         raise ValueError(
@@ -88,6 +99,11 @@ def profile_csv(file_path: str) -> dict:
     )
 
     result = profile_dataframe(df)
+
+    if single_column:
+        result["delimiter"] = "Single column (no delimiter detected)"
+        result["delimiter_character"] = None
+        return result
 
     delimiter_label = {
         ",": "Comma (,)",
