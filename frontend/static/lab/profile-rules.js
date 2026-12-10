@@ -297,6 +297,34 @@
       || isIdentifierName(column.name) || isCodeName(column.name);
   }
 
+  // A word matches as itself or with a number suffix ("panno", "phoneno");
+  // contact words also at the end of a word ("vcmob"). "panel" is not "pan".
+  function hasRelationshipWord(columnName, words) {
+    return nameTokens(columnName).some((t) => words.some((w) =>
+      REL_NUMBER_SUFFIXES.some((suffix) => t === w + suffix) || (REL_WORD_ENDINGS.includes(w) && t.endsWith(w))));
+  }
+
+  function isIdentityColumn(column) {
+    return column.validation_type === "Email" || column.validation_type === "Phone Number"
+      || column.inferred_type === "Phone Number" || hasRelationshipWord(column.name, REL_IDENTITY_WORDS);
+  }
+
+  function isGeographyColumn(column) {
+    return column.inferred_type === "Postal Code" || hasRelationshipWord(column.name, REL_GEOGRAPHY_WORDS);
+  }
+
+  function relationshipGroup(a, b) {
+    if (isIdentityColumn(a) && isIdentifierLike(b)) return "duplicates";
+    if (isIdentifierLike(a) && isIdentifierLike(b)) return "id";
+    if (isIdentityColumn(b)) return "identity";
+    if (isGeographyColumn(b)) return "geography";
+    return "other";
+  }
+
+  function isTendency(a, b) {
+    return (isIdentifierLike(a) || isIdentityColumn(a)) && relationshipGroup(a, b) === "geography";
+  }
+
   function combinations(items, size) {
     const out = [];
     const walk = (start, picked) => {
@@ -420,6 +448,16 @@
   const REL_MIN_GROUP_TESTED_VALUES = 2;
   const REL_RULE_LIMIT = 20;
   const REL_EXCEPTION_LIMIT = 20;
+  // Relationship groups (as profiler.py), checked in this order: an identity
+  // column A with an ID-like B (possible duplicates), both ID-like, then what
+  // B holds. An exception from an ID-like or identity A to a geography B is a
+  // tendency: a doctor's state can change.
+  const REL_GROUPS = ["duplicates", "id", "identity", "geography", "other"];
+  const REL_IDENTITY_WORDS = ["pan", "email", "mail", "mobile", "mob", "phone", "aadhaar", "aadhar"];
+  const REL_GEOGRAPHY_WORDS = ["state", "city", "zip", "zipcode", "pin", "pincode", "postal", "postcode",
+    "district", "country", "town", "region", "geography", "zone"];
+  const REL_NUMBER_SUFFIXES = ["", "no", "num", "number", "nbr"];
+  const REL_WORD_ENDINGS = ["mobile", "mob", "phone", "email", "mail"];
   const REL_EXAMPLE_LIMIT = 5;
   const REL_DETERMINANT_MAX_AVG_LENGTH = 40;
   const REL_LOW_COVERAGE_PERCENTAGE = 50;
@@ -613,15 +651,23 @@
       || (y.rows - x.rows) || byPositions(x, y));
     const fields = (f) => ({ determinant: f.determinant, dependent: f.dependent, values: f.values,
       tested_values: f.tested_values, rows: f.rows, coverage_percentage: f.coverage_percentage, low_coverage: f.low_coverage });
-    const outExceptions = [];
-    for (const e of exceptions.slice(0, REL_EXCEPTION_LIMIT)) {
-      outExceptions.push({
-        ...fields(e),
-        inconsistent_values: e.inconsistent_values,
-        consistency_percentage: roundHalfEven((e.tested_values - e.inconsistent_values) / e.tested_values * 100, 2),
-        examples: await examples(e.determinant, e.dependent),
-      });
-    }
+    const tendency = (e) => isTendency(byName.get(e.determinant), byName.get(e.dependent));
+    const tendencies = exceptions.filter(tendency);
+    const strict = exceptions.filter((e) => !tendency(e));
+    const withExamples = async (list) => {
+      const out = [];
+      for (const e of list.slice(0, REL_EXCEPTION_LIMIT)) {
+        out.push({
+          ...fields(e),
+          inconsistent_values: e.inconsistent_values,
+          consistency_percentage: roundHalfEven((e.tested_values - e.inconsistent_values) / e.tested_values * 100, 2),
+          examples: await examples(e.determinant, e.dependent),
+        });
+      }
+      return out;
+    };
+    const outExceptions = await withExamples(strict);
+    const outTendencies = await withExamples(tendencies);
     return {
       rows_checked: rowsChecked,
       columns_considered: considered,
@@ -631,7 +677,9 @@
       same_information: groups,
       rules: rules.slice(0, REL_RULE_LIMIT).map(fields),
       exceptions: outExceptions,
-      exceptions_hidden: Math.max(0, exceptions.length - REL_EXCEPTION_LIMIT),
+      exceptions_hidden: Math.max(0, strict.length - REL_EXCEPTION_LIMIT),
+      tendencies: outTendencies,
+      tendencies_hidden: Math.max(0, tendencies.length - REL_EXCEPTION_LIMIT),
     };
   }
 
@@ -646,7 +694,8 @@
     KEY_NEAR_PERCENTAGE, KEY_NEAR_PAIR_CHECKS, KEY_NEAR_EXAMPLES, KEY_TEXT_MAX_AVG_LENGTH, KEY_EXCLUDED_TYPES,
     isKeyCandidate, isIdentifierLike, findKeys,
     REL_MAX_COLUMNS, REL_SAMPLE_ROWS, REL_SECOND_SAMPLE_ROWS, REL_EXCEPTION_PERCENTAGE, REL_RULE_LIMIT,
-    REL_EXCEPTION_LIMIT, REL_EXAMPLE_LIMIT, REL_DETERMINANT_MAX_AVG_LENGTH, REL_EVIDENCE_FACTOR, REL_MIN_TESTED_VALUES,
+    REL_EXCEPTION_LIMIT, REL_GROUPS, REL_IDENTITY_WORDS, REL_GEOGRAPHY_WORDS, REL_NUMBER_SUFFIXES, REL_WORD_ENDINGS,
+    relationshipGroup, isTendency, REL_EXAMPLE_LIMIT, REL_DETERMINANT_MAX_AVG_LENGTH, REL_EVIDENCE_FACTOR, REL_MIN_TESTED_VALUES,
     REL_MIN_GROUP_TESTED_VALUES, REL_LOW_COVERAGE_PERCENTAGE, REL_COPY_MIN_ROWS, REL_COPY_MIN_VALUES,
     REL_DUMMY_WORDS, REL_REPEATED_DIGIT_MIN, REL_DUMMY_PATTERN, REL_REPEATED_DIGIT_PATTERN, isRelationshipPlaceholder,
     copyTypeFamily, copyTypesCompatible,

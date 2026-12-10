@@ -1743,7 +1743,9 @@ def test_a_few_inconsistent_values_make_a_rule_with_exceptions():
     data["region"][1] = "r0"            # code 000: R0 twice, r0 once (case counts)
     rel = relationships_of(pl.DataFrame(data))
     assert ("branch_code", "region") not in rule_pairs(rel)
-    ex = rel["exceptions"][0]
+    # an ID-like code to a geography column: listed as a tendency
+    assert rel["exceptions"] == []
+    ex = rel["tendencies"][0]
     assert (ex["determinant"], ex["dependent"]) == ("branch_code", "region")
     assert (ex["values"], ex["tested_values"], ex["rows"]) == (40, 40, 120)
     assert ex["inconsistent_values"] == 1
@@ -2067,3 +2069,73 @@ def test_a_single_repeated_value_does_not_make_a_group():
         data["txn_no"].append(str(len(data["txn_no"])))
     rel = relationships_of(pl.DataFrame(data))
     assert all(not ({"addr", "loc"} <= set(group)) for group in rel["same_information"])
+
+
+# Relationship groups (panel headings, and the tendency rule): checked in
+# order: identity A with ID-like B, both ID-like, identity B, geography B.
+def col(name, inferred="String", validation=None):
+    return {"name": name, "inferred_type": inferred, "validation_type": validation}
+
+
+GROUP_CASES = [
+    (col("panno"), col("mdmid", "Identifier"), "duplicates"),
+    (col("email", validation="Email"), col("legacycode", "Code"), "duplicates"),
+    (col("vcmob"), col("doctor_id"), "duplicates"),
+    (col("memrecno", "Identifier"), col("srcrecno", "Identifier"), "id"),
+    (col("memrecno", "Identifier"), col("CityCode", "Code"), "id"),
+    (col("name"), col("panno"), "identity"), (col("email"), col("pan"), "identity"),
+    (col("name"), col("Mobile", validation="Phone Number"), "identity"), (col("name"), col("vcmob"), "identity"),
+    (col("name"), col("PhoneNo"), "identity"), (col("name"), col("contact", "Phone Number"), "identity"),
+    (col("name"), col("aadhaar_no"), "identity"), (col("mdmid", "Identifier"), col("pan"), "identity"),
+    (col("memrecno", "Identifier"), col("City"), "geography"), (col("name"), col("State"), "geography"),
+    (col("name"), col("zipcode"), "geography"), (col("name"), col("pin", "Postal Code"), "geography"),
+    (col("name"), col("Geography"), "geography"), (col("name"), col("Zone"), "geography"),
+    (col("name"), col("district_name"), "geography"), (col("pan"), col("state"), "geography"),
+    (col("name"), col("speciality"), "other"), (col("name"), col("Panel"), "other"),
+    (col("CityCode", "Code"), col("name"), "other"), (col("pan"), col("name"), "other"),
+]
+
+
+@pytest.mark.parametrize("a, b, group", GROUP_CASES)
+def test_relationship_group(a, b, group):
+    assert profiler_module.relationship_group(a, b) == group
+
+
+# A tendency: an exception from an ID-like or identity column A to a
+# geography column B (a doctor's state can change), however many rows.
+def tendency_table(a_name="doctor_id", b_name="state", rows_per_value=5):
+    ids = [i for i in range(600) for _ in range(rows_per_value)]
+    b = [f"S{i % 10}" for i in ids]
+    for row, i in enumerate(ids):
+        if i % 50 == 0 and row % rows_per_value == 1:
+            b[row] = f"S{(i + 1) % 10}"
+    prefix = "ABCDE" if a_name == "pan" else "D"
+    return pl.DataFrame({a_name: [f"{prefix}{i:05d}" for i in ids], b_name: b,
+                         "visit_no": [str(r) for r in range(len(ids))]})
+
+
+def pairs_of(items):
+    return [(e["determinant"], e["dependent"]) for e in items]
+
+
+@pytest.mark.parametrize("a_name", ["doctor_id", "pan"])
+def test_an_id_or_identity_to_geography_exception_is_a_tendency(a_name):
+    rel = relationships_of(tendency_table(a_name))
+    assert (a_name, "state") not in pairs_of(rel["exceptions"])
+    tendency = next(e for e in rel["tendencies"] if (e["determinant"], e["dependent"]) == (a_name, "state"))
+    assert (tendency["tested_values"], tendency["inconsistent_values"], tendency["rows"]) == (600, 12, 3000)
+    assert tendency["consistency_percentage"] == 98.0 and tendency["examples"]
+    assert rel["tendencies_hidden"] == 0
+
+
+@pytest.mark.parametrize("a_name, b_name", [("city", "state"), ("doctor_id", "speciality")])
+def test_other_exceptions_stay_exceptions(a_name, b_name):
+    rel = relationships_of(tendency_table(a_name, b_name))
+    assert (a_name, b_name) in pairs_of(rel["exceptions"])
+    assert rel["tendencies"] == []
+
+
+def test_tendencies_are_limited_and_counted(monkeypatch):
+    monkeypatch.setattr(profiler_module, "REL_EXCEPTION_LIMIT", 0)
+    rel = relationships_of(tendency_table())
+    assert rel["tendencies"] == [] and rel["tendencies_hidden"] >= 1

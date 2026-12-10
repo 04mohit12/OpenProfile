@@ -2321,11 +2321,11 @@ function renderRelationships(rel) {
     group.append(head, table);
     return group;
   };
-  // Exceptions under headings: ID / merge consistency, identity attributes,
-  // geography, other (OpenProfileExport.exceptionGroup).
+  // Exceptions under headings: possible duplicates, ID / merge consistency,
+  // identity attributes, geography, other (OpenProfileRules.relationshipGroup).
   const byName = new Map((state.profile?.columns || []).map((c) => [c.name, c]));
   for (const [key, title] of OpenProfileExport.EXCEPTION_GROUPS) {
-    const items = rel.exceptions.filter((e) => OpenProfileExport.exceptionGroup(e, byName, OpenProfileRules.isIdentifierLike) === key);
+    const items = rel.exceptions.filter((e) => OpenProfileExport.exceptionGroup(e, byName, OpenProfileRules.relationshipGroup) === key);
     if (!items.length) continue;
     const head = document.createElement("div");
     head.className = "rel-group-title rel-section-title";
@@ -2339,6 +2339,29 @@ function renderRelationships(rel) {
     more.textContent = `${formatNumber(hidden)} more ${hidden === 1 ? "rule" : "rules"} with exceptions not listed ` +
       "(listed first: rules between two ID columns, then the most consistent)";
     el.relDetails.append(more);
+  }
+
+  // Tendencies: an ID-like column seen on few rows per value, with a column of
+  // few values; collapsed, each line opens to its examples like an exception.
+  const tendencies = rel.tendencies || [];
+  if (tendencies.length) {
+    const section = document.createElement("details");
+    section.className = "rel-group rel-tendencies";
+    const title = document.createElement("summary");
+    title.className = "rel-group-title rel-section-title";
+    const total = tendencies.length + (Number(rel.tendencies_hidden) || 0);
+    title.textContent = `Mostly consistent (tendencies) (${formatNumber(total)})`;
+    title.title = "An ID column seen on fewer than 3 rows per value on average, with a column of 50 or fewer values: " +
+      "too few rows per value to call the exceptions errors.";
+    section.append(title, ...tendencies.map(exceptionNode));
+    const tendenciesHidden = Number(rel.tendencies_hidden) || 0;
+    if (tendenciesHidden) {
+      const more = document.createElement("div");
+      more.className = "rel-group-title";
+      more.textContent = `${formatNumber(tendenciesHidden)} more not listed`;
+      section.append(more);
+    }
+    el.relDetails.append(section);
   }
 }
 

@@ -443,7 +443,8 @@ def test_browser_key_search_matches_python_when_limits_are_hit(monkeypatch, trip
 # the same answer as profiler.calculate_relationships.
 # --------------------------------------------------
 
-REL_FIELDS = ("name", "inferred_type", "null_count", "blank_count", "trimmed_distinct_count", "avg_length")
+REL_FIELDS = ("name", "inferred_type", "validation_type", "null_count", "blank_count", "trimmed_distinct_count",
+              "avg_length")
 
 FIND_RELATIONSHIPS_JS = """
 const missing = (v) => v === null || v === undefined || rules.isRelationshipPlaceholder(v);
@@ -611,14 +612,41 @@ def test_relationship_constants_match_python():
                  " rules.REL_EXAMPLE_LIMIT, rules.REL_DETERMINANT_MAX_AVG_LENGTH, rules.REL_EVIDENCE_FACTOR,"
                  " rules.REL_MIN_TESTED_VALUES, rules.REL_MIN_GROUP_TESTED_VALUES, rules.REL_LOW_COVERAGE_PERCENTAGE,"
                  " rules.REL_COPY_MIN_ROWS, rules.REL_COPY_MIN_VALUES, rules.REL_DUMMY_WORDS,"
-                 " rules.REL_REPEATED_DIGIT_MIN, rules.REL_DUMMY_PATTERN, rules.REL_REPEATED_DIGIT_PATTERN];", None)
+                 " rules.REL_REPEATED_DIGIT_MIN, rules.REL_DUMMY_PATTERN, rules.REL_REPEATED_DIGIT_PATTERN,"
+                 " rules.REL_IDENTITY_WORDS, rules.REL_GEOGRAPHY_WORDS, rules.REL_NUMBER_SUFFIXES,"
+                 " rules.REL_WORD_ENDINGS, rules.REL_GROUPS];", None)
     assert got == [profiler.REL_MAX_COLUMNS, profiler.REL_SAMPLE_ROWS, profiler.REL_SECOND_SAMPLE_ROWS,
                    profiler.REL_EXCEPTION_PERCENTAGE, profiler.REL_RULE_LIMIT, profiler.REL_EXCEPTION_LIMIT,
                    profiler.REL_EXAMPLE_LIMIT, profiler.REL_DETERMINANT_MAX_AVG_LENGTH,
                    profiler.REL_EVIDENCE_FACTOR, profiler.REL_MIN_TESTED_VALUES,
                    profiler.REL_MIN_GROUP_TESTED_VALUES, profiler.REL_LOW_COVERAGE_PERCENTAGE,
                    profiler.REL_COPY_MIN_ROWS, profiler.REL_COPY_MIN_VALUES, list(profiler.REL_DUMMY_WORDS),
-                   profiler.REL_REPEATED_DIGIT_MIN, profiler.REL_DUMMY_PATTERN, profiler.REL_REPEATED_DIGIT_PATTERN]
+                   profiler.REL_REPEATED_DIGIT_MIN, profiler.REL_DUMMY_PATTERN, profiler.REL_REPEATED_DIGIT_PATTERN,
+                   list(profiler.REL_IDENTITY_WORDS), list(profiler.REL_GEOGRAPHY_WORDS),
+                   list(profiler.REL_NUMBER_SUFFIXES), list(profiler.REL_WORD_ENDINGS), list(profiler.REL_GROUPS)]
+
+
+# Group names checked in both engines: separators, camelCase, number
+# suffixes, contact words at the end, look-alikes ("Panel", "pinned").
+GROUP_NAMES = [
+    ("mdmid", "Identifier"), ("legacycode", "Code"), ("CityCode", "Code"), ("doctor_id", "String"),
+    ("panno", "String"), ("PAN_No", "String"), ("pan", "String"), ("Panel", "String"), ("email", "Email"),
+    ("vcemail", "String"), ("e-mail", "String"), ("MobileNumber", "String"), ("vcmob", "String"),
+    ("altPhoneNbr", "String"), ("contact", "Phone Number"), ("aadhar", "String"), ("Aadhaar Num", "String"),
+    ("state", "String"), ("City", "String"), ("zipcode", "Postal Code"), ("pinned", "String"),
+    ("PinCode", "String"), ("district_name", "String"), ("Geography", "String"), ("zone", "String"),
+    ("speciality", "String"), ("name", "String"), ("visit_no", "String"),
+]
+
+
+@needs_node
+def test_relationship_groups_match_python():
+    columns = [{"name": n, "inferred_type": t if t not in ("Email",) else "String",
+                "validation_type": "Email" if t == "Email" else None} for n, t in GROUP_NAMES]
+    got = run_js("return input.flatMap((a) => input.map((b) => rules.relationshipGroup(a, b)));", columns)
+    expected = [profiler.relationship_group(a, b) for a in columns for b in columns]
+    assert got == expected
+    assert set(expected) == {"duplicates", "id", "identity", "geography", "other"}
 
 
 RELATIONSHIP_PLACEHOLDER_SAMPLES = [
@@ -741,6 +769,17 @@ def edge_relationship_tables():
     data["vcmob"] = [m if i % 10 == 0 else None for i, m in enumerate(data["mobile"])]
     data["vcmob"][20] = "0000000000"
     tables.append(data)
+    # ID or identity -> geography: tendency; city -> state, ID -> speciality
+    # and pan -> ID (possible duplicates) stay exceptions
+    for a_name, b_name in (("doctor_id", "state"), ("panno", "state"), ("city", "state"),
+                           ("doctor_id", "speciality"), ("panno", "mdmid")):
+        ids = [i for i in range(600) for _ in range(5)]
+        b = [f"S{i % 10}" for i in ids]
+        for row, i in enumerate(ids):
+            if i % 50 == 0 and row % 5 == 1:
+                b[row] = f"S{(i + 1) % 10}"
+        tables.append({a_name: [f"A{i:05d}" for i in ids], b_name: b,
+                       "visit_no": [str(r) for r in range(len(ids))]})
     for share in (2, 10):                      # district filled on 2 or 10 of 20 rows per code
         data = branches(rows_per_code=20)
         data["district"] = [f"D{int(c) % 10}" if i % 20 < share else None for i, c in enumerate(data["branch_code"])]
@@ -761,6 +800,8 @@ def test_browser_relationships_match_python_on_edge_tables():
     assert any(e["exceptions_hidden"] for e in expected)
     assert [c["column"] for e in expected for c in e["copies"]] == ["vcmob", "vcmob2", "vcmob"]
     assert any(e["placeholders_left_out"] for e in expected)
+    assert [(t["determinant"], t["dependent"]) for e in expected for t in e["tendencies"]] \
+        == [("branch_code", "region"), ("doctor_id", "state"), ("panno", "state")]
 
 
 # ---------------------------------------------------------------------------

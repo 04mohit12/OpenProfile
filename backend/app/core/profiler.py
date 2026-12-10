@@ -1305,6 +1305,18 @@ REL_MIN_TESTED_VALUES = 5
 REL_MIN_GROUP_TESTED_VALUES = 2
 REL_RULE_LIMIT = 20
 REL_EXCEPTION_LIMIT = 20
+# Relationship groups (panel headings), checked in this order: an identity
+# column A with an ID-like B (possible duplicates: one identity, several
+# IDs), both ID-like (ID / merge consistency), then what B holds: identity
+# attributes, geography, other. An exception from an ID-like or identity A to
+# a geography B is a tendency (mostly consistent): a doctor's state can
+# change. Tendencies are listed apart, limited like the exceptions.
+REL_GROUPS = ("duplicates", "id", "identity", "geography", "other")
+REL_IDENTITY_WORDS = ("pan", "email", "mail", "mobile", "mob", "phone", "aadhaar", "aadhar")
+REL_GEOGRAPHY_WORDS = ("state", "city", "zip", "zipcode", "pin", "pincode", "postal", "postcode",
+                       "district", "country", "town", "region", "geography", "zone")
+REL_NUMBER_SUFFIXES = ("", "no", "num", "number", "nbr")
+REL_WORD_ENDINGS = ("mobile", "mob", "phone", "email", "mail")
 REL_EXAMPLE_LIMIT = 5
 REL_DETERMINANT_MAX_AVG_LENGTH = 40
 # A rule found where B is filled on under this share of the rows with A says
@@ -1433,6 +1445,41 @@ def has_evidence(rows: int, a_squares: int, ab_squares: int, b_squares: int) -> 
     return pairs2 * (rows * rows - b_squares) >= (
         REL_EVIDENCE_FACTOR * max(disagreeing2, 2) * rows * rows
     )
+
+
+def _has_relationship_word(column_name: str, words: tuple[str, ...]) -> bool:
+    """A word as itself or with a number suffix ("panno"); contact words also
+    at the end of a word ("vcmob"). "panel" is not "pan"."""
+    return any(
+        any(t == w + suffix for suffix in REL_NUMBER_SUFFIXES) or (w in REL_WORD_ENDINGS and t.endswith(w))
+        for t in name_tokens(column_name) for w in words
+    )
+
+
+def is_identity_column(column: dict[str, Any]) -> bool:
+    return (column.get("validation_type") in ("Email", "Phone Number")
+            or column["inferred_type"] == "Phone Number"
+            or _has_relationship_word(column["name"], REL_IDENTITY_WORDS))
+
+
+def is_geography_column(column: dict[str, Any]) -> bool:
+    return column["inferred_type"] == "Postal Code" or _has_relationship_word(column["name"], REL_GEOGRAPHY_WORDS)
+
+
+def relationship_group(a: dict[str, Any], b: dict[str, Any]) -> str:
+    if is_identity_column(a) and is_identifier_like(b):
+        return "duplicates"
+    if is_identifier_like(a) and is_identifier_like(b):
+        return "id"
+    if is_identity_column(b):
+        return "identity"
+    if is_geography_column(b):
+        return "geography"
+    return "other"
+
+
+def is_tendency(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    return (is_identifier_like(a) or is_identity_column(a)) and relationship_group(a, b) == "geography"
 
 
 def calculate_relationships(
@@ -1575,9 +1622,16 @@ def calculate_relationships(
         Fraction(e["inconsistent_values"], e["tested_values"]), -e["rows"],
         position[e["determinant"]], position[e["dependent"]],
     ))
+    def tendency(e: dict[str, Any]) -> bool:
+        return is_tendency(by_name[e["determinant"]], by_name[e["dependent"]])
+
+    tendencies = [e for e in exceptions if tendency(e)]
+    exceptions = [e for e in exceptions if not tendency(e)]
     exceptions_hidden = max(0, len(exceptions) - REL_EXCEPTION_LIMIT)
+    tendencies_hidden = max(0, len(tendencies) - REL_EXCEPTION_LIMIT)
     exceptions = exceptions[:REL_EXCEPTION_LIMIT]
-    for e in exceptions:
+    tendencies = tendencies[:REL_EXCEPTION_LIMIT]
+    for e in exceptions + tendencies:
         e["consistency_percentage"] = round(
             (e["tested_values"] - e["inconsistent_values"]) / e["tested_values"] * 100, 2
         )
@@ -1598,6 +1652,11 @@ def calculate_relationships(
             for e in exceptions
         ],
         "exceptions_hidden": exceptions_hidden,
+        "tendencies": [
+            {k: e[k] for k in fields + ("inconsistent_values", "consistency_percentage", "examples")}
+            for e in tendencies
+        ],
+        "tendencies_hidden": tendencies_hidden,
     }
 
 

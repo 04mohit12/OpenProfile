@@ -221,6 +221,12 @@
       parts.push(plural(rel.exceptions.length + hidden, "rule with exceptions", "rules with exceptions") +
         (hidden ? ` (${n(rel.exceptions.length)} listed)` : ""));
     }
+    const tendencies = rel.tendencies || [];
+    const tendenciesHidden = Number(rel.tendencies_hidden) || 0;
+    if (tendencies.length) {
+      parts.push(plural(tendencies.length + tendenciesHidden, "tendency", "tendencies") + " (mostly consistent)" +
+        (tendenciesHidden ? ` (${n(tendencies.length)} listed)` : ""));
+    }
     if (!parts.length) return null;
     let text = `Relationships: ${parts.join(", ")}`;
     if (!rel.search_complete) text += ` (first ${n(rel.columns_considered.length)} columns checked)`;
@@ -251,18 +257,22 @@
           `Every ${r.determinant} has one ${name} (${n(r.tested_values)} values checked)${coverageNote(r)}`]);
       }
     }
-    for (const e of rel.exceptions) {
-      if (e.dependent !== name) continue;
+    const exceptionLine = (e, label) => {
       const examples = e.examples.map((x) => `${show(x.value)} : ` +
         x.dependents.map((d) => `${show(d.value)} \u00d7${n(d.rows)}`).join(", ")).join("\n");
-      lines.push([`Depends on ${e.determinant}`,
+      lines.push([`${label} ${e.determinant}`,
         `${n(e.tested_values - e.inconsistent_values)} of ${n(e.tested_values)} ${e.determinant} values have one ${name} ` +
         `(${e.consistency_percentage}%)${coverageNote(e)}; ${n(e.inconsistent_values)} ${Number(e.inconsistent_values) === 1 ? "has" : "have"} more than one:\n` +
         examples]);
-    }
+    };
+    for (const e of rel.exceptions) if (e.dependent === name) exceptionLine(e, "Depends on");
+    // Tendencies: mostly consistent, too few rows per value to call a rule.
+    const tendencies = rel.tendencies || [];
+    for (const e of tendencies) if (e.dependent === name) exceptionLine(e, "Tends to depend on");
     const decides = [
       ...rel.rules.filter((r) => r.determinant === name).map((r) => r.dependent),
       ...rel.exceptions.filter((e) => e.determinant === name).map((e) => `${e.dependent} (with exceptions)`),
+      ...tendencies.filter((e) => e.determinant === name).map((e) => `${e.dependent} (tendency)`),
     ];
     if (decides.length) lines.push(["Determines", decides.join(", ")]);
     const left = (rel.placeholders_left_out || []).find((x) => x.column === name);
@@ -270,40 +280,20 @@
     return lines;
   }
 
-  // Panel groups for exceptions, checked in this order: both columns ID-like
-  // (ID / merge consistency), then what B holds by type or name.
+  // Panel groups for exceptions, in this order. The group of each exception
+  // comes from the rules (OpenProfileRules.relationshipGroup, as profiler.py).
   const EXCEPTION_GROUPS = [
+    ["duplicates", "Possible duplicates (one identity, several IDs)"],
     ["id", "ID / merge consistency"],
     ["identity", "Identity attributes"],
     ["geography", "Geography"],
     ["other", "Other"],
   ];
-  const IDENTITY_WORDS = ["pan", "email", "mail", "mobile", "mob", "phone", "aadhaar", "aadhar"];
-  const GEOGRAPHY_WORDS = ["state", "city", "zip", "zipcode", "pin", "pincode", "postal", "postcode",
-    "district", "country", "town", "region", "geography", "zone"];
-  const NUMBER_SUFFIXES = ["", "no", "num", "number", "nbr"];
-  const WORD_ENDINGS = ["mobile", "mob", "phone", "email", "mail"];
 
-  function columnWords(columnName) {
-    return String(columnName).replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  }
-
-  // A word matches as itself or with a number suffix ("panno", "phoneno");
-  // contact words also at the end of a word ("vcmob", "altmobile"). "panel"
-  // is not "pan".
-  function hasWord(columnName, words) {
-    return columnWords(columnName).some((t) => words.some((w) =>
-      NUMBER_SUFFIXES.some((suffix) => t === w + suffix) || (WORD_ENDINGS.includes(w) && t.endsWith(w))));
-  }
-
-  function exceptionGroup(e, byName, isIdentifierLike) {
+  function exceptionGroup(e, byName, relationshipGroup) {
     const a = byName.get(e.determinant) || { name: e.determinant };
     const b = byName.get(e.dependent) || { name: e.dependent };
-    if (isIdentifierLike(a) && isIdentifierLike(b)) return "id";
-    if (b.validation_type === "Email" || b.validation_type === "Phone Number" || b.inferred_type === "Phone Number"
-      || hasWord(b.name, IDENTITY_WORDS)) return "identity";
-    if (b.inferred_type === "Postal Code" || hasWord(b.name, GEOGRAPHY_WORDS)) return "geography";
-    return "other";
+    return relationshipGroup(a, b);
   }
 
   // ---------------------------------------------------------------- sheet

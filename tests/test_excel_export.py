@@ -285,7 +285,7 @@ def relationship_summary(rel):
 @needs_node
 def test_summary_note_counts_relationships():
     note = export(branch_profile(wrong_region=True))["C1"].value
-    assert "Relationships: 1 group of columns with the same information, 1 rule with exceptions" in note
+    assert "Relationships: 1 group of columns with the same information, 1 tendency (mostly consistent)" in note
 
 
 @needs_node
@@ -314,13 +314,13 @@ def test_relationship_summary_counts_hidden_exceptions():
 
 @needs_node
 def test_dependent_column_block_names_the_rule_and_its_exceptions():
-    ws = export(branch_profile(wrong_region=True))
-    assert check_rows(ws, "region", "Depends on branch_code") == [
+    ws = export(branch_profile(wrong_region=True))   # an ID-like code to geography: a tendency
+    assert check_rows(ws, "region", "Tends to depend on branch_code") == [
         "39 of 40 branch_code values have one region (97.5%); 1 has more than one:\n"
         "000 : R0 ×2, r0 ×1"]
     assert check_rows(ws, "branch_name", "Same information as") == ["branch_code"]
     assert check_rows(ws, "branch_code", "Same information as") == ["branch_name"]
-    assert check_rows(ws, "branch_code", "Determines") == ["region (with exceptions)"]
+    assert check_rows(ws, "branch_code", "Determines") == ["region (tendency)"]
 
 
 @needs_node
@@ -398,7 +398,7 @@ def exception_groups(pairs, columns):
         "const E = require(process.argv[1]), R = require(process.argv[2]);"
         "const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
         "const byName = new Map(input.columns.map((c) => [c.name, c]));"
-        "const out = input.pairs.map(([a, b]) => E.exceptionGroup({ determinant: a, dependent: b }, byName, R.isIdentifierLike));"
+        "const out = input.pairs.map(([a, b]) => E.exceptionGroup({ determinant: a, dependent: b }, byName, R.relationshipGroup));"
         "process.stdout.write(JSON.stringify(out));"
     )
     result = subprocess.run([NODE, "-e", script, str(STATIC / "profile-export.js"), str(RULES_JS)],
@@ -412,24 +412,75 @@ def col(name, inferred="String", validation=None):
 
 
 @needs_node
-def test_exceptions_are_grouped_by_what_the_dependent_column_holds():
+def test_exceptions_are_grouped_by_what_the_columns_hold():
     columns = [col("memrecno", "Identifier"), col("srcrecno", "Identifier"), col("CityCode", "Code"),
                col("name"), col("panno"), col("email", validation="Email"), col("Mobile", validation="Phone Number"),
                col("vcmob"), col("PhoneNo"), col("contact", "Phone Number"), col("aadhaar_no"),
                col("City"), col("State"), col("zipcode"), col("pin", "Postal Code"), col("Geography"), col("Zone"),
                col("district_name"), col("speciality"), col("Panel"), col("emailvalidated")]
-    pairs = [["memrecno", "srcrecno"], ["memrecno", "CityCode"],                       # both ID-like
+    pairs = [["panno", "memrecno"], ["email", "CityCode"], ["vcmob", "srcrecno"],     # identity -> ID
+             ["memrecno", "srcrecno"], ["memrecno", "CityCode"],                       # both ID-like
              ["name", "panno"], ["name", "email"], ["name", "Mobile"], ["name", "vcmob"],
              ["name", "PhoneNo"], ["name", "contact"], ["name", "aadhaar_no"],          # identity
              ["memrecno", "City"], ["name", "State"], ["name", "zipcode"], ["name", "pin"],
              ["name", "Geography"], ["name", "Zone"], ["name", "district_name"],        # geography
              ["name", "speciality"], ["name", "Panel"], ["CityCode", "name"]]          # other
-    assert exception_groups(pairs, columns) == ["id"] * 2 + ["identity"] * 7 + ["geography"] * 7 + ["other"] * 3
+    assert exception_groups(pairs, columns) == ["duplicates"] * 3 + ["id"] * 2 + ["identity"] * 7 + ["geography"] * 7 + ["other"] * 3
 
 
 def test_the_panel_groups_exceptions():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "OpenProfileExport.exceptionGroup(" in js and "OpenProfileExport.EXCEPTION_GROUPS" in js
+    assert "OpenProfileRules.relationshipGroup" in js
+
+
+@needs_node
+def test_possible_duplicates_is_the_first_group():
+    script = ("const E = require(process.argv[1]);"
+              "process.stdout.write(JSON.stringify(E.EXCEPTION_GROUPS));")
+    result = subprocess.run([NODE, "-e", script, str(STATIC / "profile-export.js")],
+                            capture_output=True, text=True, encoding="utf-8", check=True)
+    assert json.loads(result.stdout) == [
+        ["duplicates", "Possible duplicates (one identity, several IDs)"], ["id", "ID / merge consistency"],
+        ["identity", "Identity attributes"], ["geography", "Geography"], ["other", "Other"]]
+
+
+def tendency_profile():
+    ids = [i for i in range(3000) for _ in range(2)]
+    state = [f"S{i % 10}" for i in ids]
+    for row, i in enumerate(ids):
+        if i % 100 == 0 and row % 2 == 1:
+            state[row] = f"S{(i + 1) % 10}"
+    return profile_dataframe(pl.DataFrame({"doctor_id": [f"D{i:05d}" for i in ids], "state": state,
+                                           "visit_no": [str(r) for r in range(len(ids))]}))
+
+
+@needs_node
+def test_a_tendency_is_counted_apart_and_marked_in_the_export():
+    profile = tendency_profile()
+    assert [(t["determinant"], t["dependent"]) for t in profile["relationships"]["tendencies"]] \
+        == [("doctor_id", "state")]
+    ws = export(profile)
+    assert "1 tendency (mostly consistent)" in ws["C1"].value
+    assert "rule with exceptions" not in ws["C1"].value
+    [line] = check_rows(ws, "state", "Tends to depend on doctor_id")
+    assert line.startswith("2,970 of 3,000 doctor_id values have one state (99%); 30 have more than one:\n")
+    assert check_rows(ws, "doctor_id", "Determines") == ["state (tendency)"]
+
+
+@needs_node
+def test_relationship_summary_counts_hidden_tendencies():
+    t = {"determinant": "a", "dependent": "b", "values": 5, "tested_values": 5, "rows": 10,
+         "inconsistent_values": 1, "consistency_percentage": 80.0, "examples": []}
+    base = {"rows_checked": 10, "columns_considered": ["a", "b"], "search_complete": True,
+            "same_information": [], "rules": [], "exceptions": []}
+    assert relationship_summary({**base, "tendencies": [t, t], "tendencies_hidden": 3}) \
+        == "Relationships: 5 tendencies (mostly consistent) (2 listed)"
+
+
+def test_the_panel_has_a_collapsed_tendencies_section():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "Mostly consistent (tendencies)" in js and "rel.tendencies" in js
 
 def test_overview_has_a_relationships_panel_and_the_inspector_lists_them():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
