@@ -1317,6 +1317,12 @@ REL_GEOGRAPHY_WORDS = ("state", "city", "zip", "zipcode", "pin", "pincode", "pos
                        "district", "country", "town", "region", "geography", "zone")
 REL_NUMBER_SUFFIXES = ("", "no", "num", "number", "nbr")
 REL_WORD_ENDINGS = ("mobile", "mob", "phone", "email", "mail")
+# Fixed-location entities: their ID to geography is never a tendency (a
+# branch does not move). A name word is one of these, alone or joined with an
+# ID suffix ("branchid", "storeno"); "consolidated" is not "sol".
+REL_LOCATION_WORDS = ("branch", "outlet", "sol", "store", "shop", "site", "plant", "office", "warehouse",
+                      "depot", "hospital", "clinic", "pharmacy", "location", "premise")
+REL_LOCATION_SUFFIXES = ("", "id", "code", "no", "num", "number", "nbr")
 REL_EXAMPLE_LIMIT = 5
 REL_DETERMINANT_MAX_AVG_LENGTH = 40
 # A rule found where B is filled on under this share of the rows with A says
@@ -1478,8 +1484,14 @@ def relationship_group(a: dict[str, Any], b: dict[str, Any]) -> str:
     return "other"
 
 
+def is_location_entity(column: dict[str, Any]) -> bool:
+    return any(t == w + suffix for t in name_tokens(column["name"])
+               for w in REL_LOCATION_WORDS for suffix in REL_LOCATION_SUFFIXES)
+
+
 def is_tendency(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    return (is_identifier_like(a) or is_identity_column(a)) and relationship_group(a, b) == "geography"
+    return ((is_identifier_like(a) or is_identity_column(a)) and not is_location_entity(a)
+            and relationship_group(a, b) == "geography")
 
 
 def calculate_relationships(

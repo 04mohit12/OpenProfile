@@ -285,7 +285,7 @@ def relationship_summary(rel):
 @needs_node
 def test_summary_note_counts_relationships():
     note = export(branch_profile(wrong_region=True))["C1"].value
-    assert "Relationships: 1 group of columns with the same information, 1 tendency (mostly consistent)" in note
+    assert "Relationships: 1 group of columns with the same information, 1 rule with exceptions" in note
 
 
 @needs_node
@@ -314,13 +314,13 @@ def test_relationship_summary_counts_hidden_exceptions():
 
 @needs_node
 def test_dependent_column_block_names_the_rule_and_its_exceptions():
-    ws = export(branch_profile(wrong_region=True))   # an ID-like code to geography: a tendency
-    assert check_rows(ws, "region", "Tends to depend on branch_code") == [
+    ws = export(branch_profile(wrong_region=True))
+    assert check_rows(ws, "region", "Depends on branch_code") == [
         "39 of 40 branch_code values have one region (97.5%); 1 has more than one:\n"
         "000 : R0 ×2, r0 ×1"]
     assert check_rows(ws, "branch_name", "Same information as") == ["branch_code"]
     assert check_rows(ws, "branch_code", "Same information as") == ["branch_name"]
-    assert check_rows(ws, "branch_code", "Determines") == ["region (tendency)"]
+    assert check_rows(ws, "branch_code", "Determines") == ["region (with exceptions)"]
 
 
 @needs_node

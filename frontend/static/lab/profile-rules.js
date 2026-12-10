@@ -321,8 +321,14 @@
     return "other";
   }
 
+  function isLocationEntity(column) {
+    return nameTokens(column.name).some((t) => REL_LOCATION_WORDS.some((w) =>
+      REL_LOCATION_SUFFIXES.some((suffix) => t === w + suffix)));
+  }
+
   function isTendency(a, b) {
-    return (isIdentifierLike(a) || isIdentityColumn(a)) && relationshipGroup(a, b) === "geography";
+    return (isIdentifierLike(a) || isIdentityColumn(a)) && !isLocationEntity(a)
+      && relationshipGroup(a, b) === "geography";
   }
 
   function combinations(items, size) {
@@ -458,6 +464,12 @@
     "district", "country", "town", "region", "geography", "zone"];
   const REL_NUMBER_SUFFIXES = ["", "no", "num", "number", "nbr"];
   const REL_WORD_ENDINGS = ["mobile", "mob", "phone", "email", "mail"];
+  // Fixed-location entities: their ID to geography is never a tendency (a
+  // branch does not move). A name word is one of these, alone or joined
+  // with an ID suffix ("branchid", "storeno"); "consolidated" is not "sol".
+  const REL_LOCATION_WORDS = ["branch", "outlet", "sol", "store", "shop", "site", "plant", "office", "warehouse",
+    "depot", "hospital", "clinic", "pharmacy", "location", "premise"];
+  const REL_LOCATION_SUFFIXES = ["", "id", "code", "no", "num", "number", "nbr"];
   const REL_EXAMPLE_LIMIT = 5;
   const REL_DETERMINANT_MAX_AVG_LENGTH = 40;
   const REL_LOW_COVERAGE_PERCENTAGE = 50;
@@ -695,7 +707,7 @@
     isKeyCandidate, isIdentifierLike, findKeys,
     REL_MAX_COLUMNS, REL_SAMPLE_ROWS, REL_SECOND_SAMPLE_ROWS, REL_EXCEPTION_PERCENTAGE, REL_RULE_LIMIT,
     REL_EXCEPTION_LIMIT, REL_GROUPS, REL_IDENTITY_WORDS, REL_GEOGRAPHY_WORDS, REL_NUMBER_SUFFIXES, REL_WORD_ENDINGS,
-    relationshipGroup, isTendency, REL_EXAMPLE_LIMIT, REL_DETERMINANT_MAX_AVG_LENGTH, REL_EVIDENCE_FACTOR, REL_MIN_TESTED_VALUES,
+    REL_LOCATION_WORDS, REL_LOCATION_SUFFIXES, relationshipGroup, isTendency, REL_EXAMPLE_LIMIT, REL_DETERMINANT_MAX_AVG_LENGTH, REL_EVIDENCE_FACTOR, REL_MIN_TESTED_VALUES,
     REL_MIN_GROUP_TESTED_VALUES, REL_LOW_COVERAGE_PERCENTAGE, REL_COPY_MIN_ROWS, REL_COPY_MIN_VALUES,
     REL_DUMMY_WORDS, REL_REPEATED_DIGIT_MIN, REL_DUMMY_PATTERN, REL_REPEATED_DIGIT_PATTERN, isRelationshipPlaceholder,
     copyTypeFamily, copyTypesCompatible,

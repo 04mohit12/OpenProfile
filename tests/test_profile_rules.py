@@ -614,7 +614,7 @@ def test_relationship_constants_match_python():
                  " rules.REL_COPY_MIN_ROWS, rules.REL_COPY_MIN_VALUES, rules.REL_DUMMY_WORDS,"
                  " rules.REL_REPEATED_DIGIT_MIN, rules.REL_DUMMY_PATTERN, rules.REL_REPEATED_DIGIT_PATTERN,"
                  " rules.REL_IDENTITY_WORDS, rules.REL_GEOGRAPHY_WORDS, rules.REL_NUMBER_SUFFIXES,"
-                 " rules.REL_WORD_ENDINGS, rules.REL_GROUPS];", None)
+                 " rules.REL_WORD_ENDINGS, rules.REL_GROUPS, rules.REL_LOCATION_WORDS, rules.REL_LOCATION_SUFFIXES];", None)
     assert got == [profiler.REL_MAX_COLUMNS, profiler.REL_SAMPLE_ROWS, profiler.REL_SECOND_SAMPLE_ROWS,
                    profiler.REL_EXCEPTION_PERCENTAGE, profiler.REL_RULE_LIMIT, profiler.REL_EXCEPTION_LIMIT,
                    profiler.REL_EXAMPLE_LIMIT, profiler.REL_DETERMINANT_MAX_AVG_LENGTH,
@@ -623,7 +623,8 @@ def test_relationship_constants_match_python():
                    profiler.REL_COPY_MIN_ROWS, profiler.REL_COPY_MIN_VALUES, list(profiler.REL_DUMMY_WORDS),
                    profiler.REL_REPEATED_DIGIT_MIN, profiler.REL_DUMMY_PATTERN, profiler.REL_REPEATED_DIGIT_PATTERN,
                    list(profiler.REL_IDENTITY_WORDS), list(profiler.REL_GEOGRAPHY_WORDS),
-                   list(profiler.REL_NUMBER_SUFFIXES), list(profiler.REL_WORD_ENDINGS), list(profiler.REL_GROUPS)]
+                   list(profiler.REL_NUMBER_SUFFIXES), list(profiler.REL_WORD_ENDINGS), list(profiler.REL_GROUPS),
+                   list(profiler.REL_LOCATION_WORDS), list(profiler.REL_LOCATION_SUFFIXES)]
 
 
 # Group names checked in both engines: separators, camelCase, number
@@ -636,6 +637,8 @@ GROUP_NAMES = [
     ("state", "String"), ("City", "String"), ("zipcode", "Postal Code"), ("pinned", "String"),
     ("PinCode", "String"), ("district_name", "String"), ("Geography", "String"), ("zone", "String"),
     ("speciality", "String"), ("name", "String"), ("visit_no", "String"),
+    ("branch_code", "Code"), ("sol_id", "String"), ("branchid", "String"), ("OutletNo", "String"),
+    ("hospital_id", "String"), ("officer_id", "String"), ("consolidated_id", "String"), ("Store Code", "String"),
 ]
 
 
@@ -643,10 +646,14 @@ GROUP_NAMES = [
 def test_relationship_groups_match_python():
     columns = [{"name": n, "inferred_type": t if t not in ("Email",) else "String",
                 "validation_type": "Email" if t == "Email" else None} for n, t in GROUP_NAMES]
-    got = run_js("return input.flatMap((a) => input.map((b) => rules.relationshipGroup(a, b)));", columns)
-    expected = [profiler.relationship_group(a, b) for a in columns for b in columns]
+    got = run_js("return input.flatMap((a) => input.map((b) => [rules.relationshipGroup(a, b), rules.isTendency(a, b)]));",
+                 columns)
+    expected = [[profiler.relationship_group(a, b), profiler.is_tendency(a, b)] for a in columns for b in columns]
     assert got == expected
-    assert set(expected) == {"duplicates", "id", "identity", "geography", "other"}
+    assert {g for g, _ in expected} == {"duplicates", "id", "identity", "geography", "other"}
+    tendency = {(a["name"], b["name"]) for a in columns for b in columns if profiler.is_tendency(a, b)}
+    assert ("doctor_id", "state") in tendency and ("pan", "state") in tendency
+    assert ("branch_code", "state") not in tendency and ("sol_id", "state") not in tendency
 
 
 RELATIONSHIP_PLACEHOLDER_SAMPLES = [
@@ -771,7 +778,7 @@ def edge_relationship_tables():
     tables.append(data)
     # ID or identity -> geography: tendency; city -> state, ID -> speciality
     # and pan -> ID (possible duplicates) stay exceptions
-    for a_name, b_name in (("doctor_id", "state"), ("panno", "state"), ("city", "state"),
+    for a_name, b_name in (("doctor_id", "state"), ("panno", "state"), ("city", "state"), ("sol_id", "state"),
                            ("doctor_id", "speciality"), ("panno", "mdmid")):
         ids = [i for i in range(600) for _ in range(5)]
         b = [f"S{i % 10}" for i in ids]
@@ -801,7 +808,8 @@ def test_browser_relationships_match_python_on_edge_tables():
     assert [c["column"] for e in expected for c in e["copies"]] == ["vcmob", "vcmob2", "vcmob"]
     assert any(e["placeholders_left_out"] for e in expected)
     assert [(t["determinant"], t["dependent"]) for e in expected for t in e["tendencies"]] \
-        == [("branch_code", "region"), ("doctor_id", "state"), ("panno", "state")]
+        == [("doctor_id", "state"), ("panno", "state")]
+    assert ("sol_id", "state") in [(x["determinant"], x["dependent"]) for e in expected for x in e["exceptions"]]
 
 
 # ---------------------------------------------------------------------------

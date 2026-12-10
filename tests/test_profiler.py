@@ -1743,9 +1743,7 @@ def test_a_few_inconsistent_values_make_a_rule_with_exceptions():
     data["region"][1] = "r0"            # code 000: R0 twice, r0 once (case counts)
     rel = relationships_of(pl.DataFrame(data))
     assert ("branch_code", "region") not in rule_pairs(rel)
-    # an ID-like code to a geography column: listed as a tendency
-    assert rel["exceptions"] == []
-    ex = rel["tendencies"][0]
+    ex = rel["exceptions"][0]
     assert (ex["determinant"], ex["dependent"]) == ("branch_code", "region")
     assert (ex["values"], ex["tested_values"], ex["rows"]) == (40, 40, 120)
     assert ex["inconsistent_values"] == 1
@@ -2133,6 +2131,27 @@ def test_other_exceptions_stay_exceptions(a_name, b_name):
     rel = relationships_of(tendency_table(a_name, b_name))
     assert (a_name, b_name) in pairs_of(rel["exceptions"])
     assert rel["tendencies"] == []
+
+
+# Fixed-location entities (a branch, a store) don't move: an exception from
+# their ID to geography stays an exception.
+@pytest.mark.parametrize("a_name, b_name", [("branch_code", "region"), ("sol_id", "state"),
+                                            ("branchid", "state"), ("Store Code", "city")])
+def test_a_fixed_location_to_geography_stays_an_exception(a_name, b_name):
+    rel = relationships_of(tendency_table(a_name, b_name))
+    assert (a_name, b_name) in pairs_of(rel["exceptions"])
+    assert rel["tendencies"] == []
+
+
+@pytest.mark.parametrize("a, b, tendency", [
+    (col("doctor_id"), col("state"), True), (col("pan"), col("state"), True),
+    (col("officer_id"), col("state"), True), (col("consolidated_id"), col("state"), True),
+    (col("branch_code", "Code"), col("region"), False), (col("sol_id"), col("state"), False),
+    (col("OutletNo"), col("City"), False), (col("hospital_id"), col("district"), False),
+    (col("location_code", "Code"), col("zone"), False), (col("city"), col("state"), False),
+])
+def test_tendency_rule(a, b, tendency):
+    assert profiler_module.is_tendency(a, b) is tendency
 
 
 def test_tendencies_are_limited_and_counted(monkeypatch):

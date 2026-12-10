@@ -40,7 +40,8 @@
   - `0fb9536` Exceptions grouped in the panel.
   - `96b0820` Tendencies: ID or identity column to geography, in a collapsed section (no thresholds); new first group "Possible duplicates (one identity, several IDs)".
   - **15-lakh panel:** 2 copies, 1 same-information group, 5 rules, 13 exceptions (possible duplicates 3, ID / merge 5, identity 4, geography 1), 6 tendencies (all `-> state`).
-  - **compare_engines** on the 15-lakh file before `96b0820`: 0 of 4,532 fields differ; tests: 711 passed, 20 skipped.
+  - Fixed-location entities (branch, sol, store...) to geography stay exceptions, not tendencies.
+  - **compare_engines** on the 15-lakh file after the location rule: 0 of 4,532 fields differ (run without values); the panel is unchanged. Tests: 725 passed, 20 skipped.
 
 ## Next (suggested order)
 1. **Compare two profiles** (item 4): drift between extracts. Design first, then tests, then build.
