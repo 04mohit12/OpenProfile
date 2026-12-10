@@ -370,6 +370,24 @@ def test_relationship_summary_counts_copies_and_reads_old_profiles():
     assert relationship_summary(base) == "<none>"       # a profile saved before copies existed
 
 
+
+@needs_node
+def test_rows_left_out_of_relationships_are_listed_per_column():
+    data = {"email": [f"doc{i // 5}@x.com" for i in range(1000)] + ["dummy@x.com"] * 40,
+            "pan": [f"ABCDE{i // 5:04d}F" for i in range(1000)] + [f"QWERT{i:04d}Z" for i in range(40)]}
+    data["pan"][0] = "NA"
+    profile = profile_dataframe(pl.DataFrame(data))
+    assert profile["relationships"]["placeholders_left_out"] == [{"column": "email", "rows": 40},
+                                                                 {"column": "pan", "rows": 1}]
+    ws = export(profile)
+    assert check_rows(ws, "email", "Left out of relationships") == ["40 rows with placeholder or dummy values"]
+    assert check_rows(ws, "pan", "Left out of relationships") == ["1 row with placeholder or dummy values"]
+
+
+def test_the_panel_lists_rows_left_out_of_relationships():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "placeholders_left_out" in js
+
 def test_overview_has_a_relationships_panel_and_the_inspector_lists_them():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert 'id="relPanel"' in html and 'id="relHeadline"' in html and 'id="relDetails"' in html

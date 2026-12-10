@@ -446,7 +446,9 @@ def test_browser_key_search_matches_python_when_limits_are_hit(monkeypatch, trip
 REL_FIELDS = ("name", "inferred_type", "null_count", "blank_count", "trimmed_distinct_count", "avg_length")
 
 FIND_RELATIONSHIPS_JS = """
-const rows = input.rows, total = rows.length;
+const missing = (v) => v === null || v === undefined || rules.isRelationshipPlaceholder(v);
+const rows = input.rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, missing(v) ? null : v])));
+const total = rows.length;
 const sizes = [input.sample ?? rules.REL_SAMPLE_ROWS, input.second ?? rules.REL_SECOND_SAMPLE_ROWS];
 const frames = [Math.min(total, sizes[0])];
 if (total > sizes[0]) frames.push(Math.min(total, sizes[1]));
@@ -455,6 +457,8 @@ const filled = (v) => v !== null && v !== undefined;
 const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
 return rules.findRelationships({
   columns: input.columns, rowCount: input.rowCount, rowsChecked: total, stages: frames.length, limits: input.limits ?? {},
+  placeholderRows: async (names) => names.map((name) => input.rows
+    .filter((row) => row[name] !== null && row[name] !== undefined && rules.isRelationshipPlaceholder(row[name])).length),
   stageCounts: async (stage, a, candidates) => candidates.map((b) => {
     const seen = new Map(), n = new Map(); let r = 0, f = 0;
     for (const row of rows.slice(0, frames[stage])) {
@@ -606,13 +610,30 @@ def test_relationship_constants_match_python():
                  " rules.REL_EXCEPTION_PERCENTAGE, rules.REL_RULE_LIMIT, rules.REL_EXCEPTION_LIMIT,"
                  " rules.REL_EXAMPLE_LIMIT, rules.REL_DETERMINANT_MAX_AVG_LENGTH, rules.REL_EVIDENCE_FACTOR,"
                  " rules.REL_MIN_TESTED_VALUES, rules.REL_MIN_GROUP_TESTED_VALUES, rules.REL_LOW_COVERAGE_PERCENTAGE,"
-                 " rules.REL_COPY_MIN_ROWS, rules.REL_COPY_MIN_VALUES];", None)
+                 " rules.REL_COPY_MIN_ROWS, rules.REL_COPY_MIN_VALUES, rules.REL_DUMMY_WORDS,"
+                 " rules.REL_REPEATED_DIGIT_MIN, rules.REL_DUMMY_PATTERN, rules.REL_REPEATED_DIGIT_PATTERN];", None)
     assert got == [profiler.REL_MAX_COLUMNS, profiler.REL_SAMPLE_ROWS, profiler.REL_SECOND_SAMPLE_ROWS,
                    profiler.REL_EXCEPTION_PERCENTAGE, profiler.REL_RULE_LIMIT, profiler.REL_EXCEPTION_LIMIT,
                    profiler.REL_EXAMPLE_LIMIT, profiler.REL_DETERMINANT_MAX_AVG_LENGTH,
                    profiler.REL_EVIDENCE_FACTOR, profiler.REL_MIN_TESTED_VALUES,
                    profiler.REL_MIN_GROUP_TESTED_VALUES, profiler.REL_LOW_COVERAGE_PERCENTAGE,
-                   profiler.REL_COPY_MIN_ROWS, profiler.REL_COPY_MIN_VALUES]
+                   profiler.REL_COPY_MIN_ROWS, profiler.REL_COPY_MIN_VALUES, list(profiler.REL_DUMMY_WORDS),
+                   profiler.REL_REPEATED_DIGIT_MIN, profiler.REL_DUMMY_PATTERN, profiler.REL_REPEATED_DIGIT_PATTERN]
+
+
+RELATIONSHIP_PLACEHOLDER_SAMPLES = [
+    "NA", "n/a", "#N/A", "Dummy", "UNKNOWN", "not available", "dummy@x.com", "TEST@x.com", "test123@x.com",
+    "a_test_b", "noemail@abc.com", "NoEmail", "dr.dummy1", "contest@x.com", "latest", "testing", "attest",
+    "no email", "dummyvalue", "9999999999", "00000", "1111111", "0000", "11", "0", "99999a", "98989898",
+    "ravi@x.com", "Chennai", "T\u0045ST", "te st", "x-TeSt-y", "\u00e9test\u00e9", "\u0131test", "1-11111",
+]
+
+
+@needs_node
+def test_relationship_placeholders_match_python():
+    got = run_js("return input.map((v) => rules.isRelationshipPlaceholder(v));", RELATIONSHIP_PLACEHOLDER_SAMPLES)
+    assert got == [profiler.is_relationship_placeholder(v) for v in RELATIONSHIP_PLACEHOLDER_SAMPLES]
+    assert True in got and False in got
 
 
 @needs_node
@@ -709,6 +730,17 @@ def edge_relationship_tables():
     data["count"] = [str(i % 9) for i in range(600)]
     data["day"] = [f"2024-01-0{1 + i % 9}" for i in range(600)]
     tables.append(data)
+    # 1,000 emails on 5 rows each, 40 doctors sharing dummy@x.com with different PANs;
+    # placeholders and repeated digits elsewhere, a dummy mobile in a copy
+    data = {"email": [f"doc{d}@x.com" for d in range(1000) for _ in range(5)] + ["dummy@x.com"] * 40,
+            "pan": [f"P{d:04d}" for d in range(1000) for _ in range(5)] + [f"Q{d:04d}" for d in range(40)],
+            "doctor_no": [str(i) for i in range(5040)]}
+    data["pan"][0], data["pan"][7] = " NA ", "9999999999"
+    data["state"] = [f"S{i % 37}" if i % 13 else "TEST" for i in range(5040)]
+    data["mobile"] = [f"98{i:08d}" if i % 10 < 6 else None for i in range(5040)]
+    data["vcmob"] = [m if i % 10 == 0 else None for i, m in enumerate(data["mobile"])]
+    data["vcmob"][20] = "0000000000"
+    tables.append(data)
     for share in (2, 10):                      # district filled on 2 or 10 of 20 rows per code
         data = branches(rows_per_code=20)
         data["district"] = [f"D{int(c) % 10}" if i % 20 < share else None for i, c in enumerate(data["branch_code"])]
@@ -727,7 +759,8 @@ def test_browser_relationships_match_python_on_edge_tables():
     assert any(r["rules"] for r in expected) and any(r["exceptions"] for r in expected)
     assert any(r["low_coverage"] for e in expected for r in e["rules"])
     assert any(e["exceptions_hidden"] for e in expected)
-    assert [c["column"] for e in expected for c in e["copies"]] == ["vcmob", "vcmob2"]
+    assert [c["column"] for e in expected for c in e["copies"]] == ["vcmob", "vcmob2", "vcmob"]
+    assert any(e["placeholders_left_out"] for e in expected)
 
 
 # ---------------------------------------------------------------------------

@@ -1904,6 +1904,64 @@ def test_a_copy_needs_five_rows_and_two_values():
     assert relationships_of(pl.DataFrame(data))["copies"] == [{"column": "flag2", "copy_of": "flag", "rows": 31}]
 
 
+
+# Placeholders and dummy values are missing for relationships and copies.
+@pytest.mark.parametrize("text, expected", [
+    ("NA", True), ("n/a", True), ("Dummy", True), ("UNKNOWN", True),
+    ("dummy@x.com", True), ("TEST@x.com", True), ("test123@x.com", True), ("a_test_b", True),
+    ("noemail@abc.com", True), ("NoEmail", True), ("dr.dummy1", True),
+    ("contest@x.com", False), ("latest", False), ("testing", False), ("attest", False),
+    ("no email", False), ("dummyvalue", False),
+    ("9999999999", True), ("00000", True), ("1111111", True),
+    ("0000", False), ("11", False), ("0", False), ("99999a", False), ("98989898", False),
+    ("ravi@x.com", False), ("Chennai", False),
+])
+def test_relationship_placeholders_and_dummy_values(text, expected):
+    assert profiler_module.is_relationship_placeholder(text) is expected
+
+
+def dummy_email_doctors():
+    """1,000 doctors with their own email on 5 rows each, plus 40 doctors who
+    all use dummy@x.com, each with a different PAN."""
+    data = {"doctor_no": [], "email": [], "pan": []}
+    for d in range(1000):
+        for _ in range(5):
+            data["doctor_no"].append(str(len(data["doctor_no"])))
+            data["email"].append(f"doc{d}@x.com")
+            data["pan"].append(f"ABCDE{d:04d}F")
+    for d in range(40):
+        data["doctor_no"].append(str(len(data["doctor_no"])))
+        data["email"].append("dummy@x.com")
+        data["pan"].append(f"QWERT{d:04d}Z")
+    return data
+
+
+def test_a_dummy_email_shared_by_many_doctors_makes_no_exception():
+    rel = relationships_of(pl.DataFrame(dummy_email_doctors()))
+    assert all((e["determinant"], e["dependent"]) != ("email", "pan") for e in rel["exceptions"])
+    # without the dummy value, email and pan decide each other
+    assert ["email", "pan"] in rel["same_information"]
+    assert rel["placeholders_left_out"] == [{"column": "email", "rows": 40}]
+
+
+def test_rows_left_out_are_counted_per_column_on_distinct_rows():
+    data = dummy_email_doctors()
+    data["pan"][0] = " NA "
+    data["pan"][1] = "9999999999"
+    df = pl.DataFrame(data)
+    rel = relationships_of(pl.concat([df, df.head(5)]))     # exact duplicate rows count once
+    assert rel["placeholders_left_out"] == [{"column": "email", "rows": 40}, {"column": "pan", "rows": 2}]
+    assert relationships_of(pl.DataFrame(branches()))["placeholders_left_out"] == []
+
+
+def test_a_dummy_value_does_not_break_a_copy():
+    data = copy_table()
+    data["vcmob"][590] = "9999999999"       # mobile is filled on both rows
+    data["vcmob"][20] = "TEST"
+    rel = relationships_of(pl.DataFrame(data))
+    assert rel["copies"] == [{"column": "vcmob", "copy_of": "mobile", "rows": 58}]
+
+
 @pytest.mark.parametrize("a, b, expected", [
     ("Phone Number", "String", True), ("Integer", "Identifier", True), ("Email", "Email", True),
     ("Integer", "Float64", True), ("Date", "Datetime", True),

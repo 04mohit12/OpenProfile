@@ -265,6 +265,8 @@
       ...rel.exceptions.filter((e) => e.determinant === name).map((e) => `${e.dependent} (with exceptions)`),
     ];
     if (decides.length) lines.push(["Determines", decides.join(", ")]);
+    const left = (rel.placeholders_left_out || []).find((x) => x.column === name);
+    if (left) lines.push(["Left out of relationships", `${plural(left.rows, "row", "rows")} with placeholder or dummy values`]);
     return lines;
   }
 

@@ -801,10 +801,30 @@ async function relationships(conn, profiled, totalRows, distinctRows) {
   const byName = new Map(profiled.map((c) => [c.name, c]));
   // Trim only where a column has surrounding spaces or blanks (slow here);
   // a blank value counts as missing.
-  const textOf = (name) => {
+  const trimmedOf = (name) => {
     const c = byName.get(name);
-    const x = c.leading_trailing_space_count || c.blank_count ? `trim(data.${sqlIdent(name)}, ${WS})` : `data.${sqlIdent(name)}`;
-    return `CASE WHEN ${x} = '' THEN NULL ELSE ${x} END`;
+    return c.leading_trailing_space_count || c.blank_count ? `trim(data.${sqlIdent(name)}, ${WS})` : `data.${sqlIdent(name)}`;
+  };
+  // Placeholders and dummy values (R.isRelationshipPlaceholder) are missing
+  // too. ph: each column's distinct placeholder values with their distinct
+  // rows, found by testing distinct values only.
+  const placeholderList = `[${PLACEHOLDER_VALUES.map(sqlString).join(", ")}]`;
+  const isPlaceholder = (x) => `(list_contains(${placeholderList}, upper(${x}))
+    OR regexp_matches(${x}, ${sqlString(R.REL_DUMMY_PATTERN)}) OR regexp_matches(${x}, ${sqlString(R.REL_REPEATED_DIGIT_PATTERN)}))`;
+  await conn.query("CREATE OR REPLACE TEMP TABLE ph (c INTEGER, x VARCHAR, n BIGINT)");
+  for (const [i, name] of considered.entries()) {
+    await conn.query(`INSERT INTO ph SELECT ${i}, x, n FROM (
+        SELECT x, count(*) AS n FROM (SELECT ${trimmedOf(name)} AS x FROM data WHERE data.rowid IN (SELECT first_row FROM dr))
+        WHERE x IS NOT NULL AND x <> '' GROUP BY x)
+      WHERE ${isPlaceholder("x")}`);
+  }
+  const placeholderStats = new Map((await conn.query("SELECT c, count(*) AS k, sum(n) AS n FROM ph GROUP BY c"))
+    .toArray().map((r) => r.toJSON()).map((r) => [Number(r.c), { k: Number(r.k), n: Number(r.n) }]));
+  const textOf = (name) => {
+    const x = trimmedOf(name);
+    const i = index.get(name);
+    const left = placeholderStats.has(i) ? ` OR ${x} IN (SELECT x FROM ph WHERE c = ${i})` : "";
+    return `CASE WHEN ${x} = ''${left} THEN NULL ELSE ${x} END`;
   };
   // rc: one row per distinct row (r = its first row), each value as a 64-bit
   // hash; a column whose hashes are fewer than its values (two values share
@@ -816,7 +836,8 @@ async function relationships(conn, profiled, totalRows, distinctRows) {
   const hashed = (await conn.query(`SELECT ${considered.map((_, i) => `count(DISTINCT h${i}) AS c${i}`).join(", ")} FROM rc`))
     .toArray()[0].toJSON();
   const textFor = new Set(considered.map((_, i) => i)
-    .filter((i) => Number(hashed[`c${i}`]) !== byName.get(considered[i]).trimmed_distinct_count));
+    .filter((i) => Number(hashed[`c${i}`])
+      !== byName.get(considered[i]).trimmed_distinct_count - (placeholderStats.get(i)?.k ?? 0)));
   if (textFor.size) await build(textFor);
 
   // Stages: the first REL_SAMPLE_ROWS distinct rows, the first
@@ -894,6 +915,7 @@ async function relationships(conn, profiled, totalRows, distinctRows) {
 
   return R.findRelationships({
     columns: profiled, rowCount: totalRows, rowsChecked: distinctRows, stages, stageCounts, copyCounts, squares, examples,
+    placeholderRows: async (names) => names.map((name) => placeholderStats.get(index.get(name))?.n ?? 0),
   });
 }
 

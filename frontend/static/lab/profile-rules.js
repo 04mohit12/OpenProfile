@@ -425,6 +425,23 @@
   const REL_LOW_COVERAGE_PERCENTAGE = 50;
   const REL_COPY_MIN_ROWS = 5;
   const REL_COPY_MIN_VALUES = 2;
+  // Missing in relationship and copy checks (as profiler.py): placeholders, a
+  // dummy word between non-letters, one digit repeated 5 or more times.
+  // Explicit letter classes, no case-insensitive flag, so DuckDB matches alike.
+  const REL_DUMMY_WORDS = ["dummy", "test", "noemail"];
+  const REL_REPEATED_DIGIT_MIN = 5;
+  const REL_DUMMY_PATTERN = "(^|[^A-Za-z])(" + REL_DUMMY_WORDS.map((word) => [...word]
+    .map((ch) => `[${ch.toUpperCase()}${ch}]`).join("")).join("|") + ")([^A-Za-z]|$)";
+  const REL_REPEATED_DIGIT_PATTERN = "^(" + [..."0123456789"]
+    .map((digit) => `${digit}{${REL_REPEATED_DIGIT_MIN},}`).join("|") + ")$";
+  const dummyRegex = new RegExp(REL_DUMMY_PATTERN);
+  const repeatedDigitRegex = new RegExp(REL_REPEATED_DIGIT_PATTERN);
+
+  // text: a trimmed, non-blank value.
+  function isRelationshipPlaceholder(text) {
+    const value = String(text);
+    return PLACEHOLDER_VALUES.includes(value.toUpperCase()) || dummyRegex.test(value) || repeatedDigitRegex.test(value);
+  }
 
   // Same families as profiler.copy_type_family.
   function copyTypeFamily(inferred) {
@@ -506,9 +523,13 @@
    *   filled (r), distinct values there (k);
    * squares(a, b): {a, ab, b} sums of squared row counts per a value, per
    *   (a, b) pair and per b value, on all rows with both filled;
-   * examples(a, b): the example list for a rule with exceptions.
+   * examples(a, b): the example list for a rule with exceptions;
+   * placeholderRows(names): for each column, distinct rows whose value is a
+   *   placeholder or dummy (isRelationshipPlaceholder), left out of all the
+   *   counts above.
    */
-  async function findRelationships({ columns, rowCount, rowsChecked, stages, stageCounts, copyCounts, squares, examples, limits = {} }) {
+  async function findRelationships({ columns, rowCount, rowsChecked, stages, stageCounts, copyCounts, squares, examples,
+    placeholderRows, limits = {} }) {
     const maxColumns = limits.maxColumns ?? REL_MAX_COLUMNS;
     const byName = new Map(columns.map((c) => [c.name, c]));
     const position = new Map(columns.map((c, i) => [c.name, i]));
@@ -520,6 +541,7 @@
         if (copyTypesCompatible(byName.get(a).inferred_type, byName.get(b).inferred_type)) copyPairs.push([a, b]);
       }
     }
+    const leftOut = considered.length ? await placeholderRows(considered) : [];
     const copies = await findCopies(copyPairs, stages, copyCounts, considered);
     const copied = new Set(copies.map((c) => c.column));
     const searched = considered.filter((n) => !copied.has(n));
@@ -605,6 +627,7 @@
       columns_considered: considered,
       search_complete: dependentsAll.length <= maxColumns,
       copies,
+      placeholders_left_out: considered.map((column, i) => ({ column, rows: leftOut[i] })).filter((x) => x.rows),
       same_information: groups,
       rules: rules.slice(0, REL_RULE_LIMIT).map(fields),
       exceptions: outExceptions,
@@ -625,6 +648,7 @@
     REL_MAX_COLUMNS, REL_SAMPLE_ROWS, REL_SECOND_SAMPLE_ROWS, REL_EXCEPTION_PERCENTAGE, REL_RULE_LIMIT,
     REL_EXCEPTION_LIMIT, REL_EXAMPLE_LIMIT, REL_DETERMINANT_MAX_AVG_LENGTH, REL_EVIDENCE_FACTOR, REL_MIN_TESTED_VALUES,
     REL_MIN_GROUP_TESTED_VALUES, REL_LOW_COVERAGE_PERCENTAGE, REL_COPY_MIN_ROWS, REL_COPY_MIN_VALUES,
+    REL_DUMMY_WORDS, REL_REPEATED_DIGIT_MIN, REL_DUMMY_PATTERN, REL_REPEATED_DIGIT_PATTERN, isRelationshipPlaceholder,
     copyTypeFamily, copyTypesCompatible,
     canBeDependent, canBeDeterminant, hasEvidence, findRelationships,
   };

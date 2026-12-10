@@ -2265,6 +2265,12 @@ function renderRelationships(rel) {
     return node;
   }));
   section("Same information", rel.same_information.map((group) => chip(group, " = ")));
+  section("Left out as placeholders or dummy values", (rel.placeholders_left_out || []).map((x) => {
+    const node = chip([x.column], "", `${formatNumber(x.rows)} rows`);
+    node.title = `Rows where ${x.column} is a placeholder (NA, NULL, ...) or a dummy value (dummy, test, noemail, ` +
+      "9999999999, ...) count as missing for relationships and copies.";
+    return node;
+  }));
   section("Rules", rel.rules.map((r) => {
     const node = chip([r.determinant, r.dependent], " \u2192 ",
       `${formatNumber(r.tested_values)} values checked` +

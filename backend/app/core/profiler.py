@@ -1315,6 +1315,33 @@ REL_LOW_COVERAGE_PERCENTAGE = 50
 # two different values. Copies are listed apart and left out of the rules.
 REL_COPY_MIN_ROWS = 5
 REL_COPY_MIN_VALUES = 2
+# Values treated as missing in relationship and copy checks: placeholders
+# (PLACEHOLDER_VALUES), a dummy word between non-letters ("dummy@x.com",
+# "test123@x.com", "noemail") and one digit repeated 5 or more times
+# ("9999999999"). Letters are matched by explicit classes, not a
+# case-insensitive flag, so Polars, DuckDB and JavaScript match alike.
+REL_DUMMY_WORDS = ("dummy", "test", "noemail")
+REL_REPEATED_DIGIT_MIN = 5
+REL_DUMMY_PATTERN = "(^|[^A-Za-z])(" + "|".join(
+    "".join(f"[{ch.upper()}{ch}]" for ch in word) for word in REL_DUMMY_WORDS
+) + ")([^A-Za-z]|$)"
+REL_REPEATED_DIGIT_PATTERN = "^(" + "|".join(
+    f"{digit}{{{REL_REPEATED_DIGIT_MIN},}}" for digit in "0123456789"
+) + ")$"
+
+
+def relationship_placeholder_expr(trimmed: pl.Expr) -> pl.Expr:
+    """True for a trimmed, non-blank value treated as missing in relationships."""
+    return (
+        trimmed.str.to_uppercase().is_in(sorted(PLACEHOLDER_VALUES))
+        | trimmed.str.contains(REL_DUMMY_PATTERN)
+        | trimmed.str.contains(REL_REPEATED_DIGIT_PATTERN)
+    )
+
+
+def is_relationship_placeholder(text: str) -> bool:
+    """Same test on one trimmed value (used by the tests and cross-checks)."""
+    return bool(pl.select(relationship_placeholder_expr(pl.lit(text, dtype=pl.String))).item())
 
 
 def copy_type_family(inferred: str) -> str:
@@ -1425,13 +1452,28 @@ def calculate_relationships(
     by_name = {c["name"]: c for c in columns}
     position = {name: index for index, name in enumerate(df.columns)}
 
-    def text(name: str) -> pl.Expr:
+    def trimmed(name: str) -> pl.Expr:
+        """Trimmed text, null when blank."""
         expr = pl.col(name)
         if df.schema[name] == pl.String:
             expr = expr.str.strip_chars()
-            return pl.when(expr != "").then(expr).alias(name)
-        return expr.alias(name)
+            return pl.when(expr != "").then(expr)
+        return expr.cast(pl.String)
 
+    def placeholder(name: str) -> pl.Expr:
+        return relationship_placeholder_expr(trimmed(name)).fill_null(False)
+
+    def text(name: str) -> pl.Expr:
+        # blanks, placeholders and dummy values are missing
+        expr = pl.col(name).str.strip_chars() if df.schema[name] == pl.String else pl.col(name)
+        if df.schema[name] == pl.String:
+            expr = pl.when(expr != "").then(expr)
+        return pl.when(placeholder(name)).then(None).otherwise(expr).alias(name)
+
+    left_out = (
+        distinct.select([placeholder(name).sum().alias(name) for name in considered]).row(0, named=True)
+        if considered else {}
+    )
     values = distinct.select([text(name) for name in considered])
     sizes = [REL_SAMPLE_ROWS]
     if distinct.height > REL_SAMPLE_ROWS:
@@ -1546,6 +1588,9 @@ def calculate_relationships(
         "columns_considered": considered,
         "search_complete": search_complete,
         "copies": copies,
+        "placeholders_left_out": [
+            {"column": name, "rows": int(left_out[name])} for name in considered if left_out[name]
+        ],
         "same_information": groups,
         "rules": [{k: r[k] for k in fields} for r in rules[:REL_RULE_LIMIT]],
         "exceptions": [
