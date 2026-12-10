@@ -108,3 +108,33 @@ def test_no_low_contrast_greys_left_in_light_rules():
     text = CSS.read_text(encoding="utf-8").lower()
     for grey in ["#9a9eb0", "#a0a4b5", "#9297ab", "#c2c5d3", "#a2a6b7", "#7c829a"]:
         assert grey not in text, grey
+
+
+# --- Typography -------------------------------------------------------------
+
+def _css():
+    return CSS.read_text(encoding="utf-8")
+
+
+def test_no_web_font_download():
+    text = _css()
+    assert "@import" not in text
+    assert "fonts.googleapis.com" not in text
+    assert "Manrope" not in text and "DM Sans" not in text
+
+
+def test_system_font_stacks_are_tokens():
+    t = tokens("light")
+    assert t["--font-ui"].startswith('"Segoe UI"')
+    assert "monospace" in t["--font-mono"]
+
+
+def test_no_font_size_below_11px():
+    sizes = [float(px) for px in re.findall(r"font-size:\s*([\d.]+)px", _css())]
+    sizes += [float(v) for k, v in tokens("light").items() if k.startswith("--fs-") for v in [v.rstrip("px")]]
+    assert sizes and min(sizes) >= 11, sorted(sizes)[:5]
+    assert not re.search(r"font-size:\s*0?\.\d+rem", _css())
+
+
+def test_numbers_use_tabular_figures():
+    assert "font-variant-numeric: tabular-nums" in _css()
