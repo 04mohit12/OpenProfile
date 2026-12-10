@@ -7,7 +7,7 @@
 - **Not yet pushed:** `7db68c8` (compare_engines masking) and the docs commit for this update.
 - **Row key:** checked on the live site with the 6-lakh file ("Key: id (also unique: memrecno, memidnum, Vacci_Opti_id)").
 - **Column relationships:** checked on the live site with the 6-lakh file: "5 groups of columns with the same information, 6 rules".
-- **Tests:** 593 passed, 20 skipped.
+- **Tests:** 640 passed, 20 skipped.
 
 ## Done on 2026-12-08
 - Python 3.11.9 pinned on Render; login tests no longer touch Neon; unused mail imports removed.
@@ -28,6 +28,13 @@
 - `b54fd13` The browser engine reads CSV like the main app: a quoted `""` is blank, not NULL; empty lines before the header are skipped.
 - `7db68c8` `compare_engines` masks mismatch paths by default.
 - **compare_engines:** all equal on the 13 files of the synthetic test pack (both engines refuse `09_inconsistent_rows`), and on the real 6-lakh file: 0 of 10,890 fields differ (600,000 rows x 101 columns; run without values).
+- MDM relationships audit (15-lakh doctor master), four commits, not yet pushed:
+  - `f9d9cd9` Identifier names: joined names ending in `mdmid`, and `eid` as its own word.
+  - `7de0f81` Rule coverage (`coverage_percentage`, `low_coverage` below 50%).
+  - `4c08d68` Exceptions between two ID columns listed first; up to 20 listed, `exceptions_hidden` counts the rest.
+  - `8eae08f` Copy columns (`copies`) listed apart and left out of the rules.
+  - **compare_engines** on the 15-lakh file: 0 of 4,515 fields differ (1,500,470 rows x 26 columns; run without values).
+  - Deferred: P4 (decide after seeing the panel).
 
 ## Next (suggested order)
 1. **Compare two profiles** (item 4): drift between extracts. Design first, then tests, then build.

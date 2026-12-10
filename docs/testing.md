@@ -6,7 +6,7 @@ cd C:\Users\Mohit\OpenProfile
 .\.venv\Scripts\Activate.ps1
 python -m pytest -q tests
 ```
-- **Expected (2026-12-10):** `593 passed, 20 skipped`, about 40–85 s on the office laptop.
+- **Expected (2026-12-10):** `640 passed, 20 skipped`, about 40–85 s on the office laptop.
 - **The 20 skipped** are the PostgreSQL versions of the login tests. They run only when `TEST_DATABASE_URL` points at a throwaway database.
 - **One harmless warning:** `StarletteDeprecationWarning` (httpx with the test client). Clearing it needs a new dependency (`httpx2`) and a compatibility check first.
 - **[GUESS]** Node.js must be on PATH for the cross-check tests. Those tests ran on the office laptop, so it is there, but the version isn't recorded.

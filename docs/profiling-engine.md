@@ -42,7 +42,10 @@
 - **`relationships`** (checked on distinct rows):
   - same-information groups: columns that decide each other;
   - rules A → B: every value of A has one value of B;
-  - rules with up to 5% exceptions, with examples;
+  - rules with up to 5% exceptions, with examples; rules between two identifier-like columns first, then the least inconsistent; up to 20 listed (`REL_EXCEPTION_LIMIT`), `exceptions_hidden` counts the rest;
+  - each rule and exception has `coverage_percentage` (rows with both filled, out of rows with A filled) and `low_coverage` (below 50%, `REL_LOW_COVERAGE_PERCENTAGE`);
+  - `copies`: a later column equal to an earlier one wherever both are filled (trimmed text, case-sensitive, at least 5 rows and 2 values; only type-compatible pairs; staged like the rules). Copies are listed apart and left out of the rule search;
+  - identifier names include joined names ending in `mdmid` and `eid` as its own word;
   - reported only with real evidence: an evidence test against chance agreement, plus at least 5 values of A seen on 2+ rows (2 for same-information groups).
 
 ## UI
