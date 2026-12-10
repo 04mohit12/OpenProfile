@@ -576,3 +576,32 @@ def test_malformed_one_field_csv_is_still_refused():
     )
 
     assert response.status_code == 400
+
+
+# ------------------------------------------------------------
+# Profiling must not block the server for other users
+# ------------------------------------------------------------
+
+def test_csv_profiling_runs_off_the_event_loop(monkeypatch):
+    """profile_csv is slow and synchronous: it must run in a worker thread."""
+    import asyncio
+
+    seen = {}
+
+    def fake_profile_csv(path):
+        try:
+            asyncio.get_running_loop()
+            seen["on_event_loop"] = True
+        except RuntimeError:
+            seen["on_event_loop"] = False
+        return {"total_rows": 0}
+
+    monkeypatch.setattr(main, "profile_csv", fake_profile_csv)
+
+    response = client.post(
+        "/api/v1/profile/csv",
+        files={"file": ("a.csv", b"a,b\n1,2\n", "text/csv")},
+    )
+
+    assert response.status_code == 200
+    assert seen == {"on_event_loop": False}

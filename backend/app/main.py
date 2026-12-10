@@ -10,6 +10,7 @@ import uuid
 import polars as pl
 import psycopg
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
@@ -520,7 +521,9 @@ async def profile_uploaded_csv(
             temp_path = Path(temp_file.name)
             await save_upload(file, temp_file)
 
-        return profile_csv(str(temp_path))
+        # Profiling is slow and synchronous: run it in a worker thread so
+        # the server keeps answering other requests meanwhile.
+        return await run_in_threadpool(profile_csv, str(temp_path))
 
     except HTTPException:
         raise
