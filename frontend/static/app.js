@@ -2308,6 +2308,14 @@ function renderRelationships(rel) {
     group.append(head, table);
     el.relDetails.append(group);
   }
+  const hidden = Number(rel.exceptions_hidden) || 0;
+  if (hidden) {
+    const more = document.createElement("div");
+    more.className = "rel-group-title";
+    more.textContent = `${formatNumber(hidden)} more ${hidden === 1 ? "rule" : "rules"} with exceptions not listed ` +
+      "(listed first: rules between two ID columns, then the most consistent)";
+    el.relDetails.append(more);
+  }
 }
 
 function renderTopValues(column) {

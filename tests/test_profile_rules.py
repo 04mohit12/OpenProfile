@@ -648,6 +648,16 @@ def edge_relationship_tables():
             data[name].append(value)
         data["txn_no"].append(str(len(data["txn_no"])))
     tables.append(data)
+    # 23 rules with exceptions: one between two identifiers at 3%, the rest 1-2%
+    codes = [c for c in range(100) for _ in range(4)]
+    data = {"member_id": [f"M{c:03d}" for c in codes],
+            "finalmdmid": [str(5000 + c + (1000 if c in (10, 20, 30) and i % 4 == 0 else 0))
+                           for i, c in enumerate(codes)]}
+    for k, m in enumerate((7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43)):
+        bad = {40 + 2 * k} if k % 2 else {40 + 2 * k, 41 + 2 * k}
+        data[f"state{k}"] = [f"S{c % m}" + ("x" if c in bad and i % 4 == 0 else "") for i, c in enumerate(codes)]
+    data["txn_no"] = [str(i) for i in range(len(codes))]
+    tables.append(data)
     for share in (2, 10):                      # district filled on 2 or 10 of 20 rows per code
         data = branches(rows_per_code=20)
         data["district"] = [f"D{int(c) % 10}" if i % 20 < share else None for i, c in enumerate(data["branch_code"])]
@@ -665,6 +675,7 @@ def test_browser_relationships_match_python_on_edge_tables():
     assert run_find_relationships_many(payloads) == expected
     assert any(r["rules"] for r in expected) and any(r["exceptions"] for r in expected)
     assert any(r["low_coverage"] for e in expected for r in e["rules"])
+    assert any(e["exceptions_hidden"] for e in expected)
 
 
 # ---------------------------------------------------------------------------

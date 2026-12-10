@@ -419,7 +419,7 @@
   const REL_MIN_TESTED_VALUES = 5;
   const REL_MIN_GROUP_TESTED_VALUES = 2;
   const REL_RULE_LIMIT = 20;
-  const REL_EXCEPTION_LIMIT = 10;
+  const REL_EXCEPTION_LIMIT = 20;
   const REL_EXAMPLE_LIMIT = 5;
   const REL_DETERMINANT_MAX_AVG_LENGTH = 40;
   const REL_LOW_COVERAGE_PERCENTAGE = 50;
@@ -527,7 +527,10 @@
     const byPositions = (x, y) => (position.get(x.determinant) - position.get(y.determinant))
       || (position.get(x.dependent) - position.get(y.dependent));
     rules.sort((x, y) => (named(x) - named(y)) || (y.rows - x.rows) || byPositions(x, y));
-    exceptions.sort((x, y) => (x.inconsistent_values * y.tested_values - y.inconsistent_values * x.tested_values)
+    // Exceptions between two identifier-like columns first (as profiler.py).
+    const bothIds = (e) => (isIdentifierLike(byName.get(e.determinant)) && isIdentifierLike(byName.get(e.dependent)) ? 0 : 1);
+    exceptions.sort((x, y) => (bothIds(x) - bothIds(y))
+      || (x.inconsistent_values * y.tested_values - y.inconsistent_values * x.tested_values)
       || (y.rows - x.rows) || byPositions(x, y));
     const fields = (f) => ({ determinant: f.determinant, dependent: f.dependent, values: f.values,
       tested_values: f.tested_values, rows: f.rows, coverage_percentage: f.coverage_percentage, low_coverage: f.low_coverage });
@@ -547,6 +550,7 @@
       same_information: groups,
       rules: rules.slice(0, REL_RULE_LIMIT).map(fields),
       exceptions: outExceptions,
+      exceptions_hidden: Math.max(0, exceptions.length - REL_EXCEPTION_LIMIT),
     };
   }
 

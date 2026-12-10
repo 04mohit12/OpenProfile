@@ -1304,7 +1304,7 @@ REL_MIN_TESTED_VALUES = 5
 # on several rows to be grouped as the same information.
 REL_MIN_GROUP_TESTED_VALUES = 2
 REL_RULE_LIMIT = 20
-REL_EXCEPTION_LIMIT = 10
+REL_EXCEPTION_LIMIT = 20
 REL_EXAMPLE_LIMIT = 5
 REL_DETERMINANT_MAX_AVG_LENGTH = 40
 # A rule found where B is filled on under this share of the rows with A says
@@ -1445,10 +1445,14 @@ def calculate_relationships(
         not is_identifier_like(by_name[r["determinant"]]), -r["rows"],
         position[r["determinant"]], position[r["dependent"]],
     ))
+    # Exceptions between two identifier-like columns (one ID with two master
+    # IDs) come first, then the least inconsistent.
     exceptions.sort(key=lambda e: (
+        not (is_identifier_like(by_name[e["determinant"]]) and is_identifier_like(by_name[e["dependent"]])),
         Fraction(e["inconsistent_values"], e["tested_values"]), -e["rows"],
         position[e["determinant"]], position[e["dependent"]],
     ))
+    exceptions_hidden = max(0, len(exceptions) - REL_EXCEPTION_LIMIT)
     exceptions = exceptions[:REL_EXCEPTION_LIMIT]
     for e in exceptions:
         e["consistency_percentage"] = round(
@@ -1466,6 +1470,7 @@ def calculate_relationships(
             {k: e[k] for k in fields + ("inconsistent_values", "consistency_percentage", "examples")}
             for e in exceptions
         ],
+        "exceptions_hidden": exceptions_hidden,
     }
 
 

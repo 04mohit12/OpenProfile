@@ -1815,6 +1815,38 @@ def test_coverage_of_exactly_half_is_not_low():
     assert (rule["coverage_percentage"], rule["low_coverage"]) == (50.0, False)
 
 
+def id_exception_table():
+    """member_id -> finalmdmid with 3 of 100 values inconsistent (3%), and
+    eleven state-like columns that member_id (and finalmdmid) decide with 1
+    or 2 inconsistent values each (1-2%): 23 rules with exceptions."""
+    codes = [c for c in range(100) for _ in range(4)]
+    data = {"member_id": [f"M{c:03d}" for c in codes],
+            "finalmdmid": [str(5000 + c + (1000 if c in (10, 20, 30) and i % 4 == 0 else 0))
+                           for i, c in enumerate(codes)]}
+    for k, m in enumerate((7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43)):
+        bad = {40 + 2 * k} if k % 2 else {40 + 2 * k, 41 + 2 * k}
+        data[f"state{k}"] = [f"S{c % m}" + ("x" if c in bad and i % 4 == 0 else "") for i, c in enumerate(codes)]
+    data["txn_no"] = [str(i) for i in range(len(codes))]
+    return data
+
+
+def test_exceptions_between_two_identifiers_are_listed_first():
+    rel = relationships_of(pl.DataFrame(id_exception_table()))
+    listed = [(e["determinant"], e["dependent"]) for e in rel["exceptions"]]
+    assert listed[0] == ("member_id", "finalmdmid")
+    assert rel["exceptions"][0]["consistency_percentage"] == 97.0
+    # the rest: least inconsistent first, as before
+    shares = [e["inconsistent_values"] / e["tested_values"] for e in rel["exceptions"][1:]]
+    assert shares == sorted(shares)
+    assert len(listed) == 20 and rel["exceptions_hidden"] == 3
+
+
+def test_no_exceptions_hidden_when_all_are_listed():
+    data = branches(n_codes=40)
+    data["region"][1] = "r0"
+    assert relationships_of(pl.DataFrame(data))["exceptions_hidden"] == 0
+
+
 def test_unique_columns_decide_nothing():
     rel = relationships_of(pl.DataFrame(branches()))
     assert all(r["determinant"] != "txn_no" for r in rel["rules"])

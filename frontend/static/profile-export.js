@@ -214,7 +214,11 @@
         "groups of columns with the same information"));
     }
     if (rel.rules.length) parts.push(plural(rel.rules.length, "rule", "rules"));
-    if (rel.exceptions.length) parts.push(plural(rel.exceptions.length, "rule with exceptions", "rules with exceptions"));
+    const hidden = Number(rel.exceptions_hidden) || 0;
+    if (rel.exceptions.length) {
+      parts.push(plural(rel.exceptions.length + hidden, "rule with exceptions", "rules with exceptions") +
+        (hidden ? ` (${n(rel.exceptions.length)} listed)` : ""));
+    }
     if (!parts.length) return null;
     let text = `Relationships: ${parts.join(", ")}`;
     if (!rel.search_complete) text += ` (first ${n(rel.columns_considered.length)} columns checked)`;

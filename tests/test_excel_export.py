@@ -302,6 +302,17 @@ def test_relationship_summary_wording():
 
 
 @needs_node
+def test_relationship_summary_counts_hidden_exceptions():
+    exception = {"determinant": "a", "dependent": "b", "values": 5, "tested_values": 5, "rows": 10,
+                 "inconsistent_values": 1, "consistency_percentage": 80.0, "examples": []}
+    base = {"rows_checked": 10, "columns_considered": ["a", "b"], "search_complete": True,
+            "same_information": [], "rules": [], "exceptions": [exception] * 2}
+    assert relationship_summary({**base, "exceptions_hidden": 0}) == "Relationships: 2 rules with exceptions"
+    assert relationship_summary({**base, "exceptions_hidden": 3}) \
+        == "Relationships: 5 rules with exceptions (2 listed)"
+
+
+@needs_node
 def test_dependent_column_block_names_the_rule_and_its_exceptions():
     ws = export(branch_profile(wrong_region=True))
     assert check_rows(ws, "region", "Depends on branch_code") == [
