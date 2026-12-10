@@ -238,6 +238,129 @@ function isStackedLayout() {
   return window.matchMedia(STACKED_LAYOUT_QUERY).matches;
 }
 
+// Width of the field inspector, in pixels: at least 260 and at most 720,
+// and never so wide that the explorer gets less than 360.
+const INSPECTOR_WIDTH_KEY = "openprofile-inspector-width";
+function clampInspectorWidth(px, available) {
+  const max = Math.max(260, Math.min(720, available - 360));
+  return Math.round(Math.min(max, Math.max(260, px)));
+}
+
+function setInspectorWidth(px, save) {
+  const grid = document.querySelector(".content-grid");
+  const divider = $("paneDivider");
+  if (!grid || !divider) return;
+  const width = clampInspectorWidth(px, grid.clientWidth || window.innerWidth);
+  grid.style.setProperty("--inspector-w", `${width}px`);
+  divider.setAttribute("aria-valuenow", String(width));
+  if (!save) return;
+  try {
+    localStorage.setItem(INSPECTOR_WIDTH_KEY, String(width));
+  } catch {
+    // The width still applies to this page if storage is unavailable.
+  }
+}
+
+function setupPaneDivider() {
+  const divider = $("paneDivider");
+  const grid = document.querySelector(".content-grid");
+  if (!divider || !grid) return;
+  let saved = null;
+  try {
+    saved = Number(localStorage.getItem(INSPECTOR_WIDTH_KEY));
+  } catch {
+    // Storage may be unavailable in restricted browser contexts.
+  }
+  if (saved) setInspectorWidth(saved, false);
+
+  const current = () => $("columnDetailsPanel").getBoundingClientRect().width;
+  divider.addEventListener("keydown", event => {
+    const step = event.shiftKey ? 64 : 16;
+    let width = null;
+    if (event.key === "ArrowLeft") width = current() + step;
+    else if (event.key === "ArrowRight") width = current() - step;
+    else if (event.key === "Home") width = 260;
+    else if (event.key === "End") width = 720;
+    if (width === null) return;
+    event.preventDefault();
+    setInspectorWidth(width, true);
+  });
+  divider.addEventListener("pointerdown", event => {
+    event.preventDefault();
+    divider.setPointerCapture(event.pointerId);
+    divider.classList.add("is-dragging");
+    document.body.classList.add("is-resizing");
+    const right = grid.getBoundingClientRect().right;
+    const move = e => setInspectorWidth(right - e.clientX - 4, false);
+    const stop = e => {
+      divider.removeEventListener("pointermove", move);
+      divider.removeEventListener("pointerup", stop);
+      divider.removeEventListener("pointercancel", stop);
+      divider.classList.remove("is-dragging");
+      document.body.classList.remove("is-resizing");
+      setInspectorWidth(right - e.clientX - 4, true);
+    };
+    divider.addEventListener("pointermove", move);
+    divider.addEventListener("pointerup", stop);
+    divider.addEventListener("pointercancel", stop);
+  });
+}
+
+function setInspectorExpanded(expanded) {
+  const grid = document.querySelector(".content-grid");
+  const button = $("expandInspector");
+  if (!grid || !button) return;
+  grid.classList.toggle("inspector-expanded", expanded);
+  button.setAttribute("aria-pressed", String(expanded));
+  button.textContent = expanded ? "Collapse" : "Expand";
+}
+
+// Adds a drag handle to the right edge of each header cell. The first drag
+// fixes every column at its current width; later drags change one column.
+function makeColumnsResizable(table) {
+  const headers = Array.from(table.tHead?.rows[0]?.cells || []);
+  for (const th of headers) {
+    if (th.querySelector(".col-resizer")) continue;
+    const handle = document.createElement("span");
+    handle.className = "col-resizer";
+    handle.setAttribute("aria-hidden", "true");
+    th.classList.add("has-resizer");
+    th.append(handle);
+    handle.addEventListener("click", event => event.stopPropagation());
+    handle.addEventListener("pointerdown", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!table.classList.contains("is-resized")) {
+        const widths = headers.map(cell => cell.getBoundingClientRect().width);
+        headers.forEach((cell, i) => { cell.style.width = `${widths[i]}px`; });
+        table.style.width = `${widths.reduce((a, b) => a + b, 0)}px`;
+        table.classList.add("is-resized");
+      }
+      handle.setPointerCapture(event.pointerId);
+      handle.classList.add("is-dragging");
+      document.body.classList.add("is-resizing");
+      const startX = event.clientX;
+      const startWidth = parseFloat(th.style.width);
+      const startTable = parseFloat(table.style.width);
+      const move = e => {
+        const width = Math.max(48, startWidth + e.clientX - startX);
+        th.style.width = `${width}px`;
+        table.style.width = `${startTable + width - startWidth}px`;
+      };
+      const stop = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", stop);
+        handle.removeEventListener("pointercancel", stop);
+        handle.classList.remove("is-dragging");
+        document.body.classList.remove("is-resizing");
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", stop);
+      handle.addEventListener("pointercancel", stop);
+    });
+  }
+}
+
 const el = {
   fileInput: $("fileInput"),
   fileLabel: $("fileLabel"),
@@ -2219,6 +2342,7 @@ function renderKeyAnalysis(analysis) {
   caption.textContent = near.repeated_combination_count > near.repeated_combinations.length
     ? `Most repeated (${formatNumber(near.repeated_combinations.length)} of ${formatNumber(near.repeated_combination_count)}):`
     : "Repeated:";
+  makeColumnsResizable(table);
   el.keyDetails.append(caption, table);
 }
 
@@ -2340,6 +2464,7 @@ function renderRelationships(rel) {
         count.textContent = formatNumber(dep.rows);
       });
     }
+    makeColumnsResizable(table);
     group.append(head, table);
     return group;
   };
@@ -2584,7 +2709,13 @@ document.addEventListener("DOMContentLoaded", () => {
   $("headerUploadButton").addEventListener("click", () => navigateTo("upload"));
   $("newFileButton").addEventListener("click", resetWorkspace);
   $("exportExcelButton").addEventListener("click", exportProfileToExcel);
+  setupPaneDivider();
+  makeColumnsResizable($("columnsTable").closest("table"));
+  $("expandInspector").addEventListener("click", () => {
+    setInspectorExpanded(!document.querySelector(".content-grid").classList.contains("inspector-expanded"));
+  });
   $("closeColumnDetails").addEventListener("click", () => {
+    setInspectorExpanded(false);
     clearColumnDetails();
     if (isStackedLayout()) {
       $("explorerSection").scrollIntoView({ behavior: "smooth", block: "start" });

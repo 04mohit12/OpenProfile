@@ -1,0 +1,132 @@
+"""Static checks for the resizable layout: divider, column resizers, no truncation."""
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+STATIC = Path(__file__).resolve().parents[1] / "frontend" / "static"
+INDEX = STATIC / "index.html"
+APP = STATIC / "app.js"
+CSS = STATIC / "styles.css"
+NODE = shutil.which("node")
+
+
+def _text(path):
+    return path.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+def _css_no_comments():
+    return re.sub(r"/\*.*?\*/", "", _text(CSS), flags=re.S)
+
+
+def _rule(selector):
+    match = re.search(r"(?:^|\n)" + re.escape(selector) + r" \{([^}]*)\}", _css_no_comments())
+    assert match, selector
+    return match.group(1)
+
+
+def _js_function(name):
+    match = re.search(r"function " + name + r"\([^)]*\) \{\n.*?\n\}\n", _text(APP), re.S)
+    assert match, name
+    return match.group(0)
+
+
+def test_divider_sits_between_explorer_and_inspector():
+    html = _text(INDEX)
+    explorer = html.index('id="explorerSection"')
+    divider = html.index('id="paneDivider"')
+    inspector = html.index('id="columnDetailsPanel"')
+    assert explorer < divider < inspector
+    tag = re.search(r'<div class="pane-divider"[^>]*>', html).group(0)
+    for attr in ['role="separator"', 'tabindex="0"', 'aria-orientation="vertical"',
+                 'aria-valuenow=', 'aria-valuemin="260"', 'aria-valuemax="720"',
+                 'aria-controls="columnDetailsPanel"', 'aria-label=']:
+        assert attr in tag, attr
+
+
+def test_divider_responds_to_keys_and_pointer():
+    body = _js_function("setupPaneDivider")
+    for key in ["ArrowLeft", "ArrowRight", "Home", "End"]:
+        assert f'"{key}"' in body, key
+    assert "pointerdown" in body and "setPointerCapture" in body
+    assert 'setAttribute("aria-valuenow"' in _js_function("setInspectorWidth")
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+def test_inspector_width_is_clamped():
+    script = _js_function("clampInspectorWidth") + (
+        "process.stdout.write([[100, 1400], [500, 1400], [900, 1400], [500, 700], [500, 500]]"
+        ".map(([px, a]) => clampInspectorWidth(px, a)).join(','));"
+    )
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True).stdout
+    # min 260, max 720, and the explorer keeps at least 360.
+    assert out == "260,500,720,340,260"
+
+
+def test_every_local_storage_call_is_inside_try():
+    js = _text(APP)
+    spans = [m.span() for m in re.finditer(r"try \{.*?\} catch", js, re.S)]
+    calls = [m.start() for m in re.finditer(r"localStorage\.\w+\(", js)]
+    assert any("openprofile-inspector-width" in js[a:b] or "INSPECTOR_WIDTH_KEY" in js[a:b] for a, b in spans)
+    for pos in calls:
+        assert any(a < pos < b for a, b in spans), js[pos - 80:pos + 40]
+
+
+def test_inspector_width_drives_the_grid():
+    assert "var(--inspector-w, 340px)" in _rule(".content-grid")
+    assert 'grid.style.setProperty("--inspector-w"' in _js_function("setInspectorWidth")
+
+
+def test_expand_button_toggles_full_width():
+    html = _text(INDEX)
+    tag = re.search(r'<button[^>]*id="expandInspector"[^>]*>Expand</button>', html)
+    assert tag and 'aria-pressed="false"' in tag.group(0)
+    body = _js_function("setInspectorExpanded")
+    assert 'classList.toggle("inspector-expanded", expanded)' in body
+    assert 'setAttribute("aria-pressed", String(expanded))' in body
+    assert "grid-template-columns: minmax(0, 1fr);" in _rule(".content-grid.inspector-expanded")
+    assert "display: none;" in _rule(
+        ".content-grid.inspector-expanded .explorer-panel, .content-grid.inspector-expanded .pane-divider")
+
+
+def test_divider_and_expand_hidden_when_stacked():
+    css = _css_no_comments()
+    stacked = css[css.index("@media (max-width: 980px)"):css.index("@media (max-width: 600px)")]
+    assert re.search(r"\.pane-divider, #expandInspector \{ display: none; \}", stacked)
+
+
+def test_table_columns_resize_by_dragging_header_edges():
+    body = _js_function("makeColumnsResizable")
+    assert '"col-resizer"' in body and "pointerdown" in body
+    js = _text(APP)
+    # The explorer table and both relationship example tables get handles.
+    assert 'makeColumnsResizable($("columnsTable").closest("table"));' in js
+    assert js.count("makeColumnsResizable(table);") == 2
+    assert "cursor: col-resize;" in _rule(".col-resizer")
+
+
+def test_no_ellipsis_truncation_in_the_ui():
+    css = _css_no_comments()
+    assert "text-overflow" not in css
+    assert "line-clamp" not in css
+    for path in [APP, INDEX]:
+        text = _text(path)
+        assert "…" not in text and "\\u2026" not in text, path.name
+    for selector in [".column-name", ".check-detail", ".top-value-row span:first-child"]:
+        assert "overflow-wrap: anywhere;" in _rule(selector), selector
+
+
+def test_relationship_examples_scroll_horizontally():
+    rule = _rule(".key-repeats")
+    assert "display: block;" in rule and "overflow-x: auto;" in rule and "max-width: 100%;" in rule
+    assert "white-space: nowrap;" in _rule(".key-repeats th, .key-repeats td")
+    # Grid tracks must not grow to the table's width, or the page scrolls instead.
+    assert "grid-template-columns: minmax(0, 1fr);" in _rule(".key-details, .rel-group")
+
+
+def test_app_js_gains_no_non_ascii_characters():
+    # Six theme/icon glyphs were already there before the redesign.
+    assert sum(1 for ch in APP.read_text(encoding="utf-8") if ord(ch) > 127) == 6
