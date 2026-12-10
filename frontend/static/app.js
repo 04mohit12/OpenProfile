@@ -1276,6 +1276,11 @@ function normalizeType(type) {
   return type ? String(type) : "Unknown";
 }
 
+// Completeness level: good from 95%, medium from 80%, otherwise low.
+function qualityLevel(percent) {
+  return percent >= 95 ? "good" : percent >= 80 ? "medium" : "low";
+}
+
 function getTypeFilter(type) {
   const value = normalizeType(type).toLowerCase();
 
@@ -1637,6 +1642,7 @@ function renderColumnTable() {
     const typeCell = document.createElement("td");
     const type = document.createElement("span");
     type.className = "type-pill";
+    type.dataset.type = column.filterType;
     type.textContent = column.displayType;
     typeCell.appendChild(type);
 
@@ -1653,12 +1659,8 @@ function renderColumnTable() {
     } else {
       const pill = document.createElement("span");
 
-      pill.className = "quality-pill " +
-        (column.completeness >= 95
-          ? "quality-good"
-          : column.completeness >= 80
-            ? "quality-medium"
-            : "quality-low");
+      pill.className = "quality-pill quality-" + qualityLevel(column.completeness);
+      pill.style.setProperty("--pct", `${column.completeness}%`);
 
       pill.textContent = formatPercent(column.completeness);
       completenessCell.appendChild(pill);
@@ -1782,6 +1784,13 @@ function showColumnDetails(column) {
   el.detailCompleteness.textContent = formatPercent(column.completeness);
   el.detailCompletenessFill.style.width =
     `${column.completeness === null ? 0 : column.completeness}%`;
+  const completenessSection = $("detailCompletenessSection");
+  if (completenessSection) {
+    if (column.completeness === null) delete completenessSection.dataset.level;
+    else completenessSection.dataset.level = qualityLevel(column.completeness);
+  }
+  const typeMark = $("detailTypeMark");
+  if (typeMark) typeMark.dataset.type = column.filterType;
 
   el.detailCompletenessLabel.textContent =
     column.nonNullCount === null

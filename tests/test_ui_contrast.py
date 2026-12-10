@@ -178,3 +178,63 @@ def test_page_heading_is_plain_or_the_dataset_name():
     assert '<h1 id="pageTitle">Data profile</h1>' in html
     js = APP.read_text(encoding="utf-8")
     assert re.search(r'state\.profile \? state\.profileFileName \|\| "Dataset" : "Data profile"', js)
+
+
+# --- Type badges and completeness bars ---------------------------------------
+
+import shutil
+import subprocess
+
+NODE = shutil.which("node")
+
+
+def _js_function(name):
+    js = APP.read_text(encoding="utf-8")
+    match = re.search(r"function " + name + r"\([^)]*\) \{\n.*?\n\}\n", js.replace("\r\n", "\n"), re.S)
+    assert match, name
+    return match.group(0)
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+def test_quality_level_thresholds():
+    script = _js_function("qualityLevel") + (
+        "process.stdout.write([100, 95, 94.9, 80, 79.9, 0].map(qualityLevel).join(','));"
+    )
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True).stdout
+    assert out == "good,good,medium,medium,low,low"
+
+
+def test_column_table_sets_type_and_bar_width():
+    js = APP.read_text(encoding="utf-8")
+    assert "type.dataset.type = column.filterType;" in js
+    assert 'pill.className = "quality-pill quality-" + qualityLevel(column.completeness);' in js
+    assert 'pill.style.setProperty("--pct", `${column.completeness}%`);' in js
+
+
+def test_inspector_sets_type_mark_and_completeness_level():
+    html = INDEX.read_text(encoding="utf-8")
+    assert 'id="detailTypeMark"' in html
+    assert 'id="detailCompletenessSection"' in html
+    js = APP.read_text(encoding="utf-8")
+    assert "typeMark.dataset.type = column.filterType;" in js
+    assert "completenessSection.dataset.level = qualityLevel(column.completeness);" in js
+
+
+@pytest.mark.parametrize("data_type", ["integer", "float", "date", "boolean", "other"])
+def test_every_type_filter_has_a_badge_glyph(data_type):
+    assert f'[data-type="{data_type}"]::before' in _css()
+
+
+@pytest.mark.parametrize("level,bar", [("medium", "--warn-bar"), ("low", "--bad-bar")])
+def test_completeness_bar_colour_follows_level(level, bar):
+    css = _css()
+    assert f'.quality-{level} {{ --q: var({bar});' in css
+    assert f'.completeness-section[data-level="{level}"] .progress-fill {{ background: var({bar}); }}' in css
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("bar", ["--ok-bar", "--warn-bar", "--bad-bar"])
+def test_bars_stand_out_from_their_track(theme, bar):
+    """Non-text graphics need 3:1 against what is next to them (WCAG 1.4.11)."""
+    t = tokens(theme)
+    assert contrast(t[bar], t["--surface"]) >= 3.0, (theme, bar)
