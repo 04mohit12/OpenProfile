@@ -1047,7 +1047,9 @@ def test_phone_column_with_mostly_bad_numbers_is_still_validated():
     ["curentrecno", "memrecno", "srcrecno", "rec_no", "Batchid", "batchID", "orderid",
      "TxnId", "groupid", "SessionId",
      # ID numbers written together (MDM style): member id number, etc.
-     "memidnum", "MemIdNum", "memid", "cust_idno", "member_id_num", "Id_number", "partyIdNbr"],
+     "memidnum", "MemIdNum", "memid", "cust_idno", "member_id_num", "Id_number", "partyIdNbr",
+     # MDM enterprise IDs: joined names ending in "mdmid", and "eid" as its own word
+     "finalmdmid", "FinalMDMID", "srcmdmid", "eid", "EID", "final_eid", "mdm-eid", "FinalEid"],
 )
 def test_record_numbers_and_joined_id_names_are_identifiers(column_name):
     column = _column(["4", "106389", "538374", "10"], column_name)
@@ -1060,7 +1062,9 @@ def test_record_numbers_and_joined_id_names_are_identifiers(column_name):
 @pytest.mark.parametrize(
     "column_name",
     ["valid", "paid", "rapid", "humid", "covid", "squid", "record_count", "recnote",
-     "validno", "rapidnum", "paidnumber", "squidno"],
+     "validno", "rapidnum", "paidnumber", "squidno",
+     # "eid" counts only as its own word; "mdmid" only at the end
+     "weid", "finaleid", "eid_date", "mdmidx"],
 )
 def test_ordinary_words_are_still_not_identifiers(column_name):
     assert _column(["1", "2", "3"], column_name)["inferred_type"] != "Identifier"

@@ -69,6 +69,8 @@
     const last = tokens[tokens.length - 1];
     if (last === "id") return true;
     if (last.endsWith("id") && JOINED_ID_PREFIXES.has(last.slice(0, -2))) return true;
+    // MDM enterprise IDs: "finalmdmid", "srcmdmid", or "eid" as its own word.
+    if (last.endsWith("mdmid") || last === "eid") return true;
     const compact = tokens.join("");
     if (RECORD_NUMBER_SUFFIXES.some((suffix) => compact.endsWith(suffix))) return true;
     for (const suffix of ID_NUMBER_SUFFIXES) {

@@ -53,6 +53,8 @@ COLUMN_NAMES = [
     "curentrecno", "memrecno", "srcrecno", "rec_no", "Batchid", "orderid", "groupid",
     "TxnId", "valid", "paid", "rapid", "covid", "recnote", "record_count", "hcpid",
     "memidnum", "MemIdNum", "memid", "cust_idno", "member_id_num", "partyIdNbr", "validno", "rapidnum",
+    "finalmdmid", "FinalMDMID", "srcmdmid", "eid", "EID", "final_eid", "mdm-eid", "FinalEid",
+    "weid", "finaleid", "eid_date", "mdmidx", "squid",
     # code / number names
     "medicalRegcode", "AffiliationCode", "invoice_no", "AccountNumber", "policy_num",
     "member_nbr", "no_of_items", "unit_cost", "codename", "barcode",
@@ -83,6 +85,14 @@ def test_column_name_rules_match_python():
         for n in COLUMN_NAMES
     ]
     assert got == expected
+
+
+@needs_node
+def test_mdm_enterprise_id_names_are_identifiers_in_the_browser():
+    names = ["finalmdmid", "srcmdmid", "eid", "final_eid", "FinalEid",
+             "paid", "valid", "squid", "weid", "finaleid", "eid_date", "mdmidx"]
+    got = run_js("return input.map((n) => rules.isIdentifierName(n));", names)
+    assert got == [True] * 5 + [False] * 7
 
 
 @needs_node

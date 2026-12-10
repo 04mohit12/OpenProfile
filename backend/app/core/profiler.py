@@ -68,6 +68,9 @@ def is_identifier_name(column_name: str) -> bool:
     last = tokens[-1]
     if last.endswith("id") and last[:-2] in JOINED_ID_PREFIXES:
         return True
+    # MDM enterprise IDs: "finalmdmid", "srcmdmid", or "eid" as its own word.
+    if last.endswith("mdmid") or last == "eid":
+        return True
 
     compact = "".join(tokens)
     if compact.endswith(RECORD_NUMBER_SUFFIXES):
