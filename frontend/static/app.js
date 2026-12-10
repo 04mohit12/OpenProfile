@@ -643,21 +643,20 @@ function fileFormData(file) {
   return form;
 }
 
-// Page heading: the active dataset's name once one is profiled.
+// Page heading stays plain: the dataset name shows under Active dataset.
 function profileHeading() {
-  return state.profile ? state.profileFileName || "Dataset" : "Data profile";
+  return "Data profile";
 }
 
-function navigateTo(view) {
-  document.querySelectorAll(".nav-item").forEach((button) => {
-    button.classList.toggle("active", button.dataset.view === view);
-  });
-
+// [breadcrumb, title, subtitle] for a view. An empty subtitle is hidden.
+function pageCopy(view) {
   const pages = {
     overview: [
       "Overview",
       profileHeading(),
-      "Upload a dataset to explore its structure, completeness, and quality.",
+      state.profile
+        ? ""
+        : "Upload a dataset to explore its structure, completeness, and quality.",
     ],
     explorer: [
       "Column explorer",
@@ -671,11 +670,23 @@ function navigateTo(view) {
     ],
   };
 
-  const page = pages[view] || pages.overview;
+  return pages[view] || pages.overview;
+}
 
+function applyPageCopy(view) {
+  const page = pageCopy(view);
   $("breadcrumbCurrent").textContent = page[0];
   $("pageTitle").textContent = page[1];
   $("pageSubtitle").textContent = page[2];
+  $("pageSubtitle").hidden = !page[2];
+}
+
+function navigateTo(view) {
+  document.querySelectorAll(".nav-item").forEach((button) => {
+    button.classList.toggle("active", button.dataset.view === view);
+  });
+
+  applyPageCopy(view);
 
   if (view === "upload") {
     $("uploadPanel").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1606,9 +1617,8 @@ function renderResults(data, filename) {
   );
 
   el.resultFilename.textContent = filename || "Dataset";
-  if ($("breadcrumbCurrent").textContent !== "Upload dataset") {
-    $("pageTitle").textContent = profileHeading();
-  }
+  const activeNav = document.querySelector(".nav-item.active");
+  applyPageCopy(activeNav ? activeNav.dataset.view : "overview");
   el.datasetMeta.textContent =
     `${formatNumber(totalRows)} rows | ${formatNumber(totalColumns)} columns`;
 

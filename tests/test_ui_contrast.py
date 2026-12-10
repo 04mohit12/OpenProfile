@@ -183,11 +183,12 @@ def test_marketing_copy_is_gone():
         assert phrase not in js, phrase
 
 
-def test_page_heading_is_plain_or_the_dataset_name():
+def test_page_heading_is_plain():
     html = INDEX.read_text(encoding="utf-8")
     assert '<h1 id="pageTitle">Data profile</h1>' in html
     js = APP.read_text(encoding="utf-8")
-    assert re.search(r'state\.profile \? state\.profileFileName \|\| "Dataset" : "Data profile"', js)
+    # The dataset name shows under Active dataset, so the heading stays plain.
+    assert re.search(r'function profileHeading\(\) \{\s*return "Data profile";', js)
 
 
 # --- Type badges and completeness bars ---------------------------------------

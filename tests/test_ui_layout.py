@@ -133,3 +133,52 @@ def test_relationship_examples_scroll_horizontally():
 def test_app_js_gains_no_non_ascii_characters():
     # Six theme/icon glyphs were already there before the redesign.
     assert sum(1 for ch in APP.read_text(encoding="utf-8") if ord(ch) > 127) == 6
+
+
+# --- Heading, upload icon, table overflow, wordmark ---------------------------
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+def test_heading_stays_data_profile_and_hides_the_upload_hint_once_loaded():
+    script = (
+        "let state = { profile: null, profileFileName: 'customers.csv' };\n"
+        + _js_function("profileHeading") + _js_function("pageCopy")
+        + "const empty = pageCopy('overview'); state.profile = {};\n"
+        "process.stdout.write(JSON.stringify([empty, pageCopy('overview'), pageCopy('explorer'), pageCopy('upload')]));"
+    )
+    import json
+    empty, overview, explorer, upload = json.loads(
+        subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert empty[1] == "Data profile" and empty[2].startswith("Upload a dataset to explore")
+    assert overview == ["Overview", "Data profile", ""]
+    assert explorer[1] == "Data profile" and explorer[2]
+    assert upload[1] == "Upload dataset"
+
+
+def test_empty_subtitle_is_hidden_and_results_refresh_the_heading():
+    body = _js_function("applyPageCopy")
+    assert '$("pageSubtitle").hidden = !page[2]' in body
+    assert "applyPageCopy(view)" in _js_function("navigateTo")
+    assert "applyPageCopy(" in _js_function("renderResults")
+
+
+def test_upload_nav_icon_is_an_inline_svg():
+    html = _text(INDEX)
+    button = re.search(r'<button class="nav-item" data-view="upload".*?</button>', html, re.S).group(0)
+    icon = re.search(r'<span class="nav-icon"[^>]*>(.*?)</span>', button, re.S).group(1)
+    assert icon.strip().startswith("<svg") and 'aria-hidden="true"' in icon
+    assert "\u2191" not in button
+    assert "stroke: currentColor" in _rule(".nav-icon svg")
+
+
+def test_last_column_resizer_stays_inside_the_table():
+    # A handle hanging 3px past the last header made the table scroll when it fit.
+    assert "right: 0" in _rule("th:last-child > .col-resizer")
+    assert "overflow-x: auto" in _rule(".table-wrap")
+
+
+def test_logo_is_a_plain_wordmark():
+    html = _text(INDEX)
+    css = _css_no_comments()
+    assert "brand-mark" not in html and "brand-mark" not in css and "--brand-dot" not in css
+    assert '<span class="brand-wordmark">OpenProfile</span>' in html
+    assert '<h1 class="brand-wordmark">OpenProfile</h1>' in html
