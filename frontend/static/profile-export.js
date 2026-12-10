@@ -233,6 +233,16 @@
     return text;
   }
 
+  // What a rule A -> B means, in plain words (panel and summary note).
+  const RULE_EXPLANATION = "Every value of the first column always has the same value of the second.";
+
+  // "Every zipcode has one state (12,830 zipcode values seen on 2+ rows; none
+  // with two)", plus the coverage note. Panel tooltip and export row.
+  function ruleText(r) {
+    const seen = `${n(r.tested_values)} ${r.determinant} ${Number(r.tested_values) === 1 ? "value" : "values"}`;
+    return `Every ${r.determinant} has one ${r.dependent} (${seen} seen on 2+ rows; none with two)${coverageNote(r)}`;
+  }
+
   // [label, text] lines about one column: what it says the same as, what it
   // depends on, what it decides. Used by the export and the field inspector.
   // "; B is filled on only N% of the rows with A" for a low-coverage rule.
@@ -253,8 +263,7 @@
     if (group) lines.push(["Same information as", group.filter((other) => other !== name).join(", ")]);
     for (const r of rel.rules) {
       if (r.dependent === name) {
-        lines.push([`Depends on ${r.determinant}`,
-          `Every ${r.determinant} has one ${name} (${n(r.tested_values)} values checked)${coverageNote(r)}`]);
+        lines.push([`Depends on ${r.determinant}`, ruleText(r)]);
       }
     }
     const exceptionLine = (e, label) => {
@@ -309,6 +318,7 @@
       has(profile.duplicate_row_count) ? `Duplicate rows: ${n(profile.duplicate_row_count)} (${profile.duplicate_row_percentage}%)` : null,
       keySummary(profile.key_analysis),
       relationshipSummary(profile.relationships),
+      profile.relationships?.rules?.length ? `Rules (A -> B): ${RULE_EXPLANATION}` : null,
       profile.profiled_in_browser ? "Profiled in the browser (file not uploaded)" : null,
       options.generatedAt ? `Generated: ${options.generatedAt}` : null,
     ].filter(Boolean).join(" | ");
@@ -338,7 +348,7 @@
   }
 
   const api = {
-    sheet, comment, keySummary, relationshipSummary, relationshipLines, coverageNote, exceptionGroup, EXCEPTION_GROUPS, HEADERS,
+    sheet, comment, keySummary, relationshipSummary, relationshipLines, coverageNote, ruleText, RULE_EXPLANATION, exceptionGroup, EXCEPTION_GROUPS, HEADERS,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileExport = api;

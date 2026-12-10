@@ -2245,17 +2245,24 @@ function renderRelationships(rel) {
     }
     return node;
   };
-  const section = (title, items) => {
+  const section = (title, items, note) => {
     if (!items.length) return;
     const group = document.createElement("div");
     group.className = "rel-group";
     const head = document.createElement("div");
     head.className = "rel-group-title";
     head.textContent = title;
+    group.append(head);
+    if (note) {
+      const line = document.createElement("div");
+      line.className = "rel-note";
+      line.textContent = note;
+      group.append(line);
+    }
     const chips = document.createElement("div");
     chips.className = "key-chips";
     chips.append(...items);
-    group.append(head, chips);
+    group.append(chips);
     el.relDetails.append(group);
   };
 
@@ -2275,9 +2282,9 @@ function renderRelationships(rel) {
     const node = chip([r.determinant, r.dependent], " \u2192 ",
       `${formatNumber(r.tested_values)} values checked` +
       (r.low_coverage ? ` \u00b7 ${r.dependent} on only ${r.coverage_percentage}% of rows` : ""));
-    if (r.low_coverage) node.title = OpenProfileExport.coverageNote(r).replace(/^; /, "");
+    node.title = OpenProfileExport.ruleText(r);
     return node;
-  }));
+  }), OpenProfileExport.RULE_EXPLANATION);
 
   // One line per exception (heading, consistency, coverage); its examples
   // open on click (closed by default).

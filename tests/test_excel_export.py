@@ -282,6 +282,39 @@ def relationship_summary(rel):
     return run_node("return E.relationshipSummary(input.rel) ?? '<none>';", {"rel": rel}).decode("utf-8")
 
 
+RULE_EXPLANATION = "Every value of the first column always has the same value of the second."
+
+
+def rule_text(rule):
+    return run_node("return E.ruleText(input.rule);", {"rule": rule}).decode("utf-8")
+
+
+@needs_node
+def test_rule_text_in_plain_words():
+    rule = {"determinant": "zipcode", "dependent": "state", "values": 13000, "tested_values": 12830, "rows": 90000,
+            "coverage_percentage": 99.1, "low_coverage": False}
+    assert rule_text(rule) == "Every zipcode has one state (12,830 zipcode values seen on 2+ rows; none with two)"
+    assert rule_text({**rule, "tested_values": 1}) \
+        == "Every zipcode has one state (1 zipcode value seen on 2+ rows; none with two)"
+    assert rule_text({**rule, "low_coverage": True, "coverage_percentage": 10.0}) == (
+        "Every zipcode has one state (12,830 zipcode values seen on 2+ rows; none with two); "
+        "state is filled on only 10% of the rows with zipcode")
+
+
+@needs_node
+def test_summary_note_explains_rules_only_when_there_are_rules():
+    assert run_node("return E.RULE_EXPLANATION;", {}).decode("utf-8") == RULE_EXPLANATION
+    note = export(branch_profile())["C1"].value
+    assert f"Rules (A -> B): {RULE_EXPLANATION}" in note
+    assert note.index("Relationships:") < note.index("Rules (A -> B):")
+    assert "Rules (A -> B)" not in export(branch_profile(wrong_region=True))["C1"].value   # no exact rule
+
+
+def test_the_panel_explains_rules():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "OpenProfileExport.RULE_EXPLANATION" in js and "OpenProfileExport.ruleText(r)" in js
+
+
 @needs_node
 def test_summary_note_counts_relationships():
     note = export(branch_profile(wrong_region=True))["C1"].value
@@ -326,7 +359,8 @@ def test_dependent_column_block_names_the_rule_and_its_exceptions():
 @needs_node
 def test_exact_rule_rows():
     ws = export(branch_profile())
-    assert check_rows(ws, "region", "Depends on branch_code") == ["Every branch_code has one region (40 values checked)"]
+    assert check_rows(ws, "region", "Depends on branch_code") == [
+        "Every branch_code has one region (40 branch_code values seen on 2+ rows; none with two)"]
     assert check_rows(ws, "branch_code", "Determines") == ["region"]
 
 
@@ -339,9 +373,10 @@ def test_a_rule_with_low_coverage_says_how_rarely_both_are_filled():
             "txn_no": [str(i) for i in range(len(codes))]}
     ws = export(profile_dataframe(pl.DataFrame(data)))
     assert check_rows(ws, "district", "Depends on branch_code") == [
-        "Every branch_code has one district (30 values checked); "
+        "Every branch_code has one district (30 branch_code values seen on 2+ rows; none with two); "
         "district is filled on only 10% of the rows with branch_code"]
-    assert check_rows(ws, "region", "Depends on branch_code") == ["Every branch_code has one region (30 values checked)"]
+    assert check_rows(ws, "region", "Depends on branch_code") == [
+        "Every branch_code has one region (30 branch_code values seen on 2+ rows; none with two)"]
 
 
 def copy_profile():
