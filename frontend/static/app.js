@@ -2279,9 +2279,7 @@ function renderRelationships(rel) {
     return node;
   }));
   section("Rules", rel.rules.map((r) => {
-    const node = chip([r.determinant, r.dependent], " \u2192 ",
-      `${formatNumber(r.tested_values)} values checked` +
-      (r.low_coverage ? ` \u00b7 ${r.dependent} on only ${r.coverage_percentage}% of rows` : ""));
+    const node = chip([r.determinant, r.dependent], " \u2192 ", OpenProfileExport.ruleTag(r));
     node.title = OpenProfileExport.ruleText(r);
     return node;
   }), OpenProfileExport.RULE_EXPLANATION);

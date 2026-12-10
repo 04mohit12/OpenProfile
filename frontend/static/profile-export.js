@@ -243,6 +243,12 @@
     return `Every ${r.determinant} has one ${r.dependent} (${seen} seen on 2+ rows; none with two)${coverageNote(r)}`;
   }
 
+  // Short tag on a rule chip: "12,830 values checked", "1 value checked".
+  function ruleTag(r) {
+    return plural(r.tested_values, "value", "values") + " checked" +
+      (r.low_coverage ? ` \u00b7 ${r.dependent} on only ${r.coverage_percentage}% of rows` : "");
+  }
+
   // [label, text] lines about one column: what it says the same as, what it
   // depends on, what it decides. Used by the export and the field inspector.
   // "; B is filled on only N% of the rows with A" for a low-coverage rule.
@@ -348,7 +354,7 @@
   }
 
   const api = {
-    sheet, comment, keySummary, relationshipSummary, relationshipLines, coverageNote, ruleText, RULE_EXPLANATION, exceptionGroup, EXCEPTION_GROUPS, HEADERS,
+    sheet, comment, keySummary, relationshipSummary, relationshipLines, coverageNote, ruleText, ruleTag, RULE_EXPLANATION, exceptionGroup, EXCEPTION_GROUPS, HEADERS,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileExport = api;

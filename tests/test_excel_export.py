@@ -301,6 +301,25 @@ def test_rule_text_in_plain_words():
         "state is filled on only 10% of the rows with zipcode")
 
 
+def rule_tag(rule):
+    return run_node("return E.ruleTag(input.rule);", {"rule": rule}).decode("utf-8")
+
+
+@needs_node
+def test_rule_chip_tag_counts_values():
+    rule = {"determinant": "zipcode", "dependent": "state", "tested_values": 12830,
+            "coverage_percentage": 99.1, "low_coverage": False}
+    assert rule_tag(rule) == "12,830 values checked"
+    assert rule_tag({**rule, "tested_values": 1}) == "1 value checked"
+    assert rule_tag({**rule, "tested_values": 1, "low_coverage": True, "coverage_percentage": 8.0}) \
+        == "1 value checked \u00b7 state on only 8% of rows"
+
+
+def test_the_panel_uses_the_rule_tag():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "OpenProfileExport.ruleTag(r)" in js and "values checked" not in js
+
+
 @needs_node
 def test_summary_note_explains_rules_only_when_there_are_rules():
     assert run_node("return E.RULE_EXPLANATION;", {}).decode("utf-8") == RULE_EXPLANATION
