@@ -32,6 +32,8 @@ OpenProfile is an open-source, web-based data profiling and data quality app.
 - `backend/app/services/`: `file_profiler`, `delimiter_detector`, `auth_service`, `auth_db`.
 - `frontend/static/`: `index.html`, `app.js`, `styles.css`, `browser-profiler.js`, `lab/` (`profile-rules.js`, `duckdb.html`), `value-display.js`, `xlsx-writer.js`, `profile-export.js`.
 - `tests/`: see `testing.md`.
+- `tools/`: developer scripts, not part of the app or the test suite.
+  - `compare_engines.py`: profiles a CSV with the main app and with the browser engine (headless Chrome or Edge) and compares every field. Mismatch paths are masked by default (see `testing.md`).
 
 ## Related docs
 - `profiling-engine.md`: what a profile contains and how the two engines work.

@@ -34,5 +34,12 @@
 - **Real data:** the MDM extract (doctors' names, mobiles, emails) and the bank profiling workbook are for verification only. Never commit them, print their values, or send files built from them. Column names may be inspected.
 - **Dependencies:** no upgrades without a compatibility check. Keep every pin.
 
+## Checking against real data
+Real files (the MDM extract, the bank workbook) are used only to check that the engines agree, never as test data.
+1. **Keep the file outside the repo,** in its own folder (for example under `C:\Users\Mohit\ETL\...`). Never copy it into the repo or the test pack.
+2. **Run the comparison masked:** `python tools\compare_engines.py "<path to the real file>" --timeout 1200`. Never add `--show-values`: it prints values. Without it, paths show only field names and the file's own column names, anything else is `***`.
+3. **Report only** the mismatch count, field paths and column names. Never quote, copy or save a value.
+4. **Delete any output files afterwards** (redirected output, filtered copies, task logs), then run `git status` to confirm nothing from the file is in the working tree.
+
 ## Docs
 Update `docs/status.md` (and the affected doc) at milestones only, not after every change.
