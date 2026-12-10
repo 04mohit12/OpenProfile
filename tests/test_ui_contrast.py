@@ -1,0 +1,110 @@
+"""Colour contrast of the design tokens in frontend/static/styles.css.
+
+Every pair of text colour and background colour that the stylesheet uses for
+text must reach WCAG AA (4.5:1 for normal-size text) in light and dark mode.
+The tokens are read straight from the stylesheet, so a colour change that
+breaks contrast fails here.
+"""
+import re
+from pathlib import Path
+
+import pytest
+
+CSS = Path(__file__).resolve().parents[1] / "frontend" / "static" / "styles.css"
+AA_TEXT = 4.5
+
+
+def _blocks(selector):
+    text = CSS.read_text(encoding="utf-8")
+    pattern = re.escape(selector) + r"\s*\{([^{}]*)\}"
+    return [m.group(1) for m in re.finditer(r"(?:^|\n)" + pattern, text)]
+
+
+def _declarations(body):
+    return dict(re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", body))
+
+
+def tokens(theme):
+    """Custom properties for a theme, with var() aliases resolved."""
+    values = {}
+    for body in _blocks(":root"):
+        values.update(_declarations(body))
+    if theme == "dark":
+        for body in _blocks('html[data-theme="dark"]'):
+            values.update(_declarations(body))
+
+    def resolve(value, depth=0):
+        value = value.strip()
+        match = re.fullmatch(r"var\((--[\w-]+)\)", value)
+        if match and depth < 10:
+            return resolve(values[match.group(1)], depth + 1)
+        return value
+
+    return {name: resolve(value) for name, value in values.items()}
+
+
+def luminance(hex_colour):
+    h = hex_colour.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    channels = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def contrast(a, b):
+    la, lb = sorted((luminance(a), luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+# (text token, background token) pairs that the stylesheet puts together.
+TEXT_PAIRS = [
+    ("--text", "--bg"),
+    ("--text", "--surface"),
+    ("--text", "--sunken"),
+    ("--text", "--accent-bg"),
+    ("--text-2", "--surface"),
+    ("--text-2", "--sunken"),
+    ("--text-2", "--accent-bg"),
+    ("--muted", "--bg"),
+    ("--muted", "--surface"),
+    ("--muted", "--sunken"),
+    ("--accent", "--surface"),
+    ("--accent", "--sunken"),
+    ("--on-accent", "--accent"),
+    ("--ok", "--surface"),
+    ("--ok", "--ok-bg"),
+    ("--warn", "--surface"),
+    ("--warn", "--warn-bg"),
+    ("--bad", "--surface"),
+    ("--bad", "--bad-bg"),
+]
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("fg,bg", TEXT_PAIRS)
+def test_text_pairs_meet_wcag_aa(theme, fg, bg):
+    t = tokens(theme)
+    ratio = contrast(t[fg], t[bg])
+    assert ratio >= AA_TEXT, f"{theme}: {fg} {t[fg]} on {bg} {t[bg]} is {ratio:.2f}:1"
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_older_token_names_follow_the_new_tokens(theme):
+    t = tokens(theme)
+    assert t["--primary"] == t["--accent"]
+    assert t["--green"] == t["--ok"]
+    assert t["--amber"] == t["--warn"]
+    assert t["--surface-soft"] == t["--sunken"]
+
+
+def test_contrast_helper_matches_known_values():
+    assert contrast("#000000", "#ffffff") == pytest.approx(21.0)
+    assert contrast("#777777", "#ffffff") == pytest.approx(4.48, abs=0.01)
+
+
+def test_no_low_contrast_greys_left_in_light_rules():
+    """The light-grey text colours that failed AA are gone from the stylesheet."""
+    text = CSS.read_text(encoding="utf-8").lower()
+    for grey in ["#9a9eb0", "#a0a4b5", "#9297ab", "#c2c5d3", "#a2a6b7", "#7c829a"]:
+        assert grey not in text, grey
