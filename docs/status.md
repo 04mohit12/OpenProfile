@@ -1,12 +1,13 @@
 # Status
 
-**As of 2026-12-09.**
+**As of 2026-12-10.**
 
 ## Latest
-- **Latest commit:** `a9577c8` "Add CLAUDE.md, project docs, and release skill for Claude Code" (2026-12-09), not yet pushed. Previous commit `818a2ad` is on origin.
-- **Row key:** checked on the live site with the 6-lakh file ("Key: id (also unique: memrecno, Vacci_Opti_id, memidnum)").
-- **Column relationships:** pushed but **not yet checked on the live site**.
-- **Tests:** 573 passed, 20 skipped.
+- **Pushed:** `4e46eac`, `abdff0e`, `89d9f0e`, `b54fd13`.
+- **Not yet pushed:** `7db68c8` (compare_engines masking) and the docs commit for this update.
+- **Row key:** checked on the live site with the 6-lakh file ("Key: id (also unique: memrecno, memidnum, Vacci_Opti_id)").
+- **Column relationships:** checked on the live site with the 6-lakh file: "5 groups of columns with the same information, 6 rules".
+- **Tests:** 593 passed, 20 skipped.
 
 ## Done on 2026-12-08
 - Python 3.11.9 pinned on Render; login tests no longer touch Neon; unused mail imports removed.
@@ -20,19 +21,28 @@
 - `settings.json` blocks reads of `.env`.
 - The untracked test folder was moved outside the repo.
 
+## Done on 2026-12-10
+- `4e46eac` Single-column CSV files profile as one column on `/profile/csv` (fixes "Unable to detect the CSV delimiter" for `10_single_column.csv` and `completeness_test.csv`).
+- `abdff0e` `tools/compare_engines.py`: main app vs browser engine, field by field.
+- `89d9f0e` `/profile/csv` profiling runs in a worker thread, so one large profile no longer blocks other requests.
+- `b54fd13` The browser engine reads CSV like the main app: a quoted `""` is blank, not NULL; empty lines before the header are skipped.
+- `7db68c8` `compare_engines` masks mismatch paths by default.
+- **compare_engines:** all equal on the 13 files of the synthetic test pack (both engines refuse `09_inconsistent_rows`), and on the real 6-lakh file: 0 of 10,890 fields differ (600,000 rows x 101 columns; run without values).
+
 ## Next (suggested order)
-1. **Live check of `818a2ad`.** The 6-lakh file should show "5 groups of columns with the same information, 6 rules". Then check a column's relationship lines in the inspector.
-2. **Compare two profiles:** drift between extracts.
-3. **Excel files above 10 MB in the browser.**
+1. **Compare two profiles** (item 4): drift between extracts. Design first, then tests, then build.
+2. **Excel files above 10 MB in the browser.**
+3. **Configurable rules** (allowed code sets, declared lengths, PAN/IFSC/PIN/Aadhaar).
 4. **Later:**
-   - two-column determinants (A + B → C);
-   - configurable rules (allowed code sets, declared lengths, PAN/IFSC/PIN/Aadhaar);
+   - two-column determinants (A + B -> C);
+   - remove repeated exception rules;
    - storage policy for uploads;
    - verify a Resend domain;
    - split `main.py` into routers;
    - the dark-theme "+ New dataset" contrast check;
-   - UI cleanup (single-step delimiter flow, duplicate navigation).
+   - UI cleanup (single-step delimiter flow, duplicate navigation);
+   - CSV/JSON export.
 
 ## Other open items
+- **Excel upload can block the server:** the Excel upload route still opens the workbook (`pd.ExcelFile`) on the main event-loop thread, so a large workbook blocks other requests. Same fix as `89d9f0e` (`run_in_threadpool`), with a test.
 - **Home laptop:** `git pull`, then `pip install -r requirements.txt`, then run the tests; update its `.env` with the rotated secrets if it's still used.
-- **Pre-existing bug:** `10_single_column.csv` and `completeness_test.csv` (from the test pack) fail on the direct `/profile/csv` route with "Unable to detect the CSV delimiter".

@@ -6,7 +6,7 @@ cd C:\Users\Mohit\OpenProfile
 .\.venv\Scripts\Activate.ps1
 python -m pytest -q tests
 ```
-- **Expected (2026-12-08):** `573 passed, 20 skipped`, about 20–36 s on the office laptop.
+- **Expected (2026-12-10):** `593 passed, 20 skipped`, about 40–85 s on the office laptop.
 - **The 20 skipped** are the PostgreSQL versions of the login tests. They run only when `TEST_DATABASE_URL` points at a throwaway database.
 - **One harmless warning:** `StarletteDeprecationWarning` (httpx with the test client). Clearing it needs a new dependency (`httpx2`) and a compatibility check first.
 - **[GUESS]** Node.js must be on PATH for the cross-check tests. Those tests ran on the office laptop, so it is there, but the version isn't recorded.
@@ -20,6 +20,7 @@ python -m pytest -q tests
 - `test_value_display`: how hidden spaces and characters are shown.
 - `test_auth_api`, `test_auth_service`: login.
 - `test_main_api`: routes.
+- `test_compare_engines`: masking in `tools/compare_engines.py` (its browser part is not run here).
 - `test_requirements`: every requirement pinned with `==`.
 - `test_env_example`: `.env.example` lists exactly the settings the app reads, with no real secret values.
 - Others.
@@ -33,8 +34,20 @@ python -m pytest -q tests
 - There are also hand-built edge-case tables, plus checks that the constants are equal on both sides.
 - To prove a cross-check works, break the JS rule on purpose and confirm the test fails, then restore it.
 
-## Not in the repo
-Field-by-field main-app-vs-browser harnesses (headless Chromium + DuckDB-WASM), used on the test pack, fuzz files, synthetic files, a 600k×101 wide file and the real file. **[GUESS]** They lived only in the earlier sandbox. Claude Code won't have them unless they are re-created.
+## Main app vs browser: `tools/compare_engines.py`
+Runs `profile_csv()` and the real `browser-profiler.js` (DuckDB-WASM in headless Chrome or Edge) on the same CSV and compares every field. It is not part of the test suite: it needs a browser and network access to the DuckDB-WASM CDN (or `--engine /static/...`).
+```powershell
+cd C:\Users\Mohit\OpenProfile
+.\.venv\Scripts\Activate.ps1
+python tools\compare_engines.py "C:\Users\Mohit\Testing Profiling Tool\OpenProfile_CSV_Test_Pack\completeness_test.csv"
+```
+- **Several files:** pass several paths.
+- **Expected:** `ALL EQUAL` for every file of the test pack (both engines refuse `09_inconsistent_rows`).
+- **Exit code:** 0 all equal, 1 mismatches, 2 a run failed.
+- **Masked by default:** each mismatch is listed by path only. A path shows only field names the profiler writes and the file's own column names; anything else is `***`. Errors show only the main app's error type and the browser's text before the first colon. This is the mode for real data: report the mismatch count, paths and column names.
+- **`--show-values`:** prints full paths with both values. **Synthetic files only, never real data.**
+- **Other options:** `--limit N` (mismatches listed per file, default 50), `--timeout S` (default 600; about 1200 for the 6-lakh file), `--browser path\to\chrome.exe`.
+- **Before shipping a rule change:** run it on the test pack and on a realistic file.
 
 ## Rules
 - **Bugs:** write a failing test first and show it fails, then fix.
