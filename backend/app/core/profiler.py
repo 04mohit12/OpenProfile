@@ -1307,6 +1307,9 @@ REL_RULE_LIMIT = 20
 REL_EXCEPTION_LIMIT = 10
 REL_EXAMPLE_LIMIT = 5
 REL_DETERMINANT_MAX_AVG_LENGTH = 40
+# A rule found where B is filled on under this share of the rows with A says
+# little about the other rows: it is flagged as low coverage.
+REL_LOW_COVERAGE_PERCENTAGE = 50
 
 
 def can_be_dependent(column: dict[str, Any]) -> bool:
@@ -1390,8 +1393,10 @@ def calculate_relationships(
             groups = (
                 frame.filter(pl.col(a).is_not_null()).group_by(a)
                 .agg([pl.col(b).drop_nulls().n_unique().alias(f"k{i}") for i, b in enumerate(candidates)]
-                     + [pl.col(b).is_not_null().sum().alias(f"n{i}") for i, b in enumerate(candidates)])
+                     + [pl.col(b).is_not_null().sum().alias(f"n{i}") for i, b in enumerate(candidates)]
+                     + [pl.len().alias("g")])
             )
+            filled_a = groups["g"].sum()
             counts = groups.select(
                 [(pl.col(f"k{i}") > 1).sum().alias(f"v{i}") for i in range(len(candidates))]
                 + [(pl.col(f"k{i}") >= 1).sum().alias(f"d{i}") for i in range(len(candidates))]
@@ -1421,6 +1426,9 @@ def calculate_relationships(
                 found[(a, b)] = {
                     "determinant": a, "dependent": b, "values": counts[f"d{i}"],
                     "tested_values": tested, "rows": rows, "inconsistent_values": inconsistent,
+                    # rows with both filled, out of rows with A filled
+                    "coverage_percentage": round(rows / filled_a * 100, 2),
+                    "low_coverage": rows * 100 < filled_a * REL_LOW_COVERAGE_PERCENTAGE,
                 }
             candidates = kept
 
@@ -1447,7 +1455,7 @@ def calculate_relationships(
             (e["tested_values"] - e["inconsistent_values"]) / e["tested_values"] * 100, 2
         )
         e["examples"] = _relationship_examples(values, e["determinant"], e["dependent"])
-    fields = ("determinant", "dependent", "values", "tested_values", "rows")
+    fields = ("determinant", "dependent", "values", "tested_values", "rows", "coverage_percentage", "low_coverage")
     return {
         "rows_checked": distinct.height,
         "columns_considered": considered,

@@ -456,15 +456,16 @@ const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
 return rules.findRelationships({
   columns: input.columns, rowCount: input.rowCount, rowsChecked: total, stages: frames.length, limits: input.limits ?? {},
   stageCounts: async (stage, a, candidates) => candidates.map((b) => {
-    const seen = new Map(), n = new Map(); let r = 0;
+    const seen = new Map(), n = new Map(); let r = 0, f = 0;
     for (const row of rows.slice(0, frames[stage])) {
       if (!filled(row[a])) continue;
+      f += 1;
       if (!seen.has(row[a])) { seen.set(row[a], new Set()); n.set(row[a], 0); }
       if (filled(row[b])) { seen.get(row[a]).add(row[b]); n.set(row[a], n.get(row[a]) + 1); r += 1; }
     }
     let v = 0, d = 0, t = 0;
     for (const [value, set] of seen) { if (set.size > 1) v += 1; if (set.size >= 1) d += 1; if (n.get(value) >= 2) t += 1; }
-    return { v, d, t, r };
+    return { v, d, t, r, f };
   }),
   squares: async (a, b) => {
     const count = (key) => { const m = new Map(); for (const row of rows) { if (!filled(row[a]) || !filled(row[b])) continue;
@@ -595,12 +596,12 @@ def test_relationship_constants_match_python():
     got = run_js("return [rules.REL_MAX_COLUMNS, rules.REL_SAMPLE_ROWS, rules.REL_SECOND_SAMPLE_ROWS,"
                  " rules.REL_EXCEPTION_PERCENTAGE, rules.REL_RULE_LIMIT, rules.REL_EXCEPTION_LIMIT,"
                  " rules.REL_EXAMPLE_LIMIT, rules.REL_DETERMINANT_MAX_AVG_LENGTH, rules.REL_EVIDENCE_FACTOR,"
-                 " rules.REL_MIN_TESTED_VALUES, rules.REL_MIN_GROUP_TESTED_VALUES];", None)
+                 " rules.REL_MIN_TESTED_VALUES, rules.REL_MIN_GROUP_TESTED_VALUES, rules.REL_LOW_COVERAGE_PERCENTAGE];", None)
     assert got == [profiler.REL_MAX_COLUMNS, profiler.REL_SAMPLE_ROWS, profiler.REL_SECOND_SAMPLE_ROWS,
                    profiler.REL_EXCEPTION_PERCENTAGE, profiler.REL_RULE_LIMIT, profiler.REL_EXCEPTION_LIMIT,
                    profiler.REL_EXAMPLE_LIMIT, profiler.REL_DETERMINANT_MAX_AVG_LENGTH,
                    profiler.REL_EVIDENCE_FACTOR, profiler.REL_MIN_TESTED_VALUES,
-                   profiler.REL_MIN_GROUP_TESTED_VALUES]
+                   profiler.REL_MIN_GROUP_TESTED_VALUES, profiler.REL_LOW_COVERAGE_PERCENTAGE]
 
 
 @needs_node
@@ -647,6 +648,10 @@ def edge_relationship_tables():
             data[name].append(value)
         data["txn_no"].append(str(len(data["txn_no"])))
     tables.append(data)
+    for share in (2, 10):                      # district filled on 2 or 10 of 20 rows per code
+        data = branches(rows_per_code=20)
+        data["district"] = [f"D{int(c) % 10}" if i % 20 < share else None for i, c in enumerate(data["branch_code"])]
+        tables.append(data)
     return [pl.DataFrame(t, schema={k: pl.String for k in t}) for t in tables]
 
 
@@ -659,6 +664,7 @@ def test_browser_relationships_match_python_on_edge_tables():
         expected.append(result["relationships"])
     assert run_find_relationships_many(payloads) == expected
     assert any(r["rules"] for r in expected) and any(r["exceptions"] for r in expected)
+    assert any(r["low_coverage"] for e in expected for r in e["rules"])
 
 
 # ---------------------------------------------------------------------------

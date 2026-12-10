@@ -422,6 +422,7 @@
   const REL_EXCEPTION_LIMIT = 10;
   const REL_EXAMPLE_LIMIT = 5;
   const REL_DETERMINANT_MAX_AVG_LENGTH = 40;
+  const REL_LOW_COVERAGE_PERCENTAGE = 50;
 
   function canBeDependent(column) {
     return column.inferred_type !== "Empty" && (column.trimmed_distinct_count || 0) >= 2;
@@ -453,7 +454,8 @@
    * stages: 1 to 3 (first REL_SAMPLE_ROWS, first REL_SECOND_SAMPLE_ROWS, all);
    * stageCounts(stage, a, candidates): for each candidate b on that stage's
    *   rows: values of a with more than one b (v), with at least one b (d),
-   *   on two or more rows with b (t), and rows with both filled (r);
+   *   on two or more rows with b (t), rows with both filled (r), and rows
+   *   with a filled (f);
    * squares(a, b): {a, ab, b} sums of squared row counts per a value, per
    *   (a, b) pair and per b value, on all rows with both filled;
    * examples(a, b): the example list for a rule with exceptions.
@@ -475,14 +477,15 @@
         const last = stage === stages - 1;
         const kept = [];
         for (const [i, b] of candidates.entries()) {
-          const { v, d, t, r } = counts[i];
+          const { v, d, t, r, f } = counts[i];
           if (v * 100 > limit) continue;
           if (!last) { kept.push(b); continue; }
           if (v * 100 > t * REL_EXCEPTION_PERCENTAGE) continue;
           if (t < REL_MIN_GROUP_TESTED_VALUES) continue;
           const sq = await squares(a, b);
           if (!hasEvidence(r, sq.a, sq.ab, sq.b)) continue;
-          found.set(pairKey(a, b), { determinant: a, dependent: b, values: d, tested_values: t, rows: r, inconsistent_values: v });
+          found.set(pairKey(a, b), { determinant: a, dependent: b, values: d, tested_values: t, rows: r, inconsistent_values: v,
+            coverage_percentage: roundHalfEven(r / f * 100, 2), low_coverage: r * 100 < f * REL_LOW_COVERAGE_PERCENTAGE });
         }
         candidates = kept;
       }
@@ -527,7 +530,7 @@
     exceptions.sort((x, y) => (x.inconsistent_values * y.tested_values - y.inconsistent_values * x.tested_values)
       || (y.rows - x.rows) || byPositions(x, y));
     const fields = (f) => ({ determinant: f.determinant, dependent: f.dependent, values: f.values,
-      tested_values: f.tested_values, rows: f.rows });
+      tested_values: f.tested_values, rows: f.rows, coverage_percentage: f.coverage_percentage, low_coverage: f.low_coverage });
     const outExceptions = [];
     for (const e of exceptions.slice(0, REL_EXCEPTION_LIMIT)) {
       outExceptions.push({
@@ -559,7 +562,7 @@
     isKeyCandidate, isIdentifierLike, findKeys,
     REL_MAX_COLUMNS, REL_SAMPLE_ROWS, REL_SECOND_SAMPLE_ROWS, REL_EXCEPTION_PERCENTAGE, REL_RULE_LIMIT,
     REL_EXCEPTION_LIMIT, REL_EXAMPLE_LIMIT, REL_DETERMINANT_MAX_AVG_LENGTH, REL_EVIDENCE_FACTOR, REL_MIN_TESTED_VALUES,
-    REL_MIN_GROUP_TESTED_VALUES,
+    REL_MIN_GROUP_TESTED_VALUES, REL_LOW_COVERAGE_PERCENTAGE,
     canBeDependent, canBeDeterminant, hasEvidence, findRelationships,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

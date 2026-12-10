@@ -319,6 +319,20 @@ def test_exact_rule_rows():
     assert check_rows(ws, "branch_code", "Determines") == ["region"]
 
 
+@needs_node
+def test_a_rule_with_low_coverage_says_how_rarely_both_are_filled():
+    codes = [f"{i:03d}" for i in range(30) for _ in range(20)]
+    data = {"branch_code": codes,
+            "district": [f"D{int(c) % 10}" if i % 20 < 2 else None for i, c in enumerate(codes)],
+            "region": [f"R{int(c) % 6}" for c in codes],
+            "txn_no": [str(i) for i in range(len(codes))]}
+    ws = export(profile_dataframe(pl.DataFrame(data)))
+    assert check_rows(ws, "district", "Depends on branch_code") == [
+        "Every branch_code has one district (30 values checked); "
+        "district is filled on only 10% of the rows with branch_code"]
+    assert check_rows(ws, "region", "Depends on branch_code") == ["Every branch_code has one region (30 values checked)"]
+
+
 def test_overview_has_a_relationships_panel_and_the_inspector_lists_them():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert 'id="relPanel"' in html and 'id="relHeadline"' in html and 'id="relDetails"' in html

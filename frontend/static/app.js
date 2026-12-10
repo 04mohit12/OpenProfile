@@ -2260,8 +2260,13 @@ function renderRelationships(rel) {
   };
 
   section("Same information", rel.same_information.map((group) => chip(group, " = ")));
-  section("Rules", rel.rules.map((r) => chip([r.determinant, r.dependent], " \u2192 ",
-    `${formatNumber(r.tested_values)} values checked`)));
+  section("Rules", rel.rules.map((r) => {
+    const node = chip([r.determinant, r.dependent], " \u2192 ",
+      `${formatNumber(r.tested_values)} values checked` +
+      (r.low_coverage ? ` \u00b7 ${r.dependent} on only ${r.coverage_percentage}% of rows` : ""));
+    if (r.low_coverage) node.title = OpenProfileExport.coverageNote(r).replace(/^; /, "");
+    return node;
+  }));
 
   for (const e of rel.exceptions) {
     const group = document.createElement("div");
@@ -2269,7 +2274,8 @@ function renderRelationships(rel) {
     const head = document.createElement("div");
     head.className = "rel-group-title";
     head.textContent = `${e.determinant} \u2192 ${e.dependent}: ${formatNumber(e.inconsistent_values)} of ` +
-      `${formatNumber(e.tested_values)} values have more than one ${e.dependent} (${e.consistency_percentage}% consistent)`;
+      `${formatNumber(e.tested_values)} values have more than one ${e.dependent} (${e.consistency_percentage}% consistent)` +
+      OpenProfileExport.coverageNote(e);
     const table = document.createElement("table");
     table.className = "key-repeats";
     const headRow = table.createTHead().insertRow();

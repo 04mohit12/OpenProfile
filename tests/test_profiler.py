@@ -1728,7 +1728,8 @@ def test_code_with_one_region_is_a_rule_and_its_name_is_the_same_information():
     assert rule_pairs(rel) == [("branch_code", "region")]
     rule = rel["rules"][0]
     assert rule == {"determinant": "branch_code", "dependent": "region",
-                    "values": 30, "tested_values": 30, "rows": 90}
+                    "values": 30, "tested_values": 30, "rows": 90,
+                    "coverage_percentage": 100.0, "low_coverage": False}
 
 
 def test_unrelated_columns_are_not_a_rule():
@@ -1747,6 +1748,7 @@ def test_a_few_inconsistent_values_make_a_rule_with_exceptions():
     assert (ex["values"], ex["tested_values"], ex["rows"]) == (40, 40, 120)
     assert ex["inconsistent_values"] == 1
     assert ex["consistency_percentage"] == 97.5
+    assert (ex["coverage_percentage"], ex["low_coverage"]) == (100.0, False)
     assert ex["examples"] == [{"value": "000", "rows": 3, "dependents": [
         {"value": "R0", "rows": 2}, {"value": "r0", "rows": 1}]}]
 
@@ -1791,6 +1793,26 @@ def test_values_are_trimmed_and_missing_values_ignored():
     rule = relationships_of(pl.DataFrame(data))["rules"][0]
     assert (rule["determinant"], rule["dependent"]) == ("branch_code", "region")
     assert (rule["tested_values"], rule["rows"]) == (29, 88)
+
+
+def test_a_rule_says_how_many_rows_of_the_first_column_also_have_the_second():
+    # branch_code on every row, district on 2 of 20 rows per code (10%):
+    # the rule holds, but only where district is filled.
+    data = branches(n_codes=30, rows_per_code=20)
+    data["district"] = [f"D{int(c) % 10}" if i % 20 < 2 else None for i, c in enumerate(data["branch_code"])]
+    rel = relationships_of(pl.DataFrame(data))
+    rules = {(r["determinant"], r["dependent"]): r for r in rel["rules"]}
+    district = rules[("branch_code", "district")]
+    assert (district["rows"], district["coverage_percentage"], district["low_coverage"]) == (60, 10.0, True)
+    region = rules[("branch_code", "region")]
+    assert (region["coverage_percentage"], region["low_coverage"]) == (100.0, False)
+
+
+def test_coverage_of_exactly_half_is_not_low():
+    data = branches(n_codes=30, rows_per_code=4)
+    data["district"] = [f"D{int(c) % 10}" if i % 4 < 2 else None for i, c in enumerate(data["branch_code"])]
+    rule = next(r for r in relationships_of(pl.DataFrame(data))["rules"] if r["dependent"] == "district")
+    assert (rule["coverage_percentage"], rule["low_coverage"]) == (50.0, False)
 
 
 def test_unique_columns_decide_nothing():

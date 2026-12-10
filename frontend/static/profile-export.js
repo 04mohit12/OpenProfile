@@ -223,6 +223,12 @@
 
   // [label, text] lines about one column: what it says the same as, what it
   // depends on, what it decides. Used by the export and the field inspector.
+  // "; B is filled on only N% of the rows with A" for a low-coverage rule.
+  function coverageNote(r) {
+    return r.low_coverage
+      ? `; ${r.dependent} is filled on only ${r.coverage_percentage}% of the rows with ${r.determinant}` : "";
+  }
+
   function relationshipLines(rel, name, show = (text) => text) {
     if (!rel) return [];
     const lines = [];
@@ -231,7 +237,7 @@
     for (const r of rel.rules) {
       if (r.dependent === name) {
         lines.push([`Depends on ${r.determinant}`,
-          `Every ${r.determinant} has one ${name} (${n(r.tested_values)} values checked)`]);
+          `Every ${r.determinant} has one ${name} (${n(r.tested_values)} values checked)${coverageNote(r)}`]);
       }
     }
     for (const e of rel.exceptions) {
@@ -240,7 +246,7 @@
         x.dependents.map((d) => `${show(d.value)} \u00d7${n(d.rows)}`).join(", ")).join("\n");
       lines.push([`Depends on ${e.determinant}`,
         `${n(e.tested_values - e.inconsistent_values)} of ${n(e.tested_values)} ${e.determinant} values have one ${name} ` +
-        `(${e.consistency_percentage}%); ${n(e.inconsistent_values)} ${Number(e.inconsistent_values) === 1 ? "has" : "have"} more than one:\n` +
+        `(${e.consistency_percentage}%)${coverageNote(e)}; ${n(e.inconsistent_values)} ${Number(e.inconsistent_values) === 1 ? "has" : "have"} more than one:\n` +
         examples]);
     }
     const decides = [
@@ -292,7 +298,7 @@
     return { name: stem, rows, widths: WIDTHS, freezeRows: 2 };
   }
 
-  const api = { sheet, comment, keySummary, relationshipSummary, relationshipLines, HEADERS };
+  const api = { sheet, comment, keySummary, relationshipSummary, relationshipLines, coverageNote, HEADERS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileExport = api;
 })(typeof window !== "undefined" ? window : this);

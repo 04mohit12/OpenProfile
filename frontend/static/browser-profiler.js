@@ -839,10 +839,11 @@ async function relationships(conn, profiled, totalRows, distinctRows) {
       const batch = candidates.slice(start, start + REL_BATCH).map((b) => `h${index.get(b)}`);
       const row = (await conn.query(`SELECT ${batch.map((_, i) => `count(*) FILTER (WHERE k${i} > 1) AS v${i},
           count(*) FILTER (WHERE k${i} >= 1) AS d${i}, count(*) FILTER (WHERE n${i} >= 2) AS t${i},
-          coalesce(sum(n${i}), 0) AS r${i}`).join(", ")}
-        FROM (SELECT ${batch.map((hb, i) => `count(DISTINCT ${hb}) AS k${i}, count(${hb}) AS n${i}`).join(", ")}
+          coalesce(sum(n${i}), 0) AS r${i}`).join(", ")}, coalesce(sum(g), 0) AS f
+        FROM (SELECT ${batch.map((hb, i) => `count(DISTINCT ${hb}) AS k${i}, count(${hb}) AS n${i}`).join(", ")}, count(*) AS g
               FROM rc WHERE ${ha} IS NOT NULL${where} GROUP BY ${ha})`)).toArray()[0].toJSON();
-      batch.forEach((_, i) => out.push({ v: Number(row[`v${i}`]), d: Number(row[`d${i}`]), t: Number(row[`t${i}`]), r: Number(row[`r${i}`]) }));
+      batch.forEach((_, i) => out.push({ v: Number(row[`v${i}`]), d: Number(row[`d${i}`]), t: Number(row[`t${i}`]),
+        r: Number(row[`r${i}`]), f: Number(row.f) }));
     }
     return out;
   }
