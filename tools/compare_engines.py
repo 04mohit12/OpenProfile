@@ -4,8 +4,10 @@ Runs profile_csv() (backend) and the real frontend/static/browser-profiler.js
 (DuckDB-WASM) in headless Chrome or Edge on the same CSV, then compares every
 field of both results.
 
-Mismatches are reported by path and column name only. Values are printed only
-with --show-values, which is for synthetic files: never use it on real data.
+Mismatches are reported by path only, and paths are masked: they show only
+field names the profiler writes and the file's own column names, anything
+else becomes ***. --show-values prints full paths and values; it is for
+synthetic files only: never use it on real data.
 
 Usage (from the repo root, venv active):
     python tools/compare_engines.py path\\to\\file.csv [more.csv ...]
@@ -25,6 +27,7 @@ import argparse
 import json
 import mimetypes
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -230,14 +233,18 @@ def same_scalar(a, b) -> bool:
     return a == b
 
 
-def compare(main, browser, path: str, out: list, counter: list) -> None:
-    """Append (path, main value, browser value) for every difference."""
+def compare(main, browser, path: tuple, out: list, counter: list) -> None:
+    """Append (path, main value, browser value) for every difference.
+
+    A path is a tuple of parts: ("key", name), ("index", i), ("column", name)
+    or ("note", text), so it can be shown masked (see format_path).
+    """
 
     if isinstance(main, dict) and isinstance(browser, dict):
-        for key in sorted(set(main) | set(browser)):
-            if path == "" and key in BROWSER_ONLY:
+        for key in sorted(set(main) | set(browser), key=str):
+            if not path and key in BROWSER_ONLY:
                 continue
-            child = f"{path}.{key}" if path else key
+            child = path + (("key", key),)
             if key not in main:
                 out.append((child, "<missing>", "<present>"))
             elif key not in browser:
@@ -248,24 +255,92 @@ def compare(main, browser, path: str, out: list, counter: list) -> None:
 
     if isinstance(main, list) and isinstance(browser, list):
         # Column lists: match by column name, so one shift is one mismatch.
-        if path == "columns":
+        if path == (("key", "columns"),):
             main_by = {c.get("name"): c for c in main}
             browser_by = {c.get("name"): c for c in browser}
             if [c.get("name") for c in main] != [c.get("name") for c in browser]:
-                out.append(("columns (names or order)", "<main order>", "<browser order>"))
-            for name in main_by.keys() & browser_by.keys():
-                compare(main_by[name], browser_by[name], f"columns[{name}]", out, counter)
+                out.append(((("note", "columns (names or order)"),), "<main order>", "<browser order>"))
+            for name in [n for n in main_by if n in browser_by]:
+                compare(main_by[name], browser_by[name], (("column", name),), out, counter)
             return
 
         if len(main) != len(browser):
-            out.append((f"{path} (length)", len(main), len(browser)))
+            out.append((path + (("note", " (length)"),), len(main), len(browser)))
         for i, (a, b) in enumerate(zip(main, browser)):
-            compare(a, b, f"{path}[{i}]", out, counter)
+            compare(a, b, path + (("index", i),), out, counter)
         return
 
     counter[0] += 1
     if not same_scalar(main, browser):
         out.append((path, main, browser))
+
+
+# ------------------------------------------------------------------
+# Masking: the tool is run on real data, so by default a path shows only
+# field names the profiler writes and the file's own column names.
+# ------------------------------------------------------------------
+
+MASK = "***"
+PROFILER_SOURCES = [
+    REPO / "backend" / "app" / "core" / "profiler.py",
+    REPO / "backend" / "app" / "services" / "file_profiler.py",
+]
+
+
+def known_field_names() -> set:
+    """Every name-like string literal in the profiler's source.
+
+    Field names are written as literals ("null_count": ..., result["delimiter"],
+    _ranked_counts(..., "length")). A key built from data (a value-keyed field)
+    is never a literal, so it is not on this list and is masked.
+    """
+    names = set()
+    for source in PROFILER_SOURCES:
+        text = source.read_text(encoding="utf-8-sig")
+        names.update(re.findall(r"""["']([A-Za-z_][A-Za-z0-9_]*)["']""", text))
+    return names
+
+
+def format_path(path: tuple, known: set | None, columns: set | None) -> str:
+    """The path as text; with known/columns given, anything else is ***."""
+    text = ""
+    for kind, part in path:
+        if kind == "index":
+            text += f"[{part}]"
+        elif kind == "note":
+            text += part
+        elif kind == "column":
+            shown = part if known is None or part in columns else MASK
+            text += f"columns[{shown}]"
+        else:
+            shown = part if known is None or part in known else MASK
+            text += f".{shown}" if text else str(shown)
+    return text
+
+
+def report_lines(main_result: dict, browser_result: dict, show_values: bool, limit: int):
+    """Mismatch lines, the number of differences and of fields checked.
+
+    Column names shown are the main app's (read from the file's header), so a
+    browser that misreads data as a header cannot put values into paths.
+    """
+    differences: list = []
+    counter = [0]
+    compare(main_result, browser_result, (), differences, counter)
+
+    if show_values:
+        known = columns = None
+    else:
+        known = known_field_names()
+        columns = {c.get("name") for c in main_result.get("columns") or []}
+
+    lines = []
+    for path, a, b in differences[:limit]:
+        shown = format_path(path, known, columns)
+        lines.append(f"   - {shown}: main={a!r} browser={b!r}" if show_values else f"   - {shown}")
+    if len(differences) > limit:
+        lines.append(f"   ... and {len(differences) - limit} more")
+    return lines, len(differences), counter[0]
 
 
 def run_file(csv_path: Path, args) -> int:
@@ -295,25 +370,14 @@ def run_file(csv_path: Path, args) -> int:
         print("   both engines refused the file" if both_refused else "   MISMATCH: only one engine profiled the file")
         return 0 if both_refused else 1
 
-    differences: list = []
-    counter = [0]
-    compare(main_result, browser_result, "", differences, counter)
-
+    lines, differences, checked = report_lines(main_result, browser_result, args.show_values, args.limit)
     print(
         f"   {main_result.get('total_rows')} rows x {main_result.get('total_columns')} columns; "
         f"main {main_seconds:.1f} s, browser {browser_seconds:.1f} s; "
-        f"{counter[0]} fields checked, {len(differences)} mismatches"
+        f"{checked} fields checked, {differences} mismatches"
     )
-
-    for path, a, b in differences[: args.limit]:
-        if args.show_values:
-            print(f"   - {path}: main={a!r} browser={b!r}")
-        else:
-            print(f"   - {path}")
-
-    if len(differences) > args.limit:
-        print(f"   ... and {len(differences) - args.limit} more")
-
+    for line in lines:
+        print(line)
     return 1 if differences else 0
 
 
