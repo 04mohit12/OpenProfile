@@ -1847,6 +1847,72 @@ def test_no_exceptions_hidden_when_all_are_listed():
     assert relationships_of(pl.DataFrame(data))["exceptions_hidden"] == 0
 
 
+def copy_table():
+    """600 rows: mobile on 60% of them, vcmob equal to mobile on 10% (and
+    empty elsewhere). Both are mostly unique, so no rule could link them."""
+    data = branches(n_codes=60, rows_per_code=10)
+    data["mobile"] = [f"98{i:08d}" if i % 10 < 6 else None for i in range(600)]
+    data["vcmob"] = [data["mobile"][i] if i % 10 == 0 else None for i in range(600)]
+    return data
+
+
+def test_a_column_equal_to_another_wherever_both_are_filled_is_a_copy():
+    rel = relationships_of(pl.DataFrame(copy_table()))
+    assert rel["copies"] == [{"column": "vcmob", "copy_of": "mobile", "rows": 60}]
+    pairs = rule_pairs(rel) + [(e["determinant"], e["dependent"]) for e in rel["exceptions"]]
+    assert all("vcmob" not in pair for pair in pairs)
+    assert all("vcmob" not in group for group in rel["same_information"])
+
+
+def test_one_different_value_is_not_a_copy():
+    data = copy_table()
+    data["vcmob"][590] = "9800000001"
+    assert relationships_of(pl.DataFrame(data))["copies"] == []
+
+
+def test_copies_compare_trimmed_values_and_case_counts():
+    data = copy_table()
+    data["vcmob"][10] = "  " + data["vcmob"][10] + " "
+    data["email"] = [f"u{i}@x.com" for i in range(600)]
+    data["vcemail"] = [e if i % 3 == 0 else None for i, e in enumerate(data["email"])]
+    data["vcemail"][3] = "U1@x.com".replace("1", "3")
+    rel = relationships_of(pl.DataFrame(data))
+    assert rel["copies"] == [{"column": "vcmob", "copy_of": "mobile", "rows": 60}]
+
+
+def test_a_difference_found_only_on_later_rows_is_not_a_copy(monkeypatch):
+    monkeypatch.setattr(profiler_module, "REL_SAMPLE_ROWS", 50)
+    monkeypatch.setattr(profiler_module, "REL_SECOND_SAMPLE_ROWS", 200)
+    data = copy_table()
+    assert relationships_of(pl.DataFrame(data))["copies"] != []
+    data["vcmob"][590] = "9800000001"
+    assert relationships_of(pl.DataFrame(data))["copies"] == []
+
+
+def test_a_copy_needs_five_rows_and_two_values():
+    data = copy_table()
+    data["vcmob"] = [data["mobile"][i] if i in (0, 10, 20, 30) else None for i in range(600)]
+    assert relationships_of(pl.DataFrame(data))["copies"] == []        # 4 rows
+    data["vcmob"][40] = data["mobile"][40]
+    assert relationships_of(pl.DataFrame(data))["copies"] != []        # 5 rows
+    data = branches(n_codes=60, rows_per_code=10)
+    # flag2 has two values, but where flag is also filled only one (Y)
+    data["flag"] = ["Y" if i % 2 else ("N" if i % 4 == 0 else None) for i in range(600)]
+    data["flag2"] = ["Y" if i % 20 == 1 else ("N" if i % 4 == 2 else None) for i in range(600)]
+    assert relationships_of(pl.DataFrame(data))["copies"] == []        # one value in common
+    data["flag2"][4] = "N"
+    assert relationships_of(pl.DataFrame(data))["copies"] == [{"column": "flag2", "copy_of": "flag", "rows": 31}]
+
+
+@pytest.mark.parametrize("a, b, expected", [
+    ("Phone Number", "String", True), ("Integer", "Identifier", True), ("Email", "Email", True),
+    ("Integer", "Float64", True), ("Date", "Datetime", True),
+    ("Integer", "Date", False), ("Boolean", "Integer", False), ("Datetime", "Boolean", False),
+])
+def test_copies_are_checked_only_between_compatible_types(a, b, expected):
+    assert profiler_module.copy_types_compatible(a, b) is expected
+
+
 def test_unique_columns_decide_nothing():
     rel = relationships_of(pl.DataFrame(branches()))
     assert all(r["determinant"] != "txn_no" for r in rel["rules"])

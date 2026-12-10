@@ -467,6 +467,15 @@ return rules.findRelationships({
     for (const [value, set] of seen) { if (set.size > 1) v += 1; if (set.size >= 1) d += 1; if (n.get(value) >= 2) t += 1; }
     return { v, d, t, r, f };
   }),
+  copyCounts: async (stage, pairs) => pairs.map(([a, b]) => {
+    let m = 0, r = 0; const k = new Set();
+    for (const row of rows.slice(0, frames[stage])) {
+      if (!filled(row[a]) || !filled(row[b])) continue;
+      r += 1; k.add(String(row[a]));
+      if (String(row[a]) !== String(row[b])) m += 1;
+    }
+    return { m, r, k: k.size };
+  }),
   squares: async (a, b) => {
     const count = (key) => { const m = new Map(); for (const row of rows) { if (!filled(row[a]) || !filled(row[b])) continue;
       const k = key(row); m.set(k, (m.get(k) || 0) + 1); } let s = 0; for (const c of m.values()) s += c * c; return s; };
@@ -596,12 +605,41 @@ def test_relationship_constants_match_python():
     got = run_js("return [rules.REL_MAX_COLUMNS, rules.REL_SAMPLE_ROWS, rules.REL_SECOND_SAMPLE_ROWS,"
                  " rules.REL_EXCEPTION_PERCENTAGE, rules.REL_RULE_LIMIT, rules.REL_EXCEPTION_LIMIT,"
                  " rules.REL_EXAMPLE_LIMIT, rules.REL_DETERMINANT_MAX_AVG_LENGTH, rules.REL_EVIDENCE_FACTOR,"
-                 " rules.REL_MIN_TESTED_VALUES, rules.REL_MIN_GROUP_TESTED_VALUES, rules.REL_LOW_COVERAGE_PERCENTAGE];", None)
+                 " rules.REL_MIN_TESTED_VALUES, rules.REL_MIN_GROUP_TESTED_VALUES, rules.REL_LOW_COVERAGE_PERCENTAGE,"
+                 " rules.REL_COPY_MIN_ROWS, rules.REL_COPY_MIN_VALUES];", None)
     assert got == [profiler.REL_MAX_COLUMNS, profiler.REL_SAMPLE_ROWS, profiler.REL_SECOND_SAMPLE_ROWS,
                    profiler.REL_EXCEPTION_PERCENTAGE, profiler.REL_RULE_LIMIT, profiler.REL_EXCEPTION_LIMIT,
                    profiler.REL_EXAMPLE_LIMIT, profiler.REL_DETERMINANT_MAX_AVG_LENGTH,
                    profiler.REL_EVIDENCE_FACTOR, profiler.REL_MIN_TESTED_VALUES,
-                   profiler.REL_MIN_GROUP_TESTED_VALUES, profiler.REL_LOW_COVERAGE_PERCENTAGE]
+                   profiler.REL_MIN_GROUP_TESTED_VALUES, profiler.REL_LOW_COVERAGE_PERCENTAGE,
+                   profiler.REL_COPY_MIN_ROWS, profiler.REL_COPY_MIN_VALUES]
+
+
+@needs_node
+@pytest.mark.parametrize("a, b", [
+    ("Phone Number", "String"), ("Integer", "Identifier"), ("Email", "Email"), ("Integer", "Float64"),
+    ("Decimal(10,2)", "Integer"), ("Date", "Datetime"), ("Integer", "Date"), ("Boolean", "Integer"),
+    ("Datetime", "Boolean"), ("Boolean", "Boolean"), ("Empty", "Date"),
+])
+def test_copy_type_compatibility_matches_python(a, b):
+    assert run_js("return rules.copyTypesCompatible(...input);", [a, b]) == profiler.copy_types_compatible(a, b)
+
+
+@needs_node
+@pytest.mark.parametrize("sample, second", [(4, 8), (50, 200)])
+def test_browser_copies_match_python_with_small_samples(monkeypatch, sample, second):
+    monkeypatch.setattr(profiler, "REL_SAMPLE_ROWS", sample)
+    monkeypatch.setattr(profiler, "REL_SECOND_SAMPLE_ROWS", second)
+    mobile = [f"98{i:08d}" if i % 10 < 6 else None for i in range(300)]
+    for late in (False, True):
+        vcmob = [mobile[i] if i % 10 == 0 else None for i in range(300)]
+        if late:
+            vcmob[290] = "9800000001"
+        df = pl.DataFrame({"code": [str(i % 30) for i in range(300)], "mobile": mobile, "vcmob": vcmob})
+        result = profiler.profile_dataframe(df)
+        payload = rel_payload(df, result) | {"sample": sample, "second": second}
+        assert run_find_relationships_many([payload])[0] == result["relationships"]
+        assert bool(result["relationships"]["copies"]) is not late
 
 
 @needs_node
@@ -658,6 +696,19 @@ def edge_relationship_tables():
         data[f"state{k}"] = [f"S{c % m}" + ("x" if c in bad and i % 4 == 0 else "") for i, c in enumerate(codes)]
     data["txn_no"] = [str(i) for i in range(len(codes))]
     tables.append(data)
+    # copies: vcmob equal to mobile where filled; vcemail differs once in case;
+    # padded copy; a copy of a copy; an integer column never compared to a date
+    data = branches(n_codes=60, rows_per_code=10)
+    data["mobile"] = [f"98{i:08d}" if i % 10 < 6 else None for i in range(600)]
+    data["vcmob"] = [m if i % 10 == 0 else None for i, m in enumerate(data["mobile"])]
+    data["vcmob"][10] = " " + data["vcmob"][10] + "  "
+    data["vcmob2"] = [m if i % 20 == 0 else None for i, m in enumerate(data["vcmob"])]
+    data["email"] = [f"u{i}@x.com" for i in range(600)]
+    data["vcemail"] = [e if i % 3 == 0 else None for i, e in enumerate(data["email"])]
+    data["vcemail"][3] = "U3@x.com"
+    data["count"] = [str(i % 9) for i in range(600)]
+    data["day"] = [f"2024-01-0{1 + i % 9}" for i in range(600)]
+    tables.append(data)
     for share in (2, 10):                      # district filled on 2 or 10 of 20 rows per code
         data = branches(rows_per_code=20)
         data["district"] = [f"D{int(c) % 10}" if i % 20 < share else None for i, c in enumerate(data["branch_code"])]
@@ -676,6 +727,7 @@ def test_browser_relationships_match_python_on_edge_tables():
     assert any(r["rules"] for r in expected) and any(r["exceptions"] for r in expected)
     assert any(r["low_coverage"] for e in expected for r in e["rules"])
     assert any(e["exceptions_hidden"] for e in expected)
+    assert [c["column"] for e in expected for c in e["copies"]] == ["vcmob", "vcmob2"]
 
 
 # ---------------------------------------------------------------------------

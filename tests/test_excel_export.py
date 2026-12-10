@@ -344,6 +344,32 @@ def test_a_rule_with_low_coverage_says_how_rarely_both_are_filled():
     assert check_rows(ws, "region", "Depends on branch_code") == ["Every branch_code has one region (30 values checked)"]
 
 
+def copy_profile():
+    data = {"branch_code": [f"{i % 60:03d}" for i in range(600)],
+            "mobile": [f"98{i:08d}" if i % 10 < 6 else None for i in range(600)]}
+    data["vcmob"] = [m if i % 10 == 0 else None for i, m in enumerate(data["mobile"])]
+    return profile_dataframe(pl.DataFrame(data))
+
+
+@needs_node
+def test_a_copy_column_names_its_original_and_the_summary_counts_copies():
+    profile = copy_profile()
+    assert profile["relationships"]["copies"] == [{"column": "vcmob", "copy_of": "mobile", "rows": 60}]
+    ws = export(profile)
+    assert check_rows(ws, "vcmob", "Copy of") == ["mobile (equal on all 60 rows where both are filled)"]
+    assert check_rows(ws, "mobile", "Copied in") == ["vcmob"]
+    assert "Relationships: 1 copy column" in ws["C1"].value
+
+
+@needs_node
+def test_relationship_summary_counts_copies_and_reads_old_profiles():
+    base = {"rows_checked": 10, "columns_considered": ["a", "b"], "search_complete": True,
+            "same_information": [], "rules": [], "exceptions": []}
+    copy = {"column": "b", "copy_of": "a", "rows": 7}
+    assert relationship_summary({**base, "copies": [copy, copy]}) == "Relationships: 2 copy columns"
+    assert relationship_summary(base) == "<none>"       # a profile saved before copies existed
+
+
 def test_overview_has_a_relationships_panel_and_the_inspector_lists_them():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert 'id="relPanel"' in html and 'id="relHeadline"' in html and 'id="relDetails"' in html

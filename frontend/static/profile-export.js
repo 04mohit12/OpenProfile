@@ -209,6 +209,8 @@
   function relationshipSummary(rel) {
     if (!rel) return null;
     const parts = [];
+    const copies = rel.copies || [];
+    if (copies.length) parts.push(plural(copies.length, "copy column", "copy columns"));
     if (rel.same_information.length) {
       parts.push(plural(rel.same_information.length, "group of columns with the same information",
         "groups of columns with the same information"));
@@ -236,6 +238,11 @@
   function relationshipLines(rel, name, show = (text) => text) {
     if (!rel) return [];
     const lines = [];
+    const copies = rel.copies || [];
+    const copy = copies.find((c) => c.column === name);
+    if (copy) lines.push(["Copy of", `${copy.copy_of} (equal on all ${n(copy.rows)} rows where both are filled)`]);
+    const copiedIn = copies.filter((c) => c.copy_of === name).map((c) => c.column);
+    if (copiedIn.length) lines.push(["Copied in", copiedIn.join(", ")]);
     const group = rel.same_information.find((g) => g.includes(name));
     if (group) lines.push(["Same information as", group.filter((other) => other !== name).join(", ")]);
     for (const r of rel.rules) {

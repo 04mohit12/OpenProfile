@@ -2259,6 +2259,11 @@ function renderRelationships(rel) {
     el.relDetails.append(group);
   };
 
+  section("Copies", (rel.copies || []).map((c) => {
+    const node = chip([c.column, c.copy_of], " = copy of ", `filled on ${formatNumber(c.rows)} rows`);
+    node.title = `${c.column} equals ${c.copy_of} on every row where both are filled; left out of the rules.`;
+    return node;
+  }));
   section("Same information", rel.same_information.map((group) => chip(group, " = ")));
   section("Rules", rel.rules.map((r) => {
     const node = chip([r.determinant, r.dependent], " \u2192 ",

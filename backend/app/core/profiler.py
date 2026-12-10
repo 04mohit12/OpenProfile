@@ -1310,6 +1310,64 @@ REL_DETERMINANT_MAX_AVG_LENGTH = 40
 # A rule found where B is filled on under this share of the rows with A says
 # little about the other rows: it is flagged as low coverage.
 REL_LOW_COVERAGE_PERCENTAGE = 50
+# A copy: a later column equal to an earlier one (trimmed, case counts) on
+# every row where both are filled, on at least this many rows with at least
+# two different values. Copies are listed apart and left out of the rules.
+REL_COPY_MIN_ROWS = 5
+REL_COPY_MIN_VALUES = 2
+
+
+def copy_type_family(inferred: str) -> str:
+    if inferred == "Integer" or inferred.startswith(("Float", "Decimal")):
+        return "number"
+    if inferred in ("Date", "Datetime"):
+        return "date"
+    if inferred == "Boolean":
+        return "boolean"
+    return "text"
+
+
+def copy_types_compatible(a: str, b: str) -> bool:
+    """Columns are compared for copies only when their types could hold the
+    same values: same family (number, date, boolean, text), or one is text."""
+    fa, fb = copy_type_family(a), copy_type_family(b)
+    return fa == fb or "text" in (fa, fb)
+
+
+def find_copies(
+    pairs: list[tuple[str, str]], stages: int,
+    copy_counts: Any, order: list[str],
+) -> list[dict[str, Any]]:
+    """pairs: (earlier, later) columns; copy_counts(stage, pairs) gives per
+    pair the rows where both are filled and differ (m), rows with both
+    filled (r) and distinct values there (k). A pair is dropped at the first
+    difference; a later column is a copy of the first earlier column that
+    is not itself a copy."""
+    survived: dict[tuple[str, str], int] = {}
+    for stage in range(stages):
+        if not pairs:
+            break
+        counts = copy_counts(stage, pairs)
+        last = stage == stages - 1
+        kept = []
+        for pair, (m, r, k) in zip(pairs, counts):
+            if m:
+                continue
+            if not last:
+                kept.append(pair)
+            elif r >= REL_COPY_MIN_ROWS and k >= REL_COPY_MIN_VALUES:
+                survived[pair] = r
+        pairs = kept
+    copies: list[dict[str, Any]] = []
+    copied: set[str] = set()
+    for j, b in enumerate(order):
+        for a in order[:j]:
+            if a not in copied and (a, b) in survived:
+                copies.append({"column": b, "copy_of": a, "rows": survived[(a, b)]})
+                copied.add(b)
+                break
+    return copies
+
 
 
 def can_be_dependent(column: dict[str, Any]) -> bool:
@@ -1366,7 +1424,6 @@ def calculate_relationships(
     search_complete = len(dependents_all) <= REL_MAX_COLUMNS
     by_name = {c["name"]: c for c in columns}
     position = {name: index for index, name in enumerate(df.columns)}
-    determinants = [n for n in considered if can_be_determinant(by_name[n], row_count)]
 
     def text(name: str) -> pl.Expr:
         expr = pl.col(name)
@@ -1376,17 +1433,41 @@ def calculate_relationships(
         return expr.alias(name)
 
     values = distinct.select([text(name) for name in considered])
-    codes = values.select([pl.col(n).rank("dense").alias(n) for n in considered])
-    frames = [codes.head(REL_SAMPLE_ROWS)]
+    sizes = [REL_SAMPLE_ROWS]
     if distinct.height > REL_SAMPLE_ROWS:
-        frames.append(codes.head(REL_SECOND_SAMPLE_ROWS))
+        sizes.append(REL_SECOND_SAMPLE_ROWS)
     if distinct.height > REL_SECOND_SAMPLE_ROWS:
-        frames.append(codes)
+        sizes.append(distinct.height)
+
+    texts = values.select([pl.col(n).cast(pl.String) for n in considered])
+
+    def copy_counts(stage: int, pairs: list[tuple[str, str]]) -> list[tuple[int, int, int]]:
+        frame = texts.head(sizes[stage])
+        out = frame.select(
+            [expr for i, (a, b) in enumerate(pairs) for expr in (
+                (pl.col(a) != pl.col(b)).sum().alias(f"m{i}"),
+                (pl.col(a).is_not_null() & pl.col(b).is_not_null()).sum().alias(f"r{i}"),
+                pl.when(pl.col(b).is_not_null()).then(pl.col(a)).drop_nulls().n_unique().alias(f"k{i}"),
+            )]
+        ).row(0, named=True)
+        return [(out[f"m{i}"], out[f"r{i}"], out[f"k{i}"]) for i in range(len(pairs))]
+
+    copy_pairs = [
+        (a, b) for j, b in enumerate(considered) for a in considered[:j]
+        if copy_types_compatible(by_name[a]["inferred_type"], by_name[b]["inferred_type"])
+    ]
+    copies = find_copies(copy_pairs, len(sizes), copy_counts, considered)
+    copied = {c["column"] for c in copies}
+    searched = [n for n in considered if n not in copied]
+    determinants = [n for n in searched if can_be_determinant(by_name[n], row_count)]
+
+    codes = values.select([pl.col(n).rank("dense").alias(n) for n in considered])
+    frames = [codes.head(size) for size in sizes]
 
     found: dict[tuple[str, str], dict[str, Any]] = {}
     for a in determinants:
         limit = by_name[a]["trimmed_distinct_count"] * REL_EXCEPTION_PERCENTAGE
-        candidates = [b for b in considered if b != a]
+        candidates = [b for b in searched if b != a]
         for stage, frame in enumerate(frames):
             if not candidates:
                 break
@@ -1464,6 +1545,7 @@ def calculate_relationships(
         "rows_checked": distinct.height,
         "columns_considered": considered,
         "search_complete": search_complete,
+        "copies": copies,
         "same_information": groups,
         "rules": [{k: r[k] for k in fields} for r in rules[:REL_RULE_LIMIT]],
         "exceptions": [

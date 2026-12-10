@@ -423,6 +423,51 @@
   const REL_EXAMPLE_LIMIT = 5;
   const REL_DETERMINANT_MAX_AVG_LENGTH = 40;
   const REL_LOW_COVERAGE_PERCENTAGE = 50;
+  const REL_COPY_MIN_ROWS = 5;
+  const REL_COPY_MIN_VALUES = 2;
+
+  // Same families as profiler.copy_type_family.
+  function copyTypeFamily(inferred) {
+    if (inferred === "Integer" || inferred.startsWith("Float") || inferred.startsWith("Decimal")) return "number";
+    if (inferred === "Date" || inferred === "Datetime") return "date";
+    if (inferred === "Boolean") return "boolean";
+    return "text";
+  }
+
+  function copyTypesCompatible(a, b) {
+    const fa = copyTypeFamily(a), fb = copyTypeFamily(b);
+    return fa === fb || fa === "text" || fb === "text";
+  }
+
+  // Same as profiler.find_copies: pairs are [earlier, later] column names.
+  async function findCopies(pairs, stages, copyCounts, order) {
+    const survived = new Map();
+    const key = (a, b) => `${a}\u0000${b}`;
+    for (let stage = 0; stage < stages && pairs.length; stage += 1) {
+      const counts = await copyCounts(stage, pairs);
+      const last = stage === stages - 1;
+      const kept = [];
+      for (const [i, pair] of pairs.entries()) {
+        const { m, r, k } = counts[i];
+        if (m) continue;
+        if (!last) kept.push(pair);
+        else if (r >= REL_COPY_MIN_ROWS && k >= REL_COPY_MIN_VALUES) survived.set(key(...pair), r);
+      }
+      pairs = kept;
+    }
+    const copies = [];
+    const copied = new Set();
+    for (const [j, b] of order.entries()) {
+      for (const a of order.slice(0, j)) {
+        if (!copied.has(a) && survived.has(key(a, b))) {
+          copies.push({ column: b, copy_of: a, rows: survived.get(key(a, b)) });
+          copied.add(b);
+          break;
+        }
+      }
+    }
+    return copies;
+  }
 
   function canBeDependent(column) {
     return column.inferred_type !== "Empty" && (column.trimmed_distinct_count || 0) >= 2;
@@ -456,22 +501,34 @@
    *   rows: values of a with more than one b (v), with at least one b (d),
    *   on two or more rows with b (t), rows with both filled (r), and rows
    *   with a filled (f);
+   * copyCounts(stage, pairs): for each [a, b] on that stage's rows, by
+   *   trimmed text: rows with both filled and different (m), rows with both
+   *   filled (r), distinct values there (k);
    * squares(a, b): {a, ab, b} sums of squared row counts per a value, per
    *   (a, b) pair and per b value, on all rows with both filled;
    * examples(a, b): the example list for a rule with exceptions.
    */
-  async function findRelationships({ columns, rowCount, rowsChecked, stages, stageCounts, squares, examples, limits = {} }) {
+  async function findRelationships({ columns, rowCount, rowsChecked, stages, stageCounts, copyCounts, squares, examples, limits = {} }) {
     const maxColumns = limits.maxColumns ?? REL_MAX_COLUMNS;
     const byName = new Map(columns.map((c) => [c.name, c]));
     const position = new Map(columns.map((c, i) => [c.name, i]));
     const dependentsAll = columns.filter(canBeDependent).map((c) => c.name);
     const considered = dependentsAll.slice(0, maxColumns);
-    const determinants = considered.filter((n) => canBeDeterminant(byName.get(n), rowCount));
+    const copyPairs = [];
+    for (const [j, b] of considered.entries()) {
+      for (const a of considered.slice(0, j)) {
+        if (copyTypesCompatible(byName.get(a).inferred_type, byName.get(b).inferred_type)) copyPairs.push([a, b]);
+      }
+    }
+    const copies = await findCopies(copyPairs, stages, copyCounts, considered);
+    const copied = new Set(copies.map((c) => c.column));
+    const searched = considered.filter((n) => !copied.has(n));
+    const determinants = searched.filter((n) => canBeDeterminant(byName.get(n), rowCount));
     const found = new Map();
     const pairKey = (a, b) => `${a}\u0000${b}`;
     for (const a of determinants) {
       const limit = byName.get(a).trimmed_distinct_count * REL_EXCEPTION_PERCENTAGE;
-      let candidates = considered.filter((b) => b !== a);
+      let candidates = searched.filter((b) => b !== a);
       for (let stage = 0; stage < stages && candidates.length; stage += 1) {
         const counts = await stageCounts(stage, a, candidates);
         const last = stage === stages - 1;
@@ -547,6 +604,7 @@
       rows_checked: rowsChecked,
       columns_considered: considered,
       search_complete: dependentsAll.length <= maxColumns,
+      copies,
       same_information: groups,
       rules: rules.slice(0, REL_RULE_LIMIT).map(fields),
       exceptions: outExceptions,
@@ -566,7 +624,8 @@
     isKeyCandidate, isIdentifierLike, findKeys,
     REL_MAX_COLUMNS, REL_SAMPLE_ROWS, REL_SECOND_SAMPLE_ROWS, REL_EXCEPTION_PERCENTAGE, REL_RULE_LIMIT,
     REL_EXCEPTION_LIMIT, REL_EXAMPLE_LIMIT, REL_DETERMINANT_MAX_AVG_LENGTH, REL_EVIDENCE_FACTOR, REL_MIN_TESTED_VALUES,
-    REL_MIN_GROUP_TESTED_VALUES, REL_LOW_COVERAGE_PERCENTAGE,
+    REL_MIN_GROUP_TESTED_VALUES, REL_LOW_COVERAGE_PERCENTAGE, REL_COPY_MIN_ROWS, REL_COPY_MIN_VALUES,
+    copyTypeFamily, copyTypesCompatible,
     canBeDependent, canBeDeterminant, hasEvidence, findRelationships,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

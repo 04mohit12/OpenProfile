@@ -848,6 +848,22 @@ async function relationships(conn, profiled, totalRows, distinctRows) {
     return out;
   }
 
+  // Copies are compared by trimmed text (not hashes), so equal means equal.
+  async function copyCounts(stage, pairs) {
+    const out = [];
+    const where = limitFor(stage) === null ? "" : ` AND data.rowid <= ${limitFor(stage)}`;
+    for (let start = 0; start < pairs.length; start += REL_BATCH) {
+      const batch = pairs.slice(start, start + REL_BATCH);
+      const row = (await conn.query(`SELECT ${batch.map((_, i) => `count(*) FILTER (WHERE x${i} <> y${i}) AS m${i},
+          count(*) FILTER (WHERE x${i} IS NOT NULL AND y${i} IS NOT NULL) AS r${i},
+          count(DISTINCT CASE WHEN y${i} IS NOT NULL THEN x${i} END) AS k${i}`).join(", ")}
+        FROM (SELECT ${batch.map(([a, b], i) => `${textOf(a)} AS x${i}, ${textOf(b)} AS y${i}`).join(", ")}
+              FROM data WHERE data.rowid IN (SELECT first_row FROM dr)${where})`)).toArray()[0].toJSON();
+      batch.forEach((_, i) => out.push({ m: Number(row[`m${i}`]), r: Number(row[`r${i}`]), k: Number(row[`k${i}`]) }));
+    }
+    return out;
+  }
+
   async function squares(a, b) {
     const [ha, hb] = [`h${index.get(a)}`, `h${index.get(b)}`];
     const sum = (keys) => `(SELECT coalesce(sum(c * c), 0) FROM (SELECT count(*) AS c FROM rc
@@ -877,7 +893,7 @@ async function relationships(conn, profiled, totalRows, distinctRows) {
   }
 
   return R.findRelationships({
-    columns: profiled, rowCount: totalRows, rowsChecked: distinctRows, stages, stageCounts, squares, examples,
+    columns: profiled, rowCount: totalRows, rowsChecked: distinctRows, stages, stageCounts, copyCounts, squares, examples,
   });
 }
 
