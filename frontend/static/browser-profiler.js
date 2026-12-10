@@ -882,7 +882,7 @@ async function relationships(conn, profiled, totalRows, distinctRows) {
 
 async function profile(file, chosenDelimiter = "auto", onStatus = () => {}) {
   // An old profile-rules.js kept by the browser after a deploy lacks newer rules.
-  if (typeof R?.findKeys !== "function") {
+  if (typeof R?.findKeys !== "function" || typeof R?.leadingEmptyLines !== "function") {
     throw new Error("OpenProfile was updated: please reload the page (Ctrl+F5) and try again.");
   }
   cancelled = false;
@@ -903,6 +903,7 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
   const delimiter = chosenDelimiter === "auto" ? detectDelimiter(records)
     : chosenDelimiter === "none" ? SINGLE_COLUMN : chosenDelimiter;
   const columns = uniqueNames(splitRecord(records[0], delimiter));
+  const skipLines = R.leadingEmptyLines(head);
 
   if (!db) throw new Error("The engine is not loaded.");
   const engine = db;   // kept even if cancel() clears db during the run
@@ -914,12 +915,15 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
     const columnSpec = (names) => "{" + names.map((c) => `${sqlString(c)}: 'VARCHAR'`).join(", ") + "}";
     const readCsv = (names, strict, extra = "") => `read_csv('input.csv',
         delim = ${sqlString(delimiter)}, header = true, auto_detect = false,
+        skip = ${skipLines}, allow_quoted_nulls = false,
         quote = '"', escape = '"', columns = ${columnSpec(names)},
         strict_mode = ${strict}, store_rejects = true${extra})`;
 
     onStatus("Reading the file\u2026", { step: "read", done: 0, total: columns.length });
     await conn.query("DROP TABLE IF EXISTS data");
 
+    // Like the main app: a quoted empty "" is a blank value, not NULL, and
+    // empty lines before the header are skipped.
     // Strict mode rejects rows with the wrong number of fields (listed below).
     // It also refuses files that mix line endings; for those, read again
     // without it and separately count rows with too many fields, which the

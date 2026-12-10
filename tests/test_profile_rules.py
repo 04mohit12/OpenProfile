@@ -649,3 +649,23 @@ def test_browser_relationships_match_python_on_edge_tables():
         expected.append(result["relationships"])
     assert run_find_relationships_many(payloads) == expected
     assert any(r["rules"] for r in expected) and any(r["exceptions"] for r in expected)
+
+
+# ---------------------------------------------------------------------------
+# CSV start: the browser skips the same empty lines before the header as the
+# main app (Polars). DuckDB with header = true would take an empty first line
+# as the header and read the real header as a data row.
+# ---------------------------------------------------------------------------
+@needs_node
+@pytest.mark.parametrize("text, skipped", [
+    ("id,city\n1,A\n", 0),
+    ("\nid,city\n1,A\n", 1),
+    ("\r\nid,city\r\n1,A\r\n", 1),
+    ("\n\r\n\nid,city\n1,A\n", 3),
+    ("   \nid,city\n1,A\n", 0),          # a line of spaces is not skipped
+    ("\ncity\nChennai\n\"\"\n", 1),
+])
+def test_leading_empty_lines_are_skipped_like_the_main_app(text, skipped):
+    assert run_js("return rules.leadingEmptyLines(input);", text) == skipped
+    header = pl.read_csv(text.encode(), separator="\x1f", infer_schema=False).columns
+    assert header == [text.splitlines()[skipped]]

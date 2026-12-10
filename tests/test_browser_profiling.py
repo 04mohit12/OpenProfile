@@ -107,3 +107,13 @@ def test_browser_profiler_says_reload_when_the_rules_are_out_of_date():
     source = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
     assert 'typeof R?.findKeys !== "function"' in source
     assert "reload the page (Ctrl+F5)" in source
+
+
+def test_browser_reads_csv_like_the_main_app():
+    # A quoted empty "" is a blank value, not NULL, and empty lines before the
+    # header are skipped (counted by profile-rules.js leadingEmptyLines).
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    assert "allow_quoted_nulls = false" in engine
+    assert "skip = ${skipLines}" in engine
+    assert "const skipLines = R.leadingEmptyLines(head);" in engine
+    assert 'typeof R?.leadingEmptyLines !== "function"' in engine   # stale cached rules

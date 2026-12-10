@@ -51,6 +51,13 @@
   // Character checks (case, digits, special characters) only for text-like types.
   const CHARACTER_CHECK_TYPES = ["String", "Identifier", "Postal Code", "Phone Number", "Code"];
 
+  // Empty lines (LF or CRLF) before the header, which the main app (Polars)
+  // skips. A line of spaces is not empty: Polars reads it as the header.
+  function leadingEmptyLines(text) {
+    const match = /^(?:\r?\n)*/.exec(String(text));
+    return (match[0].match(/\n/g) || []).length;
+  }
+
   function nameTokens(columnName) {
     const spaced = String(columnName).replace(CAMEL_BOUNDARY, " ");
     return spaced.toLowerCase().split(NAME_SEPARATORS).filter(Boolean);
@@ -539,7 +546,7 @@
   }
 
   const api = {
-    WHITESPACE_CHARS, isIdentifierName, isCodeName, isDateName, isFlagName,
+    WHITESPACE_CHARS, leadingEmptyLines, isIdentifierName, isCodeName, isDateName, isFlagName,
     FLAG_PAIRS, FLAG_VALUE_SHARE, FLAG_MAX_DISTINCT, FLAG_OTHER_VALUE_LIMIT, compactName, hasHint,
     POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS, PLACEHOLDER_VALUES, CHARACTER_CHECK_TYPES,
     DATE_FORMATS, DATETIME_FORMATS, COMPACT_DATE_FORMAT, formatShape, MONTH_NAMES, describeDateFormat,
