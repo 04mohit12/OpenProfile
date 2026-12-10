@@ -45,12 +45,15 @@
   - rules with up to 5% exceptions, with examples; rules between two identifier-like columns first, then the least inconsistent; up to 20 listed (`REL_EXCEPTION_LIMIT`), `exceptions_hidden` counts the rest;
   - each rule and exception has `coverage_percentage` (rows with both filled, out of rows with A filled) and `low_coverage` (below 50%, `REL_LOW_COVERAGE_PERCENTAGE`);
   - `copies`: a later column equal to an earlier one wherever both are filled (trimmed text, case-sensitive, at least 5 rows and 2 values; only type-compatible pairs; staged like the rules). Copies are listed apart and left out of the rule search;
+  - groups (`relationship_group` / `relationshipGroup`, checked in order): an identity column A (pan, email, mobile, phone, aadhaar by type or name) with an ID-like B is `duplicates` (one identity, several IDs); both ID-like is `id`; then B identity, B geography (state, city, zip, pin, district, zone... by name, or a postal-code type), else `other`;
+  - tendencies (`tendencies`, `tendencies_hidden`): exceptions where A is ID-like or an identity column and the pair is in the geography group (a doctor's state can change); listed apart as "mostly consistent", limited to 20 like the exceptions. No row or value thresholds;
+  - placeholders (`PLACEHOLDER_VALUES`) and dummy values (`dummy`, `test`, `noemail` as a word; one digit repeated 5+ times) count as missing in the rule and copy checks; `placeholders_left_out` gives the distinct rows left out per column;
   - identifier names include joined names ending in `mdmid` and `eid` as its own word;
   - reported only with real evidence: an evidence test against chance agreement, plus at least 5 values of A seen on 2+ rows (2 for same-information groups).
 
 ## UI
 - Metric cards; the Total rows card shows duplicate rows.
-- Row key and Column relationships panels.
+- Row key and Column relationships panels. Relationship exceptions are one line each (examples on click), grouped as possible duplicates (one identity, several IDs), ID / merge consistency, identity attributes, geography and other; tendencies sit in a collapsed "Mostly consistent (tendencies)" section; columns with rows left out as placeholders are listed.
 - Column explorer and field inspector, with a comment and relationship lines for each column.
 - Browser profiling progress and a Cancel button.
 

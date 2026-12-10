@@ -34,7 +34,13 @@
   - `4c08d68` Exceptions between two ID columns listed first; up to 20 listed, `exceptions_hidden` counts the rest.
   - `8eae08f` Copy columns (`copies`) listed apart and left out of the rules.
   - **compare_engines** on the 15-lakh file: 0 of 4,515 fields differ (1,500,470 rows x 26 columns; run without values).
-  - Deferred: P4 (decide after seeing the panel).
+- Relationships panel, round 2 (15-lakh file), not yet pushed:
+  - `a9fadde` One line per exception; examples open on click.
+  - `bdfceef` Placeholders and dummy values (`dummy`, `test`, `noemail`, repeated digits) count as missing; rows left out listed per column.
+  - `0fb9536` Exceptions grouped in the panel.
+  - `96b0820` Tendencies: ID or identity column to geography, in a collapsed section (no thresholds); new first group "Possible duplicates (one identity, several IDs)".
+  - **15-lakh panel:** 2 copies, 1 same-information group, 5 rules, 13 exceptions (possible duplicates 3, ID / merge 5, identity 4, geography 1), 6 tendencies (all `-> state`).
+  - **compare_engines** on the 15-lakh file before `96b0820`: 0 of 4,532 fields differ; tests: 711 passed, 20 skipped.
 
 ## Next (suggested order)
 1. **Compare two profiles** (item 4): drift between extracts. Design first, then tests, then build.
