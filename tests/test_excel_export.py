@@ -378,3 +378,17 @@ def test_overview_has_a_relationships_panel_and_the_inspector_lists_them():
     assert "renderRelationships(data?.relationships);" in js
     assert "OpenProfileExport.relationshipSummary(" in js
     assert "OpenProfileExport.relationshipLines(" in js
+
+
+def render_relationships_source():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    start = js.index("function renderRelationships(")
+    return js[start:js.index("\nfunction ", start + 1)]
+
+
+def test_each_exception_is_one_line_and_its_examples_open_on_click():
+    source = render_relationships_source()
+    # one <details> per exception, its heading in the <summary>; closed by default
+    assert 'document.createElement("details")' in source
+    assert 'document.createElement("summary")' in source
+    assert ".open = true" not in source and "setAttribute(\"open\"" not in source

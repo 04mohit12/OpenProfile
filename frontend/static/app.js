@@ -2273,10 +2273,12 @@ function renderRelationships(rel) {
     return node;
   }));
 
-  for (const e of rel.exceptions) {
-    const group = document.createElement("div");
-    group.className = "rel-group";
-    const head = document.createElement("div");
+  // One line per exception (heading, consistency, coverage); its examples
+  // open on click (closed by default).
+  const exceptionNode = (e) => {
+    const group = document.createElement("details");
+    group.className = "rel-group rel-exception";
+    const head = document.createElement("summary");
     head.className = "rel-group-title";
     head.textContent = `${e.determinant} \u2192 ${e.dependent}: ${formatNumber(e.inconsistent_values)} of ` +
       `${formatNumber(e.tested_values)} values have more than one ${e.dependent} (${e.consistency_percentage}% consistent)` +
@@ -2311,8 +2313,9 @@ function renderRelationships(rel) {
       });
     }
     group.append(head, table);
-    el.relDetails.append(group);
-  }
+    return group;
+  };
+  for (const e of rel.exceptions) el.relDetails.append(exceptionNode(e));
   const hidden = Number(rel.exceptions_hidden) || 0;
   if (hidden) {
     const more = document.createElement("div");
