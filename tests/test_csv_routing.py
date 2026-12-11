@@ -32,6 +32,7 @@ TOO_LARGE = (
 SETUP = """
 state.uploadLimits = { max_upload_bytes: 25 * 1048576, max_excel_upload_bytes: 10 * 1048576 };
 const calls = [];
+const realProfileTextFileInBrowser = profileTextFileInBrowser;
 profileTextFileInBrowser = async () => { calls.push("browser"); };
 detectTextDelimiter = async () => { calls.push("server-csv"); };
 uploadExcel = async () => { calls.push("excel"); };
@@ -138,3 +139,99 @@ def test_dead_server_csv_function_is_removed():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "async function profileCsv(" not in js
     assert '"/profile/csv"' not in js
+
+
+# ---- Delimiter choice and single-column message (browser path) ----
+
+# A fake engine: records the delimiter it was given and returns RESULT.
+ENGINE = """
+globalThis.performance = { now: () => 0 };
+globalThis.setInterval = () => 0;
+globalThis.clearInterval = () => {};
+const given = [];
+const shown = [];
+loadBrowserEngine = async () => ({
+  startEngine: async () => {},
+  cancel: async () => {},
+  profileFile: async (file, delimiter) => { given.push(delimiter); return RESULT; },
+});
+renderResults = (data, name) => { shown.push({ delimiter: data.delimiter, browser: data.profiled_in_browser }); };
+navigateTo = () => {};
+"""
+
+
+def run_browser_profile(result, chosen=None, name="data.csv"):
+    choose = f"el.browserDelimiterSelect.value = {json.dumps(chosen)};" if chosen is not None else ""
+    return run_page(f"""
+const RESULT = {json.dumps(result)};
+{ENGINE}
+setFile({{ name: {json.dumps(name)}, size: 1024 }});
+{choose}
+await realProfileTextFileInBrowser();
+return {{ given, shown, upload: el.uploadMessage.textContent, results: el.resultsMessage.textContent }};
+""")
+
+
+def engine_result(columns, delimiter):
+    return {"total_rows": 3, "total_columns": columns, "delimiter_character": delimiter,
+            "rejected_rows": 0, "rejected_examples": [], "columns": []}
+
+
+def options(html, select_id):
+    start = html.index(f'<select id="{select_id}">')
+    block = html[start:html.index("</select>", start)]
+    import re
+    return re.findall(r'<option value="([^"]*)">([^<]*)</option>', block)
+
+
+def test_browser_delimiter_choice_has_auto_and_the_server_options():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    browser = options(html, "browserDelimiterSelect")
+    assert browser[0] == ("auto", "Detect automatically")
+    assert browser[1:] == options(html, "delimiterSelect")
+    assert [v for v, _ in browser[1:]] == [",", ";", "|", "&#9;", " "]
+    assert 'id="browserDelimiterRow"' in html
+
+
+def test_delimiter_choice_is_shown_for_csv_and_txt_only_and_resets_to_auto():
+    out = run_page("""
+const row = () => el.browserDelimiterRow.classList.contains("hidden");
+el.browserDelimiterSelect.value = ";";
+setFile({ name: "a.csv", size: 10 });
+const csv = [row(), el.browserDelimiterSelect.value];
+setFile({ name: "a.txt", size: 10 });
+const txt = row();
+setFile({ name: "a.xlsx", size: 10 });
+const xlsx = row();
+setFile({ name: "huge.csv", size: 600 * 1048576 });
+const huge = row();
+return { csv, txt, xlsx, huge };
+""")
+    assert out["csv"] == [False, "auto"]
+    assert out["txt"] is False
+    assert out["xlsx"] is True
+    assert out["huge"] is True
+
+
+@pytest.mark.parametrize("chosen, expected", [(None, "auto"), ("auto", "auto"), (";", ";"), ("\t", "\t"), (" ", " ")])
+def test_chosen_delimiter_is_passed_to_the_engine(chosen, expected):
+    out = run_browser_profile(engine_result(3, expected if expected != "auto" else ","), chosen)
+    assert out["given"] == [expected]
+    assert out["shown"][0]["browser"] is True
+
+
+def test_single_column_file_with_auto_says_no_delimiter_was_found():
+    out = run_browser_profile(engine_result(1, None))
+    assert out["shown"][0]["delimiter"] == "None (single column)"
+    assert "Single-column file: no delimiter was detected, so it was profiled as one column." in out["results"]
+    assert "choose the delimiter and click Analyze dataset again" in out["results"]
+
+
+def test_single_column_file_with_a_chosen_delimiter_says_it_did_not_split():
+    out = run_browser_profile(engine_result(1, "|"), "|")
+    assert "Single-column file: the chosen delimiter did not split it into columns." in out["results"]
+
+
+def test_multi_column_file_has_no_single_column_message():
+    out = run_browser_profile(engine_result(4, ","))
+    assert "Single-column" not in out["results"] + out["upload"]

@@ -169,6 +169,17 @@
           <span class="dropzone-subtitle">CSV, TXT, XLSX or XLS · Select a file from your computer</span>
           <span class="file-chip" id="fileLabel">No file selected</span>
         </label>
+        <div class="field-row hidden" id="browserDelimiterRow">
+          <label for="browserDelimiterSelect">Delimiter</label>
+          <select id="browserDelimiterSelect">
+            <option value="auto">Detect automatically</option>
+            <option value=",">Comma (,)</option>
+            <option value=";">Semicolon (;)</option>
+            <option value="|">Pipe (|)</option>
+            <option value="&#9;">Tab</option>
+            <option value=" ">Space</option>
+          </select>
+        </div>
         <div class="upload-actions">
           <p class="helper-text" id="uploadMessage" role="status">Your selected file will be processed by the configured local API.</p>
           <button class="button button-secondary hidden" id="cancelBrowserButton" type="button">Cancel</button>

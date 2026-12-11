@@ -294,6 +294,8 @@ const el = {
   columnsWithNulls: $("columnsWithNulls"),
   resultsMessage: $("resultsMessage"),
   cancelBrowserButton: $("cancelBrowserButton"),
+  browserDelimiterRow: $("browserDelimiterRow"),
+  browserDelimiterSelect: $("browserDelimiterSelect"),
   browserProgress: $("browserProgress"),
 
   columnSearch: $("columnSearch"),
@@ -615,6 +617,7 @@ function setFile(file) {
     el.detectButton.disabled = true;
     el.detectionPanel.classList.add("hidden");
     el.excelPanel.classList.add("hidden");
+    el.browserDelimiterRow.classList.add("hidden");
     showMessage(el.uploadMessage, sizeProblem, "error");
     return;
   }
@@ -630,6 +633,10 @@ function setFile(file) {
 
   el.fileLabel.textContent = `${file.name} | ${formatBytes(file.size)}`;
   el.detectButton.disabled = false;
+
+  // CSV/TXT: the delimiter is detected unless one is chosen; each file starts on auto.
+  el.browserDelimiterSelect.value = "auto";
+  el.browserDelimiterRow.classList.toggle("hidden", !inBrowser);
 
   el.detectionPanel.classList.add("hidden");
   el.excelPanel.classList.add("hidden");
@@ -677,11 +684,26 @@ async function analyzeSelectedFile() {
 
 
 
+// Loads the in-browser engine (a separate function so tests can replace it).
+function loadBrowserEngine() {
+  return import("/static/browser-profiler.js");
+}
+
+// Shown when a CSV/TXT file was profiled as a single column.
+function singleColumnMessage(chosenDelimiter) {
+  return chosenDelimiter === "auto"
+    ? "Single-column file: no delimiter was detected, so it was profiled as one column. " +
+      "If the file has a delimiter, choose the delimiter and click Analyze dataset again."
+    : "Single-column file: the chosen delimiter did not split it into columns. " +
+      "Check the delimiter and click Analyze dataset again.";
+}
+
 // Profiles a CSV/TXT file with DuckDB-WASM in this browser. Same rules and
 // results as the server; the file never leaves the computer. Like the
 // server, a file with rows of the wrong width is refused, not profiled.
 async function profileTextFileInBrowser() {
   const file = state.file;
+  const chosenDelimiter = el.browserDelimiterSelect.value || "auto";
   const started = performance.now();
   let lastText = "Loading the in-browser engine (about 34 MB the first time, then cached)...";
   let engine = null;
@@ -709,6 +731,7 @@ async function profileTextFileInBrowser() {
   };
 
   setBusy(el.detectButton, true, "Profiling...");
+  el.browserDelimiterSelect.disabled = true;
   el.browserProgress.value = 0;
   el.browserProgress.removeAttribute("value");          // indeterminate until columns start
   el.browserProgress.classList.remove("hidden");
@@ -718,9 +741,9 @@ async function profileTextFileInBrowser() {
   show();
 
   try {
-    engine = await import("/static/browser-profiler.js");
+    engine = await loadBrowserEngine();
     const outcome = await Promise.race([
-      engine.startEngine().then(() => engine.profileFile(file, "auto", onStatus)),
+      engine.startEngine().then(() => engine.profileFile(file, chosenDelimiter, onStatus)),
       cancelled,
     ]);
     if (outcome && outcome.cancelled) {
@@ -750,9 +773,11 @@ async function profileTextFileInBrowser() {
     const seconds = ((performance.now() - started) / 1000).toFixed(1);   // includes loading the engine
     showMessage(el.uploadMessage,
       `Profiled in this browser in ${seconds} s. The file was not uploaded.`, "success");
+    const singleColumn = Number(result.total_columns) === 1;
     showMessage(el.resultsMessage,
-      "Profiled in this browser (file above the upload limit): the file was not uploaded.",
-      "success");
+      "Profiled in this browser (file above the upload limit): the file was not uploaded." +
+      (singleColumn ? ` ${singleColumnMessage(chosenDelimiter)}` : ""),
+      singleColumn ? "error" : "success");
     navigateTo("overview");
   } catch (error) {
     const text = String(error && error.message || error);
@@ -762,6 +787,7 @@ async function profileTextFileInBrowser() {
     el.cancelBrowserButton.removeEventListener("click", onCancel);
     el.cancelBrowserButton.classList.add("hidden");
     el.browserProgress.classList.add("hidden");
+    el.browserDelimiterSelect.disabled = false;
     setBusy(el.detectButton, false);
   }
 }

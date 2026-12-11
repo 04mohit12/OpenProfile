@@ -35,7 +35,7 @@ def test_only_csv_and_txt_go_to_the_browser():
     start = js.index("function isTextType(")
     body = js[start:js.index("\n}\n", start)]
     assert 'return fileType === "csv" || fileType === "txt";' in body
-    assert 'await import("/static/browser-profiler.js")' in js
+    assert 'return import("/static/browser-profiler.js");' in js
 
 
 def test_browser_path_refuses_files_with_bad_rows_like_the_server():
