@@ -2946,7 +2946,11 @@ function exportProfileToExcel() {
       showSpaces: OpenProfileDisplay.showSpaces,
       generatedAt: stamp,
     });
-    const bytes = OpenProfileXlsx.write([sheet]);
+    // With a baseline loaded, a second sheet lists the changes since that baseline.
+    const sheets = state.comparison
+      ? [sheet, OpenProfileCompare.changesSheet(state.comparison.result, { generatedAt: stamp })]
+      : [sheet];
+    const bytes = OpenProfileXlsx.write(sheets);
     const blob = new Blob([bytes], {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });

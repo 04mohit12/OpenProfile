@@ -4,6 +4,7 @@
 // Compares profiles, not individual records.
 //
 // OpenProfileCompare.compare(baseline, current) -> result (see the end of compare())
+// OpenProfileCompare.changesSheet(result, options) -> the Excel "Changes" sheet
 // OpenProfileCompare.thresholdRows() -> [{ check, significant, notable }] for "How changes are rated"
 (function (root) {
   "use strict";
@@ -339,7 +340,8 @@
         if (enough(drop)) {
           const level = atLeast(drop, t.significant) ? "significant" : atLeast(drop, t.notable) ? "notable" : null;
           if (level) add("validity", level, name, "Validity dropped", pct(b.validity_percentage),
-            pct(c.validity_percentage), pp(-drop), c.validation_type || "");
+            pct(c.validity_percentage), pp(-drop),
+            c.validation_type ? `Validation rule: ${c.validation_type}` : "");
         }
       }
 
@@ -647,7 +649,6 @@
     })).filter((section) => section.changes.length);
   }
 
-  // The explorer's "Change" chip for one column: null when nothing significant or notable.
   // Inspector lines for one column: most severe first, then checks not compared.
   function columnLines(result, name) {
     if (!result) return [];
@@ -661,6 +662,7 @@
     return lines;
   }
 
+  // The explorer's "Change" chip for one column: null when nothing significant or notable.
   function columnChip(result, name) {
     const entry = result && result.by_column[name];
     if (!entry) return null;
@@ -680,9 +682,44 @@
     return mapped.length === curr.length && mapped.every((name) => curr.includes(name));
   }
 
+  // The Excel "Changes" sheet: the panel's rows in the same order, then the
+  // checks that could not be compared. Never holds values the baseline withheld.
+  const SHEET_HEADERS = ["Level", "Area", "Column", "Check", "Baseline", "Current", "Change", "Note"];
+  function changesSheet(result, options) {
+    const opts = options || {};
+    const areaTitle = Object.fromEntries(AREAS);
+    const levelText = { significant: "Significant", notable: "Notable", info: "Info" };
+    const side = (name, info) => `${name}: ${info.label || "(no label)"}` +
+      (info.saved_at ? `, saved ${String(info.saved_at).slice(0, 10)}` : "") + `, ${num(info.rows)} rows`;
+    const summary = [
+      result.verdict.text,
+      "Compares profiles, not individual records.",
+      side("Baseline", result.baseline),
+      side("Current", result.current),
+      result.verdict.warning || null,
+      opts.generatedAt ? `Generated: ${opts.generatedAt}` : null,
+    ].filter(Boolean).join(" | ");
+    const rows = [
+      [{ value: `2. Changes - ${result.current.label} vs ${result.baseline.label}`, style: "title" }, null,
+        { value: summary, style: "note" }],
+      SHEET_HEADERS.map((h) => ({ value: h, style: "header" })),
+    ];
+    for (const { title, changes } of sections(result, "all")) {
+      for (const c of changes) {
+        rows.push([levelText[c.level], title, c.column || (c.columns || []).join(", "), c.check,
+          c.baseline, c.current, c.change, c.note]);
+      }
+    }
+    for (const item of result.not_compared) {
+      rows.push(["Not compared", areaTitle[item.area] || item.area, item.column || "", item.check,
+        "", "", "", item.reason]);
+    }
+    return { name: "Changes", rows, widths: [14, 20, 28, 30, 16, 16, 16, 60], freezeRows: 2 };
+  }
+
   const api = {
     COMPARE_THRESHOLDS, AREAS, LEVELS, thresholdRows, compare,
-    deltaText, pointsDeltaText, changeDetail, changeLine, sections, columnChip, columnLines,
+    deltaText, pointsDeltaText, changeDetail, changeLine, sections, columnChip, columnLines, changesSheet,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileCompare = api;
