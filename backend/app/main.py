@@ -598,11 +598,9 @@ async def upload_excel(
                 destination,
                 limit=limit,
                 too_large_detail=(
-                    f"The Excel file is larger than the {megabytes_label(limit)} MB "
-                    "Excel upload limit. Excel needs far more memory than CSV: "
-                    "save the sheet as CSV "
-                    f"(up to {megabytes_label(MAX_UPLOAD_BYTES)} MB) "
-                    "or upload a smaller workbook."
+                    "This workbook is too large for the server "
+                    f"(limit {megabytes_label(limit)} MB). "
+                    "Save it as CSV to profile it in the browser."
                 ),
             )
 

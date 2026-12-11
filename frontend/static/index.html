@@ -82,8 +82,8 @@
         <aside class="signin-aside" aria-label="About OpenProfile">
           <h3>Good to know</h3>
           <ul>
-            <li>CSV files above the upload limit are profiled in this browser and are not uploaded.</li>
-            <li>Smaller files and Excel workbooks are sent to the server to be profiled.</li>
+            <li>CSV and TXT files are profiled in this browser and never uploaded (up to 500 MB).</li>
+            <li>Excel workbooks are uploaded to the server to be profiled and deleted right afterwards. For sensitive data, save the sheet as CSV first.</li>
             <li>Sign-in uses a one-time code sent by email. A session lasts 8 hours.</li>
           </ul>
         </aside>
@@ -181,7 +181,7 @@
           </select>
         </div>
         <div class="upload-actions">
-          <p class="helper-text" id="uploadMessage" role="status">Your selected file will be processed by the configured local API.</p>
+          <p class="helper-text" id="uploadMessage" role="status">CSV and TXT files are profiled in this browser and not uploaded. Excel workbooks are uploaded to the server and deleted after profiling.</p>
           <button class="button button-secondary hidden" id="cancelBrowserButton" type="button">Cancel</button>
           <button class="button button-primary" id="detectButton" type="button" disabled>Analyze dataset <span>→</span></button>
         </div>

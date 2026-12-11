@@ -105,15 +105,12 @@ function uploadSizeProblem(file, fileType) {
   if (!limits) return "";
 
   const toMb = (bytes) => Math.max(1, Math.floor(bytes / (1024 * 1024)));
-  const general = Number(limits.max_upload_bytes);
   const excel = Number(limits.max_excel_upload_bytes);
 
   if (isExcelType(fileType)) {
     if (Number.isFinite(excel) && file.size > excel) {
-      return `The Excel file is ${formatBytes(file.size)}, larger than the ` +
-        `${toMb(excel)} MB Excel upload limit. Excel needs far more memory ` +
-        `than CSV: save the sheet as CSV (up to ${toMb(general)} MB) or ` +
-        "choose a smaller workbook.";
+      return `This workbook is too large for the server (limit ${toMb(excel)} MB). ` +
+        "Save it as CSV to profile it in the browser.";
     }
   }
   return "";
@@ -775,7 +772,7 @@ async function profileTextFileInBrowser() {
       `Profiled in this browser in ${seconds} s. The file was not uploaded.`, "success");
     const singleColumn = Number(result.total_columns) === 1;
     showMessage(el.resultsMessage,
-      "Profiled in this browser (file above the upload limit): the file was not uploaded." +
+      "Profiled in this browser: the file was not uploaded." +
       (singleColumn ? ` ${singleColumnMessage(chosenDelimiter)}` : ""),
       singleColumn ? "error" : "success");
     navigateTo("overview");

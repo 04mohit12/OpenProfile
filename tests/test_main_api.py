@@ -551,7 +551,7 @@ def test_excel_upload_over_excel_limit_is_rejected(monkeypatch, tmp_path):
 
     assert response.status_code == 413
     detail = response.json()["detail"]
-    assert "Excel" in detail and "CSV" in detail
+    assert "workbook is too large" in detail and "CSV" in detail
     assert list(tmp_path.iterdir()) == []
 
 
