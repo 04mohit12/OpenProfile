@@ -1,0 +1,99 @@
+"""tools/check_duplicates.py: curated totals from the design, masked real-file report."""
+import importlib.util
+import json
+import re
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+TOOL = REPO / "tools" / "check_duplicates.py"
+spec = importlib.util.spec_from_file_location("check_duplicates", TOOL)
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+
+
+def test_tool_and_fixture_are_ascii_and_crlf():
+    for path in [TOOL, tool.CURATED]:
+        data = path.read_bytes()
+        data.decode("ascii")
+        assert data.count(b"\r\n") == data.count(b"\n") == data.count(b"\r"), path.name
+
+
+def test_curated_fixture_is_the_57_row_file_of_the_design():
+    columns = tool.column_samples(tool.CURATED)
+    assert [c["name"] for c in columns] == ["mdmid", "finalmdmid", "doctor_name", "mobile", "email", "pan",
+                                            "address", "pincode", "city", "state", "speciality"]
+    assert len(columns[0]["values"]) == 57
+
+
+def test_expected_totals_are_the_design_totals():
+    doc = (REPO / "docs" / "design-duplicate-candidates.md").read_text(encoding="utf-8")
+    assert "9 groups, 19 rows: 6 strong, 3 possible." in doc
+    assert "6 groups under different IDs (13 rows); 3 already merged (6 rows)." in doc
+    assert "Over-merges: 6 IDs checked, 4 listed (3 strong, 1 possible), 9 rows." in doc
+    assert "1 PAN conflict; 2 shared-contact pairs; 1 weak pair outside groups; 2 lowered by specialty (1 still grouped)" in doc
+    e = tool.EXPECTED
+    assert (e["summary.groups"], e["summary.rows"], e["summary.strong"], e["summary.possible"]) == (9, 19, 6, 3)
+    assert (e["summary.different"], e["summary.different_rows"], e["summary.merged"], e["summary.merged_rows"]) == (6, 13, 3, 6)
+    assert (e["overmerge.checked"], e["overmerge.flagged"], e["overmerge.strong"], e["overmerge.possible"],
+            e["overmerge.rows"]) == (6, 4, 3, 1, 9)
+    assert (e["counts.pan_conflict"], e["counts.shared_contact"], e["counts.weak_outside"],
+            e["counts.lowered_by_specialty"], e["counts.lowered_still_grouped"]) == (1, 2, 1, 2, 1)
+    assert tool.CURATED_SETTINGS["id"] == "finalmdmid"
+
+
+def test_check_totals_names_each_difference():
+    result = {"summary": {"groups": 8}, "counts": {}, "overmerge": {"summary": {"flagged": 4}}}
+    problems = tool.check_totals(result)
+    assert "summary.groups: expected 9, got 8" in problems
+    assert not any(p.startswith("overmerge.flagged") for p in problems)
+    assert "overmerge.checked: expected 6, got None" in problems
+
+
+SECRET = ["Ravi Secret", "9123456780", "secret@mail.in", "SECRT1234Q", "ID-SECRET-7"]
+
+
+def fake_result():
+    row = dict(zip(["doctor_name", "mobile", "email", "pan", "finalmdmid"], SECRET))
+    pair = {"a": 101, "b": 202, "jw": 0.9, "grade": "pan_conflict", "reason": f"same PAN {SECRET[3]}",
+            "evidence": {"pan": True}, "grouped": False}
+    return {
+        "rows": 5000, "candidate_pairs": 40, "graded_pairs": 12,
+        "summary": {"groups": 1, "rows": 2, "strong": 1, "possible": 0},
+        "groups": [{"rows": [101, 202], "grade": "strong", "status": "different",
+                    "links": [{"a": 101, "b": 202, "reason": SECRET[0]}]}],
+        "large": [], "links": {"mobile": {"strong": 1}},
+        "lists": {"pan_conflict": [pair]},
+        "counts": {"pan_conflict": 1, "shared_contact": 0, "weak_outside": 0},
+        "left_out": {"over_cap": [{"kind": "mobile", "value": SECRET[1], "rows": 14}],
+                     "invalid": {"mobile": 3}, "name_blocks_over_cap": 0, "name_block_rows_over_cap": 0},
+        "overmerge": {"flagged": [{"id": SECRET[4], "rows": [303, 404], "reason": SECRET[2]}],
+                      "over_limit": [{"id": SECRET[4], "rows": 61}],
+                      "summary": {"checked": 3, "flagged": 1, "strong": 1, "possible": 0, "rows": 2,
+                                  "reasons": {"different_pan": 1}, "over_limit": 1},
+                      "messages": [f"1 ID has more than 50 rows - {SECRET[4]}"]},
+        "details": {"101": row},
+        "seconds": 2.5,
+    }
+
+
+def test_masked_report_holds_counts_only():
+    detected = {"roles": {"name": "doctor_name"}, "address_on": False, "ready": True, "message": None}
+    report = tool.masked_report(fake_result(), detected, 3.0, {"renderer_private_gb": 1.2})
+    text = json.dumps(report)
+    for value in SECRET:
+        assert value not in text, value
+    # No row number either.
+    for rid in ["101", "202", "303", "404"]:
+        assert not re.search(rf"(?<![0-9.]){rid}(?![0-9])", text), rid
+    assert report["groups"]["groups"] == 1 and report["group_sizes"] == [2]
+    assert report["lists"]["pan_conflict"] == 1
+    assert report["overmerge"]["flagged"] == 1 and report["overmerge"]["over_limit_rows"] == [61]
+    assert report["left_out"]["values_over_cap"] == 1 and report["left_out"]["rows_on_values_over_cap"] == 14
+    assert report["peak_memory"] == {"renderer_private_gb": 1.2}
+
+
+def test_edge_inputs_cover_the_cleaner_rules():
+    text = tool.edge_csv()
+    for needle in ["+91 ", "+91-", "919876501234", "09876501234", "9999999999", "noemail@example.com",
+                   "D'Souza", "\u0131", "\u00a0", " NA ", "null"]:
+        assert needle in text, needle
