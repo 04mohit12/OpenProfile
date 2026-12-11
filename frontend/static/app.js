@@ -2738,6 +2738,11 @@ async function openSavedProfile(event) {
   input.value = "";
   if (!file) return;
   const message = $("openSavedMessage");
+  // A CSV or Excel file picked here by mistake: say where to profile it, without reading it.
+  if (!/\.json$/i.test(file.name || "")) {
+    showMessage(message, OpenProfileStore.NOT_A_SAVED_PROFILE, "error");
+    return;
+  }
   try {
     const saved = OpenProfileStore.load(await file.text());
     state.savedProfile = saved;

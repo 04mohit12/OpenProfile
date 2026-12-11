@@ -275,7 +275,9 @@ def test_newer_format_is_refused():
 
 @needs_node
 @pytest.mark.parametrize("text, words", [
-    ("not json", "not a JSON file"),
+    ("not json", "This is not a saved OpenProfile profile (.json). To profile a CSV or Excel file, "
+                 "use 'browse files' above."),
+    ("mdm_id,pan\nM1,X\n", "To profile a CSV or Excel file, use 'browse files' above."),
     (json.dumps({"hello": 1}), "not an OpenProfile profile"),
     (json.dumps([1, 2]), "not an OpenProfile profile"),
     (json.dumps({"format": "openprofile.profile", "format_version": "1", "profile": {}}), "format version"),

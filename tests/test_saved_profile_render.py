@@ -285,3 +285,23 @@ def test_counts_only_profile_opens_inspects_and_exports_cleanly():
     for value in ("ABCDE1005F", "Goa-city1", "mdm_id-a"):
         assert value not in shown
         assert not any(value in cell for cell in result["cells"])
+
+
+# --- 4. Wrong file type -------------------------------------------------------------------------
+
+WRONG_TYPE = ("This is not a saved OpenProfile profile (.json). "
+              "To profile a CSV or Excel file, use 'browse files' above.")
+
+
+@pytest.mark.parametrize("name, text", [
+    ("doctors.csv", "mdm_id,state\nM00001,Goa\n"),
+    ("doctors.xlsx", "PK\x03\x04\x14\x00binary workbook"),
+    ("doctors.txt", "mdm_id|state\n"),
+    ("broken.json", "mdm_id,state\nM00001,Goa\n"),
+])
+def test_wrong_file_type_says_how_to_profile_a_file(name, text):
+    result = open_saved(text, name=name, steps=("open",))
+    assert not result["opened"]
+    assert result["errors"] == []
+    assert result["messages"]["open"]["text"] == WRONG_TYPE
+    assert "error" in result["messages"]["open"]["cls"]

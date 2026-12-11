@@ -9,6 +9,9 @@
   "use strict";
 
   const FORMAT = "openprofile.profile";
+  // Shown when the file picked in "Open saved profile" is not JSON (a CSV or an Excel file).
+  const NOT_A_SAVED_PROFILE = "This is not a saved OpenProfile profile (.json). " +
+    "To profile a CSV or Excel file, use 'browse files' above.";
   const FORMAT_VERSION = 1;
   const MODES = ["include_values", "counts_only"];
 
@@ -139,7 +142,7 @@
       try {
         data = JSON.parse(input.replace(/^\uFEFF/, ""));
       } catch (error) {
-        throw new Error("This is not a JSON file, so it is not a saved OpenProfile profile.");
+        throw new Error(NOT_A_SAVED_PROFILE);
       }
     }
     let version;
@@ -176,7 +179,7 @@
 
   const api = {
     FORMAT, FORMAT_VERSION, MODES, PROFILE_FIELDS, VALUE_LIST_FIELDS, WITHHELD_FIELDS, POLICY_RULE, UPGRADES,
-    isNameLikeColumn, isWithheldColumn, save, serialize, load, fileName,
+    isNameLikeColumn, isWithheldColumn, save, serialize, load, fileName, NOT_A_SAVED_PROFILE,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileStore = api;
