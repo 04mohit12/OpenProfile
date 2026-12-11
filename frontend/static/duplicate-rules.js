@@ -7,6 +7,7 @@
 // OpenProfileDuplicates.normName(text) -> cleaned, sorted name ("KUMAR RAJESH SHARMA")
 // OpenProfileDuplicates.normMobile / normEmail / normPan / normPin / normSpec / normId
 // OpenProfileDuplicates.gradePair(features) -> { base, grade }; pairReason(...) -> plain words
+// OpenProfileDuplicates.buildGroups(edges, ids, options) -> { groups, large, summary, messages }
 (function (root) {
   "use strict";
 
@@ -205,10 +206,90 @@
     return evidence;
   }
 
+  // ---------------------------------------------------------------- groups
+
+  // Union-find over row numbers, with path compression.
+  function unionFind() {
+    const parent = new Map();
+    const find = (x) => {
+      if (!parent.has(x)) parent.set(x, x);
+      let r = x;
+      while (parent.get(r) !== r) r = parent.get(r);
+      while (parent.get(x) !== r) { const next = parent.get(x); parent.set(x, r); x = next; }
+      return r;
+    };
+    const join = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+    const parts = (members) => {
+      const out = new Map();
+      for (const x of members) { const r = find(x); if (!out.has(r)) out.set(r, []); out.get(r).push(x); }
+      return [...out.values()];
+    };
+    return { find, join, parts, members: () => [...parent.keys()] };
+  }
+
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  // Groups from graded links. edges: [[rowA, rowB, grade]]; ids: { row: cleaned ID or null }.
+  // A group over group_cap rows is split by strong links only; parts still over
+  // the cap are returned in `large` for a manual look; single rows are dropped.
+  function buildGroups(edges, ids, options = {}) {
+    const cap = limit("group_cap").rows;
+    const joining = new Set(groupedGrades(options));
+    const used = edges.filter((e) => joining.has(e[2]));
+    const all = unionFind(), strong = unionFind();
+    for (const [a, b, g] of used) {
+      all.join(a, b);
+      if (g === "strong") strong.join(a, b);
+    }
+    const summary = {
+      groups: 0, rows: 0, strong: 0, possible: 0, different: 0, different_rows: 0, merged: 0, merged_rows: 0,
+      split_groups: 0, split_rows: 0, large_linked: 0, large_linked_rows: 0,
+    };
+    const kept = [], large = [];
+    for (const members of all.parts(all.members())) {
+      if (members.length <= cap) { kept.push(members); continue; }
+      summary.split_groups += 1;
+      summary.split_rows += members.length;
+      for (const part of strong.parts(members)) {
+        if (part.length > cap) {
+          summary.large_linked += 1;
+          summary.large_linked_rows += part.length;
+          large.push({ rows: part.sort((x, y) => x - y) });
+        } else if (part.length > 1) kept.push(part);
+      }
+    }
+    const idOf = (r) => (ids[r] === undefined ? null : ids[r]);
+    const groups = kept.map((members) => {
+      const rows = members.sort((x, y) => x - y);
+      const grade = new Set(rows.map((r) => strong.find(r))).size === 1 ? "strong" : "possible";
+      const distinct = new Set(rows.map(idOf));
+      const status = distinct.size === 1 && !distinct.has(null) ? "merged" : "different";
+      summary.groups += 1;
+      summary.rows += rows.length;
+      summary[grade] += 1;
+      summary[status] += 1;
+      summary[`${status}_rows`] += rows.length;
+      return { rows, grade, status };
+    });
+    groups.sort((x, y) => (x.status === y.status ? 0 : x.status === "different" ? -1 : 1)
+      || y.rows.length - x.rows.length || x.rows[0] - y.rows[0]);
+    large.sort((x, y) => y.rows.length - x.rows.length || x.rows[0] - y.rows[0]);
+    const messages = [];
+    if (summary.split_groups) {
+      messages.push(`${plural(summary.split_groups, "large group", "large groups")} split into parts of up to ${cap} ` +
+        `(${summary.split_rows} rows). Parts are joined by strong links only; links between parts are listed in each part.`);
+    }
+    if (summary.large_linked) {
+      messages.push(`${plural(summary.large_linked, "linked group", "linked groups")} still over ${cap} rows ` +
+        "after splitting: check by hand.");
+    }
+    return { groups, large, summary, messages };
+  }
+
   const api = {
     DUPLICATE_THRESHOLDS, TITLES, EMPTY_IDS, PLACEHOLDER_EMAIL_WORDS, limit, thresholdRows,
     nameWords, normName, normMobile, normEmail, normPan, normPin, normSpec, normId,
-    initialsMatch, specialtyDiffers, gradePair, groupedGrades, pairReason,
+    initialsMatch, specialtyDiffers, gradePair, groupedGrades, pairReason, unionFind, buildGroups,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileDuplicates = api;

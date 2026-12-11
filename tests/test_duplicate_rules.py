@@ -300,6 +300,99 @@ def test_reasons_in_plain_words():
     ]
 
 
+# ---------------------------------------------------------------- groups
+
+def groups(edges, ids=None, options=None, thresholds=None):
+    return run("return D.buildGroups(p.edges, p.ids || {}, p.options || {});",
+               {"edges": edges, "ids": ids, "options": options, "thresholds": thresholds})
+
+
+def test_group_joins_strong_and_possible_links():
+    got = groups([[1, 2, "strong"], [2, 3, "possible"], [7, 8, "strong"]],
+                 {"1": "F1", "2": "F2", "3": "F3", "7": "F7", "8": "F7"})
+    assert [(g["rows"], g["grade"], g["status"]) for g in got["groups"]] == [
+        ([1, 2, 3], "possible", "different"),
+        ([7, 8], "strong", "merged"),
+    ]
+    s = got["summary"]
+    assert (s["groups"], s["rows"], s["strong"], s["possible"]) == (2, 5, 1, 1)
+    assert (s["different"], s["different_rows"], s["merged"], s["merged_rows"]) == (1, 3, 1, 2)
+    assert (s["split_groups"], s["split_rows"], s["large_linked"]) == (0, 0, 0)
+    assert got["messages"] == []
+
+
+def test_group_with_an_empty_id_counts_as_different():
+    got = groups([[1, 2, "strong"]], {"1": "F1"})
+    assert got["groups"][0]["status"] == "different"
+
+
+def test_weak_and_shared_links_join_only_when_switched_on():
+    edges = [[1, 2, "strong"], [3, 4, "weak"], [5, 6, "shared_contact"], [7, 8, "pan_conflict"]]
+    assert len(groups(edges)["groups"]) == 1
+    assert len(groups(edges, options={"weak": True})["groups"]) == 2
+    assert len(groups(edges, options={"weak": True, "shared": True})["groups"]) == 3
+    assert len(groups(edges, thresholds={"weak_default": {"on": True}})["groups"]) == 2
+
+
+def test_groups_list_different_ids_first_then_larger():
+    got = groups([[1, 2, "strong"], [3, 4, "strong"], [4, 5, "strong"], [6, 7, "strong"]],
+                 {"1": "A", "2": "A", "3": "B", "4": "B", "5": "B", "6": "C", "7": "D"})
+    assert [g["rows"] for g in got["groups"]] == [[6, 7], [3, 4, 5], [1, 2]]
+
+
+def cliques_chained(start, cliques, size):
+    """`cliques` strong cliques of `size` rows, chained by possible links."""
+    edges, rows = [], []
+    for c in range(cliques):
+        members = list(range(start + c * size, start + (c + 1) * size))
+        rows += members
+        edges += [[members[0], m, "strong"] for m in members[1:]]
+        if c:
+            edges.append([members[0] - 1, members[0], "possible"])
+    return edges, rows
+
+
+def test_two_groups_of_25_rows_are_split():
+    e1, _ = cliques_chained(1, 5, 5)
+    e2, _ = cliques_chained(101, 5, 5)
+    got = groups(e1 + e2)
+    s = got["summary"]
+    assert (s["split_groups"], s["split_rows"], s["large_linked"]) == (2, 50, 0)
+    assert s["groups"] == 10 and all(len(g["rows"]) == 5 and g["grade"] == "strong" for g in got["groups"])
+    assert got["messages"] == [
+        "2 large groups split into parts of up to 20 (50 rows). "
+        "Parts are joined by strong links only; links between parts are listed in each part."
+    ]
+
+
+def test_a_part_still_over_20_rows_is_listed_for_a_manual_look():
+    edges = [[1, r, "strong"] for r in range(2, 26)] + [[25, 26, "possible"], [26, 27, "strong"]]
+    got = groups(edges)
+    s = got["summary"]
+    assert (s["split_groups"], s["split_rows"], s["large_linked"], s["large_linked_rows"]) == (1, 27, 1, 25)
+    assert [g["rows"] for g in got["groups"]] == [[26, 27]]
+    assert got["large"] == [{"rows": list(range(1, 26))}]
+    assert got["messages"] == [
+        "1 large group split into parts of up to 20 (27 rows). "
+        "Parts are joined by strong links only; links between parts are listed in each part.",
+        "1 linked group still over 20 rows after splitting: check by hand.",
+    ]
+
+
+def test_group_cap_boundary_20_kept_21_split():
+    e20, _ = cliques_chained(1, 4, 5)
+    assert groups(e20)["summary"]["split_groups"] == 0
+    e21 = e20 + [[20, 21, "possible"]]
+    got = groups(e21)
+    assert got["summary"]["split_groups"] == 1
+    assert sorted(len(g["rows"]) for g in got["groups"]) == [5, 5, 5, 5]   # row 21 alone is dropped
+
+
+def test_group_cap_follows_its_constant():
+    e, _ = cliques_chained(1, 3, 5)
+    assert groups(e, thresholds={"group_cap": {"rows": 10}})["summary"]["split_groups"] == 1
+
+
 # ---------------------------------------------------------------- file hygiene
 
 def test_rules_file_is_ascii_and_crlf():
