@@ -297,6 +297,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   font-weight: 500;
 }
 .status-success { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+/* An opened saved profile: blue, not the green of a finished run. A long label wraps. */
+.status-saved { max-width: 360px; overflow-wrap: anywhere; background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+.status-saved .status-dot { background: currentColor; }
 .detection-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); margin-bottom: var(--sp-4); }
 .mini-stat { padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--sunken); }
 .mini-stat span { display: block; color: var(--muted); font-size: var(--fs-sm); }

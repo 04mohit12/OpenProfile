@@ -176,6 +176,7 @@ const state = {
   // CSV/TXT above the upload limit: profiled in this browser, never uploaded.
   profileInBrowser: false,
   savedProfile: null,       // set while a saved profile file is shown
+  savedProfileFile: null,   // the name of that .json file
   comparison: null,         // { fileName, baseline, result } while compared with a saved baseline
 };
 
@@ -737,6 +738,7 @@ function setFile(file) {
   state.fileType = extension;
   state.profileInBrowser = inBrowser;
   state.savedProfile = null;
+  state.savedProfileFile = null;
   state.detection = null;
   state.excelSourceId = null;
   state.excelFilename = null;
@@ -1625,6 +1627,7 @@ function renderResults(data, filename) {
   applyPageCopy(activeNav ? activeNav.dataset.view : "overview");
   el.datasetMeta.textContent =
     `${formatNumber(totalRows)} rows | ${formatNumber(totalColumns)} columns`;
+  renderProfileOrigin();
 
 
   if (el.datasetDelimiter) {
@@ -2716,10 +2719,10 @@ function toggleSavePanel(open) {
 
 function saveProfileFile(event) {
   event.preventDefault();
-  if (!state.profile) return;
+  if (!state.profile || state.savedProfile) return;   // the button is hidden for a saved profile
   try {
     const mode = $("savePanel").querySelector('input[name="saveMode"]:checked')?.value;
-    const source = state.savedProfile?.source || {
+    const source = {
       file_name: state.profileFileName,
       file_type: state.fileType || null,
       delimiter: state.profile.delimiter || null,
@@ -2743,6 +2746,44 @@ function saveProfileFile(event) {
   }
 }
 
+// The calendar date of a saved_at timestamp in this computer's time zone, as YYYY-MM-DD.
+function localDate(savedAt) {
+  const date = new Date(savedAt);
+  if (!savedAt || Number.isNaN(date.getTime())) return savedAt ? String(savedAt).slice(0, 10) : "";
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+const VALUES_MODE_LABELS = { include_values: "Include values", counts_only: "Counts only" };
+
+// The header badge: "Profile complete" for a run, "Saved profile . saved <date> . <label>" for an
+// opened file, with "Opened from <file> . values: <mode>" under the row and column counts.
+// A saved profile is not saved again: the .json file it came from is already that file.
+function renderProfileOrigin() {
+  const saved = state.savedProfile;
+  const badge = (node, text) => {
+    const dot = document.createElement("span");
+    dot.className = "status-dot";
+    node.replaceChildren(dot, ` ${text}`);
+    node.title = text;
+  };
+  badge($("profileCompleteTag"), "Profile complete");
+  $("profileCompleteTag").classList.toggle("hidden", Boolean(saved));
+  $("savedProfileTag").classList.toggle("hidden", !saved);
+  $("datasetOrigin").classList.toggle("hidden", !saved);
+  $("saveProfileButton").classList.toggle("hidden", Boolean(saved));
+  if (!saved) {
+    $("datasetOrigin").textContent = "";
+    return;
+  }
+  toggleSavePanel(false);
+  const date = localDate(saved.saved_at);
+  badge($("savedProfileTag"), ["Saved profile", date && `saved ${date}`, saved.label].filter(Boolean).join(" \u00b7 "));
+  const mode = VALUES_MODE_LABELS[saved.values_policy?.mode];
+  $("datasetOrigin").textContent = [`Opened from ${state.savedProfileFile || "a saved profile"}`,
+    mode && `values: ${mode}`].filter(Boolean).join(" \u00b7 ");
+}
+
 async function openSavedProfile(event) {
   const input = event.target;
   const file = input.files && input.files[0];
@@ -2757,13 +2798,14 @@ async function openSavedProfile(event) {
   try {
     const saved = OpenProfileStore.load(await file.text());
     state.savedProfile = saved;
+    state.savedProfileFile = file.name;
     state.fileType = saved.source?.file_type || null;
     state.profileInBrowser = false;
     const name = saved.label || saved.source?.file_name || file.name;
     renderResults(saved.profile, name);
     el.resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
     showMessage(message, "");
-    const when = saved.saved_at ? `saved ${saved.saved_at.slice(0, 10)}` : "saved earlier";
+    const when = saved.saved_at ? `saved ${localDate(saved.saved_at)}` : "saved earlier";
     showMessage(el.resultsMessage, `Showing a saved profile (${when}) from ${file.name}.`, "success");
   } catch (error) {
     showMessage(message, error.message || String(error), "error");
@@ -2895,18 +2937,22 @@ function renderComparison() {
   $("changesVerdict").textContent = result.verdict.text;
   $("changesVerdict").classList.toggle("has-issue", result.verdict.significant > 0);
 
-  const side = (title, info) => {
+  // An opened saved profile is "Current" too: say so, so it does not read as a fresh run.
+  const side = (title, info, fromSavedFile) => {
     const node = document.createElement("span");
     node.className = "changes-side";
     const strong = document.createElement("strong");
     strong.textContent = `${title}: `;
-    node.append(strong, (info.label || "unnamed") +
-      (info.saved_at ? `, saved ${info.saved_at.slice(0, 10)}` : "") +
+    const name = fromSavedFile
+      ? `saved profile from ${localDate(info.saved_at) || "an earlier date"}` + (info.label ? ` \u00b7 ${info.label}` : "")
+      : (info.label || "unnamed") + (info.saved_at ? `, saved ${localDate(info.saved_at)}` : "");
+    node.append(strong, name +
       (typeof info.rows === "number" ? ` \u00b7 ${formatNumber(info.rows)} rows` : "") +
       (info.values_mode === "counts_only" ? " \u00b7 counts only" : ""));
     return node;
   };
-  $("changesStrip").replaceChildren(side("Baseline", result.baseline), side("Current", result.current));
+  $("changesStrip").replaceChildren(side("Baseline", result.baseline),
+    side("Current", result.current, Boolean(state.savedProfile)));
 
   const warning = $("changesWarning");
   warning.textContent = result.verdict.warning;
@@ -3039,6 +3085,7 @@ function resetWorkspace() {
   state.excelFilename = null;
   state.profile = null;
   state.savedProfile = null;
+  state.savedProfileFile = null;
   clearComparison();
   $("savePanel").classList.add("hidden");
   state.columns = [];

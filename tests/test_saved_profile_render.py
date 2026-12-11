@@ -7,6 +7,7 @@ Excel. Synthetic data only.
 """
 import copy
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -24,12 +25,14 @@ pytestmark = needs_node
 WITHHELD_NOTE = "Examples withheld (identity column)"
 
 
-def open_saved(saved, name="synthetic_profile.json", steps=("open", "inspect", "export"), baseline=None):
+def open_saved(saved, name="synthetic_profile.json", steps=("open", "inspect", "export"), baseline=None,
+               fresh=False, tz=None):
     text = saved if isinstance(saved, str) else json.dumps(saved)
+    env = {**os.environ, "TZ": tz} if tz else None
     result = subprocess.run(
         [NODE, str(HARNESS), str(STATIC)],
-        input=json.dumps({"text": text, "name": name, "steps": list(steps), "baseline": baseline}),
-        capture_output=True, text=True, encoding="utf-8", timeout=60,
+        input=json.dumps({"text": text, "name": name, "steps": list(steps), "baseline": baseline, "fresh": fresh}),
+        capture_output=True, text=True, encoding="utf-8", timeout=60, env=env,
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
@@ -444,3 +447,63 @@ def test_examples_of_id_number_columns_say_identity_column(mode):
     # mdm_id -> pan, pan -> gender, mrn -> state and city -> reg_no: the same note for each, in both modes.
     assert shown.count(WITHHELD_NOTE) == 4, shown
     assert "MRN-0001" not in shown and "REG-0001" not in shown
+
+
+# --- 9. The header says a saved profile is open ------------------------------------------------------
+
+def test_fresh_profile_shows_profile_complete():
+    result = open_saved(synthetic_profile(), name="synthetic.csv", steps=("open",), fresh=True)
+    assert result["opened"] and result["errors"] == []
+    h = result["header"]
+    assert h["complete"]["text"].strip() == "Profile complete" and not h["complete"]["hidden"]
+    assert h["saved"]["hidden"] and h["origin"]["hidden"]
+    assert not h["save"]["hidden"]
+
+
+@pytest.mark.parametrize("mode,shown", [("include_values", "Include values"), ("counts_only", "Counts only")])
+def test_saved_profile_shows_the_saved_badge(mode, shown):
+    result = open_saved(save_with_store(synthetic_profile(), mode), name="doctor_nov.json", steps=("open",))
+    assert_no_errors(result)
+    h = result["header"]
+    assert h["complete"]["hidden"]
+    assert not h["saved"]["hidden"]
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert '<span class="status-tag status-saved hidden" id="savedProfileTag">' in html   # blue, not green
+    assert h["saved"]["text"].strip() == "Saved profile \u00b7 saved 2026-12-11 \u00b7 Synthetic"
+    assert not h["origin"]["hidden"]
+    assert h["origin"]["text"] == f"Opened from doctor_nov.json \u00b7 values: {shown}"
+    assert h["meta"]["text"] == "600 rows | 9 columns"           # the line under the name is unchanged
+    assert h["save"]["hidden"]                                   # a saved profile is not saved again
+    assert "Showing a saved profile" in result["messages"]["results"]["text"]   # the note stays
+
+
+def test_saved_badge_uses_the_local_date():
+    saved = save_with_store(synthetic_profile(), "include_values")
+    saved["saved_at"] = "2026-12-11T20:30:00Z"                  # 02:00 on 12 December in India
+    h = open_saved(saved, steps=("open",), tz="Asia/Kolkata")["header"]
+    assert "saved 2026-12-12" in h["saved"]["text"]
+
+
+def test_saved_badge_without_a_label():
+    saved = save_with_store(synthetic_profile(), "counts_only")
+    saved["label"] = ""
+    h = open_saved(saved, steps=("open",))["header"]
+    assert h["saved"]["text"].strip() == "Saved profile \u00b7 saved 2026-12-11"
+
+
+def test_compare_header_says_current_is_a_saved_profile():
+    baseline = json.dumps(counts_only_saved())
+    result = open_saved(include_values_saved(), steps=("open", "compare"), baseline=baseline)
+    assert_no_errors(result)
+    strip = result["header"]["strip"]["text"]
+    assert "Current: saved profile from 2026-12-11" in strip, strip
+    assert "Baseline: Synthetic, saved 2026-12-11" in strip, strip
+
+
+def test_compare_header_of_a_fresh_run_names_the_file():
+    baseline = json.dumps(counts_only_saved())
+    result = open_saved(synthetic_profile(), name="synthetic.csv", steps=("open", "compare"),
+                        baseline=baseline, fresh=True)
+    assert result["opened"] and result["errors"] == []
+    strip = result["header"]["strip"]["text"]
+    assert "Current: synthetic.csv" in strip and "saved profile" not in strip, strip

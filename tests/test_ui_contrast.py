@@ -249,3 +249,23 @@ def test_bars_stand_out_from_their_track(theme, bar):
     """Non-text graphics need 3:1 against what is next to them (WCAG 1.4.11)."""
     t = tokens(theme)
     assert contrast(t[bar], t["--surface"]) >= 3.0, (theme, bar)
+
+
+def _rule_tokens(selector):
+    body = " ".join(_blocks(selector))
+    colour = re.search(r"(?<![-\w])color\s*:\s*var\((--[\w-]+)\)", body)
+    background = re.search(r"background\s*:\s*var\((--[\w-]+)\)", body)
+    assert colour and background, selector
+    return colour.group(1), background.group(1)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_saved_profile_badge_contrast(theme):
+    fg, bg = _rule_tokens(".status-saved")
+    t = tokens(theme)
+    ratio = contrast(t[fg], t[bg])
+    assert ratio >= AA_TEXT, f"{theme}: .status-saved {fg} on {bg} = {ratio:.2f}"
+
+
+def test_saved_profile_badge_is_not_the_success_green():
+    assert set(_rule_tokens(".status-saved")).isdisjoint(_rule_tokens(".status-success"))

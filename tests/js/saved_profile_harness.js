@@ -3,7 +3,8 @@
 // exports to Excel, and reports errors and every text the page showed.
 //
 // node saved_profile_harness.js <static dir>
-//   stdin: {"text": <file text>, "name": <file name>, "steps": ["open", "inspect", "export"]}
+//   stdin: {"text": <file text>, "name": <file name>, "steps": ["open", "inspect", "export"],
+//           "fresh": true to show input.text as a profile just run instead of opening a saved file}
 // stdout: {"messages": {...}, "errors": [...], "texts": [...], "cells": [...],
 //          "inspected": {column: {card id: text}}, "not_compared": [...] (with the "compare" step)}
 "use strict";
@@ -193,7 +194,13 @@ const INSPECTOR_CARDS = [
   };
   context.__file = { name: input.name, text: async () => input.text };
   try {
-    await vm.runInContext("openSavedProfile({ target: { files: [__file], value: '' } })", context);
+    if (input.fresh) {
+      // A profile just run: input.text is the profile itself, shown as the app shows a finished run.
+      context.__fresh = JSON.parse(input.text);
+      vm.runInContext("state.savedProfile = null; renderResults(__fresh, " + JSON.stringify(input.name) + ")", context);
+    } else {
+      await vm.runInContext("openSavedProfile({ target: { files: [__file], value: '' } })", context);
+    }
   } catch (error) {
     errors.push(`open: ${error.stack || error}`);
   }
@@ -245,8 +252,19 @@ const INSPECTOR_CARDS = [
   const texts = [];
   for (const node of byId.values()) walk(node, texts);
   const message = (id) => (byId.has(id) ? { text: byId.get(id).textContent, cls: byId.get(id).className } : null);
+  // The active dataset header: badges, the line under the file name, the save button, the compare strip.
+  const shown = (id) => (byId.has(id) ? {
+    text: byId.get(id).textContent, title: byId.get(id).title, hidden: byId.get(id).classList.contains("hidden"),
+    cls: byId.get(id).className,
+  } : null);
+  const header = {
+    complete: shown("profileCompleteTag"), saved: shown("savedProfileTag"), origin: shown("datasetOrigin"),
+    meta: shown("datasetMeta"), filename: shown("resultFilename"), save: shown("saveProfileButton"),
+    compare: shown("compareButton"), strip: shown("changesStrip"),
+  };
   process.stdout.write(JSON.stringify({
     opened: Boolean(opened),
+    header,
     messages: { open: message("openSavedMessage"), results: message("resultsMessage") },
     errors,
     texts,

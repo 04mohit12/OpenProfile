@@ -205,10 +205,11 @@
         <div class="dataset-heading">
           <div class="dataset-identity">
             <div class="dataset-icon">▤</div>
-            <div><span class="section-kicker">ACTIVE DATASET</span><h2 id="resultFilename">Dataset</h2><p id="datasetMeta">Profiling results</p></div>
+            <div><span class="section-kicker">ACTIVE DATASET</span><h2 id="resultFilename">Dataset</h2><p id="datasetMeta">Profiling results</p><p class="hidden" id="datasetOrigin"></p></div>
           </div>
           <div class="dataset-actions">
-            <span class="status-tag status-success"><span class="status-dot"></span> Profile complete</span>
+            <span class="status-tag status-success" id="profileCompleteTag"><span class="status-dot"></span> Profile complete</span>
+            <span class="status-tag status-saved hidden" id="savedProfileTag"><span class="status-dot"></span> Saved profile</span>
             <button class="button button-secondary button-small" id="saveProfileButton" type="button" aria-expanded="false" aria-controls="savePanel">Save profile</button>
             <button class="button button-secondary button-small" id="compareButton" type="button" title="Choose a saved profile: it becomes the baseline, the profile on screen is current">Compare...</button>
             <input id="compareInput" class="visually-hidden" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true">
