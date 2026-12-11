@@ -201,3 +201,54 @@ def test_relationship_lists_may_be_missing():
         e.pop("examples", None)
     result = open_saved(saved, steps=("open",))
     assert_clean(result)
+
+
+# --- 2. Every field the values policy removes, on every render path -----------------------------
+# Paths: overview (summary, key panel, relationships panel, column explorer),
+# inspector (showColumnDetails for every column), Excel export (exportProfileToExcel).
+
+COLUMN_FIELDS = ["top_values", "placeholder_values", "punctuation_variant_groups", "flag_other_values",
+                 "date_min", "date_max", "numeric_min", "numeric_max", "numeric_mean", "numeric_median",
+                 "numeric_q1", "numeric_q3"]
+
+
+def assert_no_errors(result):
+    assert result["opened"], result["messages"]
+    assert result["errors"] == []
+    assert result["messages"]["open"]["text"] == ""
+    assert "error" not in result["messages"]["results"]["cls"], result["messages"]["results"]["text"]
+    broken = [t for t in result["texts"] + result["cells"] if "undefined" in t or "NaN" in t or "[object Object]" in t]
+    assert broken == []
+
+
+def test_inspector_relationships_without_examples():
+    result = open_saved(include_values_saved(), steps=("open", "inspect"))
+    assert_no_errors(result)
+    assert WITHHELD_NOTE in "\n".join(result["texts"])
+
+
+def test_excel_export_relationships_without_examples():
+    result = open_saved(include_values_saved(), steps=("open", "export"))
+    assert_no_errors(result)
+    assert result["messages"]["results"]["text"].startswith("Excel file created")
+    assert any(WITHHELD_NOTE in cell for cell in result["cells"])
+    assert not any("ABCDE1005F" in cell for cell in result["cells"])
+
+
+def test_near_key_with_a_withheld_column():
+    profile = synthetic_profile()
+    profile["key_analysis"]["near_key"]["columns"] = ["pan", "state"]
+    profile["key_analysis"]["near_key"]["repeated_combinations"] = [{"values": ["ABCDE1005F", "Goa"], "rows": 2}]
+    saved = save_with_store(profile, "include_values")
+    assert "repeated_combinations" not in saved["profile"]["key_analysis"]["near_key"]
+    result = open_saved(saved)
+    assert_no_errors(result)
+    assert "Repeated combinations withheld (identity column)" in "\n".join(result["texts"])
+
+
+@pytest.mark.parametrize("field", COLUMN_FIELDS)
+def test_column_field_removed_on_every_column(field):
+    saved = include_values_saved()
+    for col in saved["profile"]["columns"]:
+        col.pop(field, None)
+    assert_no_errors(open_saved(saved))

@@ -1937,7 +1937,7 @@ function showColumnDetails(column) {
   if (el.detailRelations) {
     const lines = window.OpenProfileExport
       ? OpenProfileExport.relationshipLines(state.profile?.relationships, column.name,
-        (text) => OpenProfileDisplay.showSpaces(text).text)
+        (text) => OpenProfileDisplay.showSpaces(text).text, state.savedProfile?.values_policy)
       : [];
     el.detailRelations.replaceChildren(...lines.map(([label, text]) => {
       const line = document.createElement("div");
@@ -2372,7 +2372,19 @@ function renderKeyAnalysis(analysis) {
   }
 
   const near = analysis.near_key;
-  if (!near || !near.repeated_combinations.length) return;
+  if (!near) return;
+  if (!Array.isArray(near.repeated_combinations)) {
+    // A saved profile: the values policy removed the combinations.
+    const policy = state.savedProfile?.values_policy;
+    const note = document.createElement("div");
+    note.className = "rel-note";
+    note.textContent = policy?.mode === "counts_only"
+      ? "Repeated combinations withheld (counts only)"
+      : policy ? "Repeated combinations withheld (identity column)" : "Repeated combinations not saved in this file";
+    el.keyDetails.append(note);
+    return;
+  }
+  if (!near.repeated_combinations.length) return;
   const table = document.createElement("table");
   table.className = "key-repeats";
   const head = table.createTHead().insertRow();
@@ -2974,6 +2986,7 @@ function exportProfileToExcel() {
     const sheet = OpenProfileExport.sheet(state.profile, state.profileFileName, {
       showSpaces: OpenProfileDisplay.showSpaces,
       generatedAt: stamp,
+      valuesPolicy: state.savedProfile?.values_policy,
     });
     // With a baseline loaded, a second sheet lists the changes since that baseline.
     const sheets = state.comparison

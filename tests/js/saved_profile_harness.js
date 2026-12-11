@@ -141,7 +141,9 @@ const context = {
   },
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   fetch: () => Promise.reject(new Error("no network in the harness")),
-  setTimeout, clearTimeout, requestAnimationFrame: (f) => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }),
+  // Timers do not keep Node running (the export revokes its link after 10 s).
+  setTimeout: (fn, ms, ...args) => { const t = setTimeout(fn, ms, ...args); t.unref(); return t; },
+  clearTimeout, requestAnimationFrame: (f) => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }),
   URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} },
   Blob: class { constructor(parts) { this.parts = parts; } },
   TextEncoder, TextDecoder, Intl, Date, Math, JSON, Promise, Map, Set, Array, Object, String, Number,

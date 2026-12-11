@@ -41,7 +41,10 @@
     else if (c.is_unique) s.push("Every value is unique.");
 
     if (DATE_TYPES.has(c.inferred_type) && c.date_format) {
-      s.push(`Dates in ${c.date_format} from ${c.date_min} to ${c.date_max}.`);
+      // A saved profile may withhold the range (identity columns such as a date of birth).
+      s.push(has(c.date_min) && has(c.date_max)
+        ? `Dates in ${c.date_format} from ${c.date_min} to ${c.date_max}.`
+        : `Dates in ${c.date_format} (range withheld).`);
       if (c.century_assumed) s.push("Two-digit years: century assumed (00-49 as 2000s, 50-99 as 1900s).");
       if (c.date_format_ambiguous) s.push("Day and month cannot be told apart; read as day-first.");
       if (c.future_date_count) s.push(`${plural(c.future_date_count, "date is", "dates are")} in the future.`);
@@ -167,7 +170,8 @@
     }
     if (DATE_TYPES.has(c.inferred_type) && c.date_format) {
       add("Null count, min & max date",
-        `Nulls: ${n(c.null_count)}\nEarliest: ${c.date_min}\nLatest: ${c.date_max}\nFormat: ${c.date_format}` +
+        `Nulls: ${n(c.null_count)}\nEarliest: ${has(c.date_min) ? c.date_min : "withheld"}` +
+        `\nLatest: ${has(c.date_max) ? c.date_max : "withheld"}\nFormat: ${c.date_format}` +
         (c.date_format_ambiguous ? "\nDay and month order unclear (read as day-first)" : "") +
         (c.century_assumed ? "\nTwo-digit years: century assumed (00-49 as 2000s, 50-99 as 1900s)" : ""));
       add("Future dates", n(c.future_date_count));
@@ -277,40 +281,46 @@
       ? `; ${r.dependent} is filled on only ${r.coverage_percentage}% of the rows with ${r.determinant}` : "";
   }
 
-  function relationshipLines(rel, name, show = (text) => text) {
+  // policy: the values_policy of a saved profile (says why examples are missing).
+  function relationshipLines(rel, name, show = (text) => text, policy = null) {
     if (!rel) return [];
     const lines = [];
-    const copies = rel.copies || [];
+    const copies = list(rel.copies);
     const copy = copies.find((c) => c.column === name);
     if (copy) lines.push(["Copy of", `${copy.copy_of} (equal on all ${n(copy.rows)} rows where both are filled)`]);
     const copiedIn = copies.filter((c) => c.copy_of === name).map((c) => c.column);
     if (copiedIn.length) lines.push(["Copied in", copiedIn.join(", ")]);
-    const group = rel.same_information.find((g) => g.includes(name));
+    const group = list(rel.same_information).find((g) => list(g).includes(name));
     if (group) lines.push(["Same information as", group.filter((other) => other !== name).join(", ")]);
-    for (const r of rel.rules) {
+    const rules = list(rel.rules);
+    const exceptions = list(rel.exceptions);
+    for (const r of rules) {
       if (r.dependent === name) {
         lines.push([`Depends on ${r.determinant}`, ruleText(r)]);
       }
     }
     const exceptionLine = (e, label) => {
-      const examples = e.examples.map((x) => `${show(x.value)} : ` +
-        x.dependents.map((d) => `${show(d.value)} \u00d7${n(d.rows)}`).join(", ")).join("\n");
+      const saved = list(e.examples);
+      const examples = saved.length
+        ? saved.map((x) => `${show(x.value)} : ` +
+          list(x.dependents).map((d) => `${show(d.value)} \u00d7${n(d.rows)}`).join(", ")).join("\n")
+        : missingExamplesNote(e, policy);
       lines.push([`${label} ${e.determinant}`,
         `${n(e.tested_values - e.inconsistent_values)} of ${n(e.tested_values)} ${e.determinant} values have one ${name} ` +
         `(${e.consistency_percentage}%)${coverageNote(e)}; ${n(e.inconsistent_values)} ${Number(e.inconsistent_values) === 1 ? "has" : "have"} more than one:\n` +
         examples]);
     };
-    for (const e of rel.exceptions) if (e.dependent === name) exceptionLine(e, "Depends on");
+    for (const e of exceptions) if (e.dependent === name) exceptionLine(e, "Depends on");
     // Tendencies: mostly consistent, too few rows per value to call a rule.
-    const tendencies = rel.tendencies || [];
+    const tendencies = list(rel.tendencies);
     for (const e of tendencies) if (e.dependent === name) exceptionLine(e, "Tends to depend on");
     const decides = [
-      ...rel.rules.filter((r) => r.determinant === name).map((r) => r.dependent),
-      ...rel.exceptions.filter((e) => e.determinant === name).map((e) => `${e.dependent} (with exceptions)`),
+      ...rules.filter((r) => r.determinant === name).map((r) => r.dependent),
+      ...exceptions.filter((e) => e.determinant === name).map((e) => `${e.dependent} (with exceptions)`),
       ...tendencies.filter((e) => e.determinant === name).map((e) => `${e.dependent} (tendency)`),
     ];
     if (decides.length) lines.push(["Determines", decides.join(", ")]);
-    const left = (rel.placeholders_left_out || []).find((x) => x.column === name);
+    const left = list(rel.placeholders_left_out).find((x) => x.column === name);
     if (left) lines.push(["Left out of relationships", `${plural(left.rows, "row", "rows")} with placeholder or dummy values`]);
     return lines;
   }
@@ -368,7 +378,9 @@
         comment(c, totalRows),
       ]);
       for (const [label, result] of checks(c, totalRows, show)) rows.push([name, label, result]);
-      for (const [label, result] of relationshipLines(profile.relationships, name, show)) rows.push([name, label, result]);
+      for (const [label, result] of relationshipLines(profile.relationships, name, show, options.valuesPolicy)) {
+        rows.push([name, label, result]);
+      }
     }
     return { name: stem, rows, widths: WIDTHS, freezeRows: 2 };
   }
