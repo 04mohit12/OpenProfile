@@ -6,6 +6,7 @@
 // OpenProfileDuplicates.thresholdRows() -> [{ rule, value }] for "How matches are graded"
 // OpenProfileDuplicates.normName(text) -> cleaned, sorted name ("KUMAR RAJESH SHARMA")
 // OpenProfileDuplicates.normMobile / normEmail / normPan / normPin / normSpec / normId
+// OpenProfileDuplicates.gradePair(features) -> { base, grade }; pairReason(...) -> plain words
 (function (root) {
   "use strict";
 
@@ -18,6 +19,8 @@
       min: 0.85, text: (t) => `${t.min} or more` },
     { id: "specialty", rule: "Specialties differ (both filled, neither inside the other)",
       below: 0.85, text: (t) => `below ${t.below}` },
+    { id: "address_similar", rule: "Similar address (only when the address column is switched on)",
+      min: 0.85, text: (t) => `${t.min} or more` },
     { id: "contact_cap", rule: "A mobile, email or PAN on more rows is not evidence",
       rows: 10, text: (t) => `${t.rows} rows` },
     { id: "name_block_cap", rule: "Name blocks (PIN + first letters) larger than this are skipped",
@@ -92,8 +95,10 @@
     return /^[1-9][0-9]{5}$/.test(pin) ? pin : null;
   }
 
+  // Like names: letters only, words sorted (no titles to drop).
   function normSpec(value) {
-    return lettersOnly(text(value).toUpperCase());
+    const cleaned = lettersOnly(text(value).toUpperCase());
+    return cleaned === "" ? "" : cleaned.split(" ").sort().join(" ");
   }
 
   function normId(value) {
@@ -101,9 +106,109 @@
     return EMPTY_IDS.includes(id.toUpperCase()) ? null : id;
   }
 
+  // ---------------------------------------------------------------- pair rules
+
+  // "R K SHARMA" fits "RAJESH KUMAR SHARMA": one name has one-letter words,
+  // the sorted first letters are equal, and the full words of one name are
+  // all in the other. Arguments are word lists from nameWords().
+  function initialsMatch(a, b) {
+    if (!a.length || !b.length) return false;
+    if (!a.concat(b).some((w) => w.length === 1)) return false;
+    const firsts = (words) => words.map((w) => w[0]).sort().join("");
+    if (firsts(a) !== firsts(b)) return false;
+    const full = (words) => words.filter((w) => w.length > 1);
+    return full(a).every((w) => b.includes(w)) || full(b).every((w) => a.includes(w));
+  }
+
+  // Specialties differ when both are filled, their score is below the
+  // threshold, and neither one's words are all in the other's.
+  function specialtyDiffers(a, b, score) {
+    if (!a || !b) return false;
+    if (score >= limit("specialty").below) return false;
+    const wa = a.split(" "), wb = b.split(" ");
+    return !(wa.every((w) => wb.includes(w)) || wb.every((w) => wa.includes(w)));
+  }
+
+  // One grade per pair; the first matching rule wins (design, section 4).
+  // features: { jw, initials, same_pan, diff_pan, same_mob, same_email,
+  //             same_pin, similar_address, diff_spec }
+  function baseGrade(f) {
+    const similar = f.jw >= limit("name_similar").min;
+    const sameName = f.jw >= 1 || f.initials;
+    const contact = f.same_mob || f.same_email;
+    if (f.diff_pan) return "diff_pan";
+    if (f.same_pan && !(f.jw >= limit("name_with_pan").min || f.initials)) return "pan_conflict";
+    if (f.same_pan) return "strong";
+    if (sameName && contact) return "strong";
+    if (similar && f.same_mob && f.same_email) return "strong";
+    if (similar && contact) return "possible";
+    if (contact) return "shared_contact";
+    if ((similar || f.initials) && f.same_pin && f.similar_address) return "possible";
+    if (sameName && f.same_pin) return "weak";
+    return "none";
+  }
+
+  // A different specialty lowers strong to possible, and possible or weak to
+  // "not grouped" (spec_lowered). Other grades are not grouped anyway.
+  function gradePair(f) {
+    const base = baseGrade(f);
+    let grade = base;
+    if (f.diff_spec && base === "strong") grade = "possible";
+    else if (f.diff_spec && (base === "possible" || base === "weak")) grade = "spec_lowered";
+    return { base, grade };
+  }
+
+  // Grades that join groups: strong and possible, plus the switched-on tiers.
+  function groupedGrades(options = {}) {
+    const weak = options.weak !== undefined ? options.weak : limit("weak_default").on;
+    const shared = options.shared !== undefined ? options.shared : limit("shared_contact_default").on;
+    return ["strong", "possible"].concat(weak ? ["weak"] : [], shared ? ["shared_contact"] : []);
+  }
+
+  const score2 = (jw) => Number(jw).toFixed(2);
+
+  // The name part of a reason. a and b are word lists (optional).
+  function nameEvidence(f, a, b) {
+    if (f.jw >= 1) return "same name";
+    if (f.initials) {
+      if (!a || !b) return "initials match";
+      const shortFirst = a.some((w) => w.length === 1) ? [a, b] : [b, a];
+      return `initials match (${shortFirst[0].join(" ")} fits ${shortFirst[1].join(" ")})`;
+    }
+    if (!a || !b) return `name similarity ${score2(f.jw)}`;
+    const onlyA = a.filter((w) => !b.includes(w)), onlyB = b.filter((w) => !a.includes(w));
+    return `name similarity ${score2(f.jw)} (${onlyA.join(" ")} / ${onlyB.join(" ")})`;
+  }
+
+  // The reason in plain words: evidence strongest first, then what the grade means.
+  function pairReason(f, graded, a, b) {
+    const { base, grade } = graded;
+    if (base === "diff_pan") return "different PANs: not grouped";
+    if (base === "pan_conflict") {
+      return `same PAN on different names (name similarity ${score2(f.jw)}): one PAN is probably wrong`;
+    }
+    const parts = [];
+    if (f.same_pan) parts.push("same PAN");
+    if (f.jw > 0 || f.initials) parts.push(nameEvidence(f, a, b));
+    if (f.same_mob) parts.push("same mobile");
+    if (f.same_email) parts.push("same email");
+    if (f.same_pin) parts.push("same PIN");
+    if (f.similar_address) parts.push("similar address");
+    const evidence = parts.join(", ");
+    if (grade === "spec_lowered") return `${evidence}; different specialty: not grouped`;
+    if (base === "strong" && grade === "possible") return `${evidence}; different specialty (lowered from strong)`;
+    if (grade === "possible" && (f.same_mob || f.same_email)) {
+      return `${evidence}: may be a typo, or two doctors sharing a clinic contact`;
+    }
+    if (grade === "shared_contact") return `${evidence}: may be family or colleagues sharing a contact`;
+    if (grade === "weak") return `${evidence} only: not grouped unless switched on`;
+    return evidence;
+  }
+
   const api = {
     DUPLICATE_THRESHOLDS, TITLES, EMPTY_IDS, PLACEHOLDER_EMAIL_WORDS, limit, thresholdRows,
     nameWords, normName, normMobile, normEmail, normPan, normPin, normSpec, normId,
+    initialsMatch, specialtyDiffers, gradePair, groupedGrades, pairReason,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileDuplicates = api;

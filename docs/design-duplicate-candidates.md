@@ -221,6 +221,7 @@ Each candidate pair gets one grade. The first matching rule wins:
 | `name_similar` | similar name (rules 5-6; over-merge support) | Jaro-Winkler >= 0.92 |
 | `name_with_pan` | enough name similarity with the same PAN (rules 2-3) | >= 0.85 |
 | `specialty` | specialties differ: both filled, similarity below this, and neither one's words inside the other's | < 0.85 |
+| `address_similar` | similar address (rule 9; only when the address column is switched on) | >= 0.85 |
 | `contact_cap` | a mobile, email or PAN shared by more rows is not evidence | 10 rows |
 | `name_block_cap` | a name block (PIN + first letters) larger than this is skipped | 100 rows |
 | `group_cap` | a group larger than this is split by strong links | 20 rows |
