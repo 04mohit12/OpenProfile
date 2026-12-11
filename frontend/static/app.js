@@ -26,6 +26,19 @@ function showLoginMessage(message, type = "") {
   }
 }
 
+// The message for a failed sign-in request. The server sends a text detail,
+// or (for a body it cannot read, such as a malformed email) a list of errors.
+function authErrorMessage(data) {
+  const detail = data && data.detail;
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail)) {
+    const fields = detail.map((item) => (item && Array.isArray(item.loc) ? item.loc.join(".") : ""));
+    if (fields.some((field) => /(^|\.)otp$/.test(field))) return "Enter the 6-digit code from the email.";
+    return "Enter a full email address, like name@company.com.";
+  }
+  return "Sign-in failed. Try again in a moment.";
+}
+
 async function authRequest(path, options = {}) {
   const response = await fetch(`${API_BASE}/auth/${path}`, {
     credentials: "same-origin",
@@ -35,7 +48,7 @@ async function authRequest(path, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.detail || "Authentication request failed.");
+    throw new Error(authErrorMessage(data));
   }
 
   return data;
