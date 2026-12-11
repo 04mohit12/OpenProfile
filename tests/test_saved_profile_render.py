@@ -252,3 +252,36 @@ def test_column_field_removed_on_every_column(field):
     for col in saved["profile"]["columns"]:
         col.pop(field, None)
     assert_no_errors(open_saved(saved))
+
+
+# --- 3. Counts only -----------------------------------------------------------------------------
+
+def counts_only_saved():
+    profile = synthetic_profile()
+    profile["key_analysis"]["near_key"]["columns"] = ["state", "city"]
+    return save_with_store(profile, "counts_only")
+
+
+def test_counts_only_fixture_has_no_values():
+    saved = counts_only_saved()
+    policy = saved["values_policy"]
+    assert policy["mode"] == "counts_only"
+    for field in ("top_values", "placeholder_values", "punctuation_variant_groups", "flag_other_values",
+                  "examples", "repeated_combinations"):
+        assert field in policy["removed_fields"], field
+    text = json.dumps(saved["profile"])
+    for value in ("ABCDE1005F", "Goa-city1", "mdm_id-a", "A.B"):
+        assert value not in text
+
+
+def test_counts_only_profile_opens_inspects_and_exports_cleanly():
+    result = open_saved(counts_only_saved())
+    assert_no_errors(result)
+    assert result["messages"]["results"]["text"].startswith("Excel file created")
+    shown = "\n".join(result["texts"])
+    assert "Examples withheld (counts only)" in shown
+    assert "Repeated combinations withheld (counts only)" in shown
+    assert any("Examples withheld (counts only)" in cell for cell in result["cells"])
+    for value in ("ABCDE1005F", "Goa-city1", "mdm_id-a"):
+        assert value not in shown
+        assert not any(value in cell for cell in result["cells"])
