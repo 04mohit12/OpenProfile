@@ -386,6 +386,11 @@ select { padding: 0 28px 0 var(--sp-2); }
 .change-chip.change-notable { background: var(--warn-bg); color: var(--warn); }
 .metric-delta { color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
+.since-baseline { margin: var(--sp-3) 0 0; }
+.since-baseline h4 { margin: 0 0 var(--sp-2); font-size: var(--fs-md); font-weight: 600; }
+.since-list { display: grid; gap: 4px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--sunken); font-size: var(--fs-sm); color: var(--text-2); }
+.since-line { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-2); align-items: baseline; overflow-wrap: anywhere; }
+.since-none { color: var(--muted); }
 .key-panel { margin-bottom: var(--sp-4); padding: var(--sp-4) var(--sp-5); }
 .key-panel-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
 .save-panel { margin-bottom: var(--sp-4); padding: var(--sp-4) var(--sp-5); display: grid; gap: var(--sp-3); }

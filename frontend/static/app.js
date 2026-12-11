@@ -1876,6 +1876,42 @@ function clearColumnDetails() {
   el.uniquenessSection.classList.add("hidden");
   el.dateSection.classList.add("hidden");
   el.patternSection.classList.add("hidden");
+  $("sinceBaselineSection").classList.add("hidden");
+}
+
+// "Since baseline" lines for the selected column (from the comparison engine).
+function renderSinceBaseline(column) {
+  const section = $("sinceBaselineSection");
+  if (!section) return;
+  const lines = window.OpenProfileCompare
+    ? OpenProfileCompare.columnLines(state.comparison?.result, column.name)
+    : [];
+  const labels = { significant: "Significant", notable: "Notable", info: "Info", not_compared: "Not compared" };
+  $("sinceBaselineList").replaceChildren(...lines.map((line) => {
+    const row = document.createElement("div");
+    row.className = "since-line";
+    const level = document.createElement("span");
+    level.className = `change-level change-${line.level}`;
+    level.textContent = labels[line.level] || line.level;
+    const text = document.createElement("span");
+    text.textContent = line.text;
+    row.append(level, text);
+    return row;
+  }));
+  if (!lines.length && state.comparison) {
+    const none = document.createElement("div");
+    none.className = "since-none";
+    none.textContent = "No changes to this column.";
+    $("sinceBaselineList").append(none);
+  }
+  section.classList.toggle("hidden", !state.comparison);
+}
+
+// Redraw the inspector after the comparison is set or cleared.
+function refreshSelectedColumn() {
+  if (!state.selectedColumnName) return;
+  const column = state.columns.find((c) => c.name === state.selectedColumnName);
+  if (column) showColumnDetails(column);
 }
 
 function showColumnDetails(column) {
@@ -1975,6 +2011,7 @@ function showColumnDetails(column) {
     }
   }
 
+  renderSinceBaseline(column);
   renderBadges(column);
   renderValidation(column);
   renderDates(column);
@@ -2741,6 +2778,7 @@ async function compareWithSaved(event) {
     };
     renderComparison();
     renderColumnTable();
+    refreshSelectedColumn();
     showMessage(el.resultsMessage, "");
     $("changesPanel").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
@@ -3022,6 +3060,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("clearComparisonButton").addEventListener("click", () => {
     clearComparison();
     renderColumnTable();
+    refreshSelectedColumn();
     showMessage(el.resultsMessage, "Comparison cleared.");
   });
   document.querySelectorAll('input[name="changesFilter"]').forEach((radio) => {

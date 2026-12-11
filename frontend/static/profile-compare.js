@@ -116,10 +116,18 @@
         profile: object.profile,
         label: object.label || (object.source && object.source.file_name) || "",
         saved_at: object.saved_at || null,
-        policy: { mode: policy.mode || "include_values", withheld: new Set(policy.withheld_columns || []) },
+        policy: {
+          mode: policy.mode || "include_values",
+          withheld: new Set(policy.withheld_columns || []),
+          // No list (hand-made or older file): treat every missing field as withheld.
+          removed: Array.isArray(policy.removed_fields) ? new Set(policy.removed_fields) : null,
+        },
       };
     }
-    return { profile: object, label: "", saved_at: null, policy: { mode: "include_values", withheld: new Set() } };
+    return {
+      profile: object, label: "", saved_at: null,
+      policy: { mode: "include_values", withheld: new Set(), removed: null },
+    };
   }
 
   const VALUE_LIST_FIELDS = ["top_values", "placeholder_values", "punctuation_variant_groups", "flag_other_values"];
@@ -154,7 +162,8 @@
     const reasonFor = (side, columnName, field) => {
       const info = side === "baseline" ? base : curr;
       const where = side === "baseline" ? "the baseline" : "the current profile";
-      if (columnName && info.policy.withheld.has(columnName)) {
+      if (columnName && info.policy.withheld.has(columnName)
+        && (!info.policy.removed || info.policy.removed.has(field))) {
         return `values withheld in ${where} (identity or name-like column)`;
       }
       if (info.policy.mode === "counts_only" && VALUE_LIST_FIELDS.includes(field)) {
@@ -639,6 +648,19 @@
   }
 
   // The explorer's "Change" chip for one column: null when nothing significant or notable.
+  // Inspector lines for one column: most severe first, then checks not compared.
+  function columnLines(result, name) {
+    if (!result) return [];
+    const entry = result.by_column[name];
+    const changes = entry ? entry.changes.slice() : [];
+    changes.sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level));
+    const lines = changes.map((c) => ({ level: c.level, text: changeDetail(c) }));
+    for (const item of result.not_compared) {
+      if (item.column === name) lines.push({ level: "not_compared", text: `${item.check}: ${item.reason}` });
+    }
+    return lines;
+  }
+
   function columnChip(result, name) {
     const entry = result && result.by_column[name];
     if (!entry) return null;
@@ -660,7 +682,7 @@
 
   const api = {
     COMPARE_THRESHOLDS, AREAS, LEVELS, thresholdRows, compare,
-    deltaText, pointsDeltaText, changeDetail, changeLine, sections, columnChip,
+    deltaText, pointsDeltaText, changeDetail, changeLine, sections, columnChip, columnLines,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileCompare = api;
