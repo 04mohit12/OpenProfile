@@ -421,3 +421,26 @@ def test_counts_only_tiny_column_aggregates_are_explained():
     years = [cells[i + 2] for i in range(len(cells) - 2)
              if cells[i] == "visit_date" and cells[i + 1] == "Year-wise distribution"]
     assert years == [COUNTS_ONLY_NOTE]
+
+
+# --- 8. Examples of ID-number columns -----------------------------------------------------------------
+
+@pytest.mark.parametrize("mode", ["include_values", "counts_only"])
+def test_examples_of_id_number_columns_say_identity_column(mode):
+    profile = synthetic_profile()
+    profile["columns"] += [column("mrn", "Code", 600), column("reg_no", "Code", 300)]
+    rel = profile["relationships"]
+    rel["exceptions"].append({"determinant": "mrn", "dependent": "state", "values": 600, "tested_values": 600,
+                              "rows": 600, "coverage_percentage": 100.0, "low_coverage": False,
+                              "inconsistent_values": 1, "consistency_percentage": 99.83,
+                              "examples": [example("MRN-0001", ("Goa", 1), ("Kerala", 1))]})
+    rel["tendencies"].append({"determinant": "city", "dependent": "reg_no", "values": 15, "tested_values": 15,
+                              "rows": 600, "coverage_percentage": 100.0, "low_coverage": False,
+                              "inconsistent_values": 2, "consistency_percentage": 86.67,
+                              "examples": [example("Goa-city1", ("REG-0001", 1), ("REG-0002", 1))]})
+    result = open_saved(save_with_store(profile, mode), steps=("open",))
+    assert_no_errors(result)
+    shown = "\n".join(result["texts"])
+    # mdm_id -> pan, pan -> gender, mrn -> state and city -> reg_no: the same note for each, in both modes.
+    assert shown.count(WITHHELD_NOTE) == 4, shown
+    assert "MRN-0001" not in shown and "REG-0001" not in shown

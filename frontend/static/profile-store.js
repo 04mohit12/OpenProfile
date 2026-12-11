@@ -155,7 +155,8 @@
       drop(near, ["repeated_combinations"]);
     }
     const rel = kept.relationships || {};
-    for (const list of [rel.exceptions, rel.tendencies]) {
+    // Engines put examples on exceptions and tendencies only; rules are checked too, in case.
+    for (const list of [rel.rules, rel.exceptions, rel.tendencies]) {
       for (const item of list || []) {
         if (mode === "counts_only" || withheld.has(item.determinant) || withheld.has(item.dependent)) {
           drop(item, ["examples"]);

@@ -246,11 +246,12 @@
   }
 
   function missingExamplesNote(e, policy) {
-    if (policy && policy.mode === "counts_only") return "Examples withheld (counts only)";
+    // An identity column is the reason in either mode, as in withheldNote.
     const withheld = (policy && policy.withheld_columns) || [];
     if (withheld.includes(e.determinant) || withheld.includes(e.dependent)) {
       return "Examples withheld (identity column)";
     }
+    if (policy && policy.mode === "counts_only") return "Examples withheld (counts only)";
     return "Examples not saved in this file";
   }
 

@@ -292,6 +292,30 @@ def test_examples_and_repeated_combinations_of_withheld_columns_are_removed():
 
 
 @needs_node
+@pytest.mark.parametrize("mode", ["include_values", "counts_only"])
+def test_examples_of_id_number_columns_are_removed(mode):
+    """Rules, exceptions and tendencies lose their examples when either side is an
+    ID-number column (mrn, reg_no), as they do for pan."""
+    profile = mdm_profile()
+    profile["columns"] += [column("mrn", "Code"), column("reg_no", "Code"), column("visit_type", "Code")]
+    sample = [{"determinant_value": "X", "dependents": [{"value": "Y", "rows": 1}]}]
+    rel = lambda a, b: {"determinant": a, "dependent": b, "tested_values": 50, "inconsistent_values": 1,
+                        "examples": list(sample)}
+    profile["relationships"]["rules"] = [rel("mrn", "visit_type"), rel("visit_type", "reg_no")]
+    profile["relationships"]["exceptions"] += [rel("mrn", "state"), rel("state", "reg_no")]
+    profile["relationships"]["tendencies"] += [rel("reg_no", "visit_type"), rel("visit_type", "mrn")]
+    saved = save(profile, mode)
+    assert {"mrn", "reg_no"} <= set(saved["values_policy"]["withheld_columns"])
+    r = saved["profile"]["relationships"]
+    for item in r["rules"] + r["exceptions"] + r["tendencies"]:
+        if {"mrn", "reg_no", "pan_no"} & {item["determinant"], item["dependent"]}:
+            assert "examples" not in item, item
+    assert "examples" in saved["values_policy"]["removed_fields"]
+    # Without an ID-number column, Include values keeps the examples.
+    assert ("examples" in r["tendencies"][0]) == (mode == "include_values")     # mdm_id -> state
+
+
+@needs_node
 def test_near_key_examples_kept_without_withheld_columns():
     profile = mdm_profile()
     profile["key_analysis"]["near_key"]["columns"] = ["mdm_id", "state"]
