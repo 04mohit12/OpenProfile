@@ -4,7 +4,8 @@
 
 ## Latest
 - **Pushed:** everything up to `cbfa8b3` (save and compare, its fixes, the counts-only policy, the saved-profile badge, `.gitattributes`, the sign-in redesign and the login rate-limit fix).
-- **Tests:** 1131 passed, 24 skipped.
+- **Not pushed:** the four CSV/Excel commits of 2026-12-11 below, plus this docs commit.
+- **Tests:** 1174 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
@@ -69,9 +70,16 @@ Design: `docs/design-compare-profiles.md` (approved with changes). No engine log
 - **Login rate-limit fix:** `cbfa8b3` Unapproved emails go through the same cooldown and hourly limits and get the same replies (status codes and messages), so a reply never shows whether an email is approved. No code is made or sent for them; TTL, cooldown and limits unchanged.
 - **Known gaps (login):** if Resend is down, approved emails get a 503 while unapproved ones get 200; approved requests take longer because an email is sent.
 
+## Done on 2026-12-11 (CSV in the browser, Excel limits)
+- `ea44ebb` Every CSV/TXT is profiled in the browser and never uploaded: warning above 300 MB, blocked above 500 MB, the same next steps on out-of-memory.
+- `561ded5` Delimiter choice in the browser path (auto plus the server options); a one-column result explains how to fix it.
+- `32604ee` Excel: default limit 5 MB; sheet names read in a worker thread; the workbook is deleted right after profiling (success or error) and the page says another sheet needs a new upload.
+- `1295bc9` Wording: sign-in panel, upload hint, results message, too-large workbook message.
+- Measurements are in `profiling-engine.md`.
+
 ## Next (suggested order)
 1. **Compare on two real extracts** (when paths are given; masked, names and counts only).
-2. **Excel files above 10 MB in the browser.**
+2. **Excel files above 5 MB in the browser.**
 3. **Configurable rules** (allowed code sets, declared lengths, PAN/IFSC/PIN/Aadhaar).
 4. **Later:**
    - two-column determinants (A + B -> C);
@@ -84,5 +92,6 @@ Design: `docs/design-compare-profiles.md` (approved with changes). No engine log
    - CSV/JSON export.
 
 ## Other open items
-- **Excel upload can block the server:** the Excel upload route still opens the workbook (`pd.ExcelFile`) on the main event-loop thread, so a large workbook blocks other requests. Same fix as `89d9f0e` (`run_in_threadpool`), with a test.
+- **`.env.example` and Render:** set `MAX_EXCEL_UPLOAD_MB=5` (or remove it on Render to use the default); `.env.example` still says 10.
+- **Unused server CSV code in the page:** `detectTextDelimiter`, `profileTextWithDelimiter`, `applyDelimiter` and the server delimiter panel in `app.js`/`index.html` are no longer reached; remove them in a cleanup.
 - **Home laptop:** `git pull`, then `pip install -r requirements.txt`, then run the tests; update its `.env` with the rotated secrets if it's still used.

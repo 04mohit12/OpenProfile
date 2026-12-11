@@ -1,8 +1,11 @@
 # Profiling engine
 
 ## Two engines, one result
-- **Main app:** files up to `MAX_UPLOAD_MB` are uploaded and profiled by `backend/app/core/profiler.py`. On Render the limit is 25 MB, and Excel has its own limit of 10 MB (`MAX_EXCEL_UPLOAD_MB`).
-- **Browser:** larger CSV/TXT files are profiled inside the browser with DuckDB-WASM (`frontend/static/browser-profiler.js`) and never uploaded. The 372 MB, 6-lakh-row test file takes about 17–20 s on the live site.
+- **Browser (every CSV/TXT):** the page profiles all CSV and TXT files inside the browser with DuckDB-WASM (`frontend/static/browser-profiler.js`); they are never uploaded. The user can pick the delimiter (auto, comma, semicolon, pipe, tab, space); a one-column result says how to fix the delimiter. The 372 MB, 6-lakh-row test file takes about 17-20 s on the live site.
+  - **Size limits** (`app.js`): up to 300 MB (`BROWSER_LARGE_FILE_BYTES`) normally; 300-500 MB with a warning before starting; above 500 MB (`BROWSER_MAX_FILE_BYTES`) blocked. An out-of-memory error gives the same next steps (split the file or run OpenProfile locally).
+  - **Measured 2026-12-11** (headless Edge, synthetic 26-column file): 300 MB passed (125 s, 2.6 GB), 375 MB passed (324 s, 3.2 GB), 450 MB and above ran out of DuckDB-WASM memory (about 3.1 GiB). The real 390 MB, 15-lakh-row file passed. A 1 MB file takes about 7 s in the browser (engine loading) against 0.9 s on the server.
+- **Main app (Excel):** workbooks are uploaded and profiled by `backend/app/core/profiler.py`, limit 5 MB (`MAX_EXCEL_UPLOAD_MB`, never above `MAX_UPLOAD_MB`). Measured peaks: 4 MB .xlsx about 310 MB, 8 MB about 440 MB, 16 MB about 680 MB, against 512 MB on Render. The workbook is deleted right after one sheet is profiled, on success or error; another sheet needs a new upload.
+- **Server CSV routes** (`/delimiters/*`, `/profile/csv`) are still in the backend and tested, but the page no longer uses them.
 - **Both engines give identical results on every field.** Shared rules and search logic live in `frontend/static/lab/profile-rules.js` and are cross-checked against Python in Node (see `testing.md`).
 - **Only known difference:** the last binary digit of the mean or stddev for numbers near 2^63.
 - **Engine checks:** `tools/compare_engines.py` runs both engines on the same CSV and compares every field (see `testing.md`). On 2026-12-10 it was all equal on the synthetic test pack and on the real 6-lakh file (0 of 10,890 fields differ). Earlier checks used sandbox harnesses on fuzz files, synthetic key and relationship files and a 600k x 101 wide file.
@@ -16,7 +19,7 @@
 
 ## Server threads
 - **CSV:** `/profile/csv` runs `profile_csv` in a worker thread (`run_in_threadpool`), so one large profile does not block other requests.
-- **Excel: not yet.** The Excel upload route still opens the workbook (`pd.ExcelFile`) on the event-loop thread, so a large workbook blocks other requests until it is read.
+- **Excel:** `/excel/upload` reads the sheet names in a worker thread (`run_in_threadpool`), so other requests are answered meanwhile. (Before: 6/11/26 s of blocking for 4/8/16 MB workbooks.)
 
 ## What a profile contains (both engines)
 
