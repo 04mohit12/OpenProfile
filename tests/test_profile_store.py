@@ -181,6 +181,57 @@ def test_identity_and_name_like_columns_are_withheld():
     assert saved["values_policy"]["withheld_columns"] == ["doctor_name", "FirstName", "email", "mobile", "pan_no"]
 
 
+REGISTRATION_NAMES = [
+    "mrn", "MRN", "patient_mrn", "mrn_no", "MrnNumber",
+    "regno", "reg_no", "RegNo", "reg_number", "registration_no", "registration_number", "RegistrationNo",
+    "regn_no", "doctor_reg_no", "mci_reg_no",
+    "mci", "mci_no", "mcino", "doctor_mci", "nmc_no", "nmc_registration_number",
+    "licence_no", "license_no", "license_number", "LicenseNo", "lic_no", "drug_licence", "driving_licence",
+    "driving_license_no", "dl_no", "DLNo", "dl_number",
+    "passport", "passport_no", "PassportNumber", "voter_id", "VoterID", "voterid", "epic", "epic_no",
+    "aadhaar_no", "aadhar", "adhaar_number", "adhar_no",
+]
+NOT_REGISTRATION_NAMES = [
+    "region", "region_code", "regular", "regular_visits", "regd_office", "registered_on", "reg_date",
+    "registration_date", "date_of_registration", "registration_status",
+    "mrn_flag", "has_mrn", "is_licenced", "mrn_count",   # facts about the MRN, not the number itself
+    "licence_expiry", "license_type", "license_status", "passport_expiry", "dl_issue_date",
+    "voter_count", "dl", "epicentre", "specialty_code", "state", "fees",
+]
+
+
+@needs_node
+@pytest.mark.parametrize("name", REGISTRATION_NAMES)
+def test_registration_and_licence_numbers_are_withheld(name):
+    assert store("isWithheldColumn", column(name, "Code")) is True
+    assert store("isWithheldColumn", column(name)) is True
+
+
+@needs_node
+@pytest.mark.parametrize("name", NOT_REGISTRATION_NAMES)
+def test_similar_names_are_not_withheld(name):
+    assert store("isWithheldColumn", column(name)) is False
+
+
+@needs_node
+@pytest.mark.parametrize("mode", ["include_values", "counts_only"])
+def test_saved_profile_withholds_mrn_values(mode):
+    profile = {"total_rows": 100, "total_columns": 3, "columns": [
+        column("patient_mrn", "Code", numeric_min=100001.0, numeric_max=199999.0),
+        column("reg_no", "Code"),
+        column("region", "Text"),
+    ]}
+    saved = save(profile, mode)
+    assert saved["values_policy"]["withheld_columns"] == ["patient_mrn", "reg_no"]
+    cols = by_name(saved)
+    for name in ("patient_mrn", "reg_no"):
+        assert "top_values" not in cols[name] and "numeric_min" not in cols[name]
+        assert cols[name]["distinct_count"] == 4 and cols[name]["top_patterns"][0]["pattern"] == "Aaaa"
+    text = json.dumps(saved["profile"])
+    assert "patient_mrn-v1" not in text and "reg_no-v1" not in text and "100001" not in text
+    assert ("region-v1" in text) == (mode == "include_values")
+
+
 @needs_node
 def test_withheld_columns_lose_values_but_keep_counts():
     cols = by_name(save(mdm_profile()))

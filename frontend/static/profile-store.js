@@ -38,11 +38,38 @@
     "date_min", "date_max",
     "numeric_min", "numeric_max", "numeric_mean", "numeric_median", "numeric_q1", "numeric_q3",
   ];
-  const POLICY_RULE = "Identity columns (PAN, email, mobile, phone, Aadhaar) and name-like columns never keep " +
+  const POLICY_RULE = "Identity columns (PAN, email, mobile, phone, Aadhaar; registration, licence, MRN, " +
+    "passport and voter ID numbers) and name-like columns never keep " +
     "values, examples or min/max; code columns keep their values unless they are identity columns. " +
     "Counts only also removes every value list, example, min, max, median, quartile and date range from every column.";
 
   const NAME_WORDS = ["fname", "lname", "mname", "surname"];
+
+  // Registration, licence and other personal ID numbers, matched on whole name
+  // tokens (values policy only; relationship grouping is unchanged).
+  // Words that are the number by themselves: mrn, patient_mrn, mrn_no, mcino,
+  // driving_licence, passport. Not when another word follows (mrn_flag,
+  // licence_expiry, passport_expiry: facts about the number, not the number).
+  const ID_NUMBER_WORDS = ["mrn", "mci", "nmc", "passport", "epic", "licence", "license",
+    "aadhaar", "aadhar", "adhaar", "adhar"];
+  // Words that need a number word after them: reg_no, regno, registration_number,
+  // dl_no, voter_id; so region, reg_date and registration_date do not match.
+  const ID_QUALIFIED_WORDS = ["reg", "regn", "registration", "dl", "lic", "voter"];
+  const ID_NUMBER_SUFFIXES = ["no", "num", "number", "nbr", "id"];
+  const ID_FLAG_PREFIXES = ["has", "is"];
+
+  function isIdNumberColumn(column) {
+    const tokens = rules().nameTokens(column.name);
+    if (ID_FLAG_PREFIXES.includes(tokens[0])) return false;   // has_mrn, is_licence: yes/no flags
+    const joined = (t, words) => words.some((w) => ID_NUMBER_SUFFIXES.some((s) => t === w + s));
+    return tokens.some((t, i) => {
+      if (joined(t, ID_NUMBER_WORDS) || joined(t, ID_QUALIFIED_WORDS)) return true;
+      const next = tokens[i + 1];
+      const numberFollows = ID_NUMBER_SUFFIXES.includes(next);
+      if (ID_QUALIFIED_WORDS.includes(t)) return numberFollows;
+      return ID_NUMBER_WORDS.includes(t) && (next === undefined || numberFollows);
+    });
+  }
 
   function rules() {
     if (typeof module !== "undefined" && module.exports) return require("./lab/profile-rules.js");
@@ -58,10 +85,10 @@
     return column.inferred_type === "Code" || rules().isCodeName(column.name);
   }
 
-  // Columns whose values are never saved: identity columns always; name-like
-  // columns unless they hold codes.
+  // Columns whose values are never saved: identity columns and registration,
+  // licence and other ID numbers always; name-like columns unless they hold codes.
   function isWithheldColumn(column) {
-    if (rules().isIdentityColumn(column)) return true;
+    if (rules().isIdentityColumn(column) || isIdNumberColumn(column)) return true;
     return isNameLikeColumn(column) && !isCodeColumn(column);
   }
 
@@ -186,7 +213,7 @@
 
   const api = {
     FORMAT, FORMAT_VERSION, MODES, PROFILE_FIELDS, VALUE_LIST_FIELDS, SINGLE_VALUE_FIELDS, WITHHELD_FIELDS, POLICY_RULE, UPGRADES,
-    isNameLikeColumn, isWithheldColumn, save, serialize, load, fileName, NOT_A_SAVED_PROFILE,
+    isNameLikeColumn, isIdNumberColumn, isWithheldColumn, save, serialize, load, fileName, NOT_A_SAVED_PROFILE,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileStore = api;
