@@ -12,61 +12,82 @@
   <script src="/static/lab/profile-rules.js" defer></script>
   <script src="/static/profile-store.js" defer></script>
   <script src="/static/profile-compare.js" defer></script>
+  <script src="/static/signin.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 
 <body>
-  <section id="loginScreen" class="login-screen">
-    <div class="login-card">
-      <div class="login-brand">
+  <section id="loginScreen" class="login-screen signin">
+    <div class="signin-inner">
+      <header class="signin-head">
         <h1 class="brand-wordmark">OpenProfile</h1>
+        <p class="signin-tagline">Profile CSV and Excel files: column types, keys and data quality.</p>
+      </header>
+
+      <div class="signin-card">
+        <div class="signin-form-col">
+          <div id="emailStep">
+            <h2>Sign in</h2>
+            <p class="signin-lede">Enter your work email. We'll send a 6-digit code.</p>
+            <form id="requestOtpForm" class="signin-form" novalidate>
+              <label for="loginEmail">Work email</label>
+              <input
+                id="loginEmail"
+                class="signin-input"
+                name="email"
+                type="email"
+                autocomplete="email"
+                spellcheck="false"
+                aria-describedby="emailError"
+                required
+              />
+              <p id="emailError" class="signin-error" aria-live="polite"></p>
+              <button class="button button-primary" id="requestOtpButton" type="submit">Send code</button>
+            </form>
+            <p class="signin-foot">Only approved addresses receive a code.</p>
+          </div>
+
+          <div id="codeStep" hidden>
+            <h2>Enter the code</h2>
+            <p class="signin-lede">
+              Code sent to <span id="codeAddress" class="addr"></span>.
+              It expires in <span id="codeExpiry">5 minutes</span>.
+            </p>
+            <form id="verifyOtpForm" class="signin-form" novalidate>
+              <label for="loginOtp">6-digit code</label>
+              <input
+                id="loginOtp"
+                class="signin-input signin-code"
+                name="otp"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                spellcheck="false"
+                aria-describedby="codeHint codeError"
+                required
+              />
+              <p id="codeHint" class="signin-hint">Paste or type the code from the email.</p>
+              <p id="codeError" class="signin-error" aria-live="polite"></p>
+              <button class="button button-primary" id="verifyOtpButton" type="submit">Sign in</button>
+            </form>
+            <div class="signin-links">
+              <button class="signin-link" id="resendCodeButton" type="button" disabled><span id="resendLabel">Send a new code</span><span id="resendWait"> in <span class="signin-countdown" id="resendCountdown">1:00</span></span></button>
+              <button class="signin-link" id="backToEmailButton" type="button">Use a different email</button>
+            </div>
+          </div>
+
+          <p id="loginMessage" class="signin-msg" role="status" aria-live="polite"></p>
+        </div>
+
+        <aside class="signin-aside" aria-label="About OpenProfile">
+          <h3>Good to know</h3>
+          <ul>
+            <li>CSV files above the upload limit are profiled in this browser and are not uploaded.</li>
+            <li>Smaller files and Excel workbooks are sent to the server to be profiled.</li>
+            <li>Sign-in uses a one-time code sent by email. A session lasts 8 hours.</li>
+          </ul>
+        </aside>
       </div>
-
-      <div class="section-kicker">SECURE WORKSPACE</div>
-      <h2 id="loginTitle">Sign in to OpenProfile</h2>
-      <p id="loginDescription">
-        Enter your approved email address to receive a verification code.
-      </p>
-
-      <form id="requestOtpForm">
-        <label for="loginEmail">Email address</label>
-        <input
-          id="loginEmail"
-          name="email"
-          type="email"
-          placeholder="you@example.com"
-          autocomplete="email"
-          required
-        />
-        <button class="button button-primary" id="requestOtpButton" type="submit">
-          Send verification code
-        </button>
-      </form>
-
-      <form id="verifyOtpForm" class="hidden">
-        <label for="loginOtp">Six-digit verification code</label>
-        <input
-          id="loginOtp"
-          name="otp"
-          type="text"
-          inputmode="numeric"
-          pattern="[0-9]{6}"
-          minlength="6"
-          maxlength="6"
-          autocomplete="one-time-code"
-          placeholder="Enter 6-digit code"
-          required
-        />
-        <button class="button button-primary" id="verifyOtpButton" type="submit">
-          Verify and sign in
-        </button>
-        <button class="button button-secondary" id="backToEmailButton" type="button">
-          Use a different email
-        </button>
-      </form>
-
-      <p id="loginMessage" class="inline-message" role="status" aria-live="polite"></p>
-      <p class="login-footnote">Access is restricted to approved email addresses.</p>
     </div>
   </section>
 

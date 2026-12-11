@@ -12,6 +12,7 @@
   --muted: #596069;
   --border: #dadde2;
   --border-strong: #c3c8cf;
+  --input-border: #858c96;
   --track: #e4e7eb;
 
   /* One accent: interaction, focus and selection only */
@@ -67,6 +68,7 @@ html[data-theme="dark"] {
   --muted: #98a0aa;
   --border: #2b3037;
   --border-strong: #3d444d;
+  --input-border: #6b737d;
   --track: #2b3037;
 
   --accent: #78a6f5;
@@ -650,22 +652,49 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 .theme-toggle-icon { display: inline-grid; place-items: center; width: 16px; font-size: 14px; line-height: 1; }
 .theme-toggle-label { font-size: var(--fs-sm); }
 
-/* Login */
-.login-screen { min-height: 100vh; display: grid; place-items: center; padding: var(--sp-6); background: var(--bg); }
-.login-card { width: 100%; max-width: 400px; padding: var(--sp-8); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.login-brand { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-8); }
-.login-brand h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
-.login-brand p { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--muted); }
-.login-card h2 { margin: var(--sp-2) 0; font-size: 20px; font-weight: 600; }
-.login-card > p { color: var(--text-2); }
-.login-card form { display: grid; gap: var(--sp-3); margin-top: var(--sp-5); }
-.login-card label { font-size: var(--fs-md); font-weight: 600; }
-.login-card input { width: 100%; padding: var(--sp-2) var(--sp-3); font: inherit; }
-.login-card input:focus { outline: 2px solid var(--focus); outline-offset: 1px; border-color: var(--accent); }
-.login-card input::placeholder { color: var(--muted); }
-.login-card .button { width: 100%; justify-content: center; margin-top: 4px; min-height: 36px; }
-.login-card .inline-message { min-height: 20px; font-size: var(--fs-md); }
-.login-footnote { margin-top: var(--sp-6); padding-top: var(--sp-4); border-top: 1px solid var(--border); color: var(--muted); font-size: var(--fs-sm); }
+/* Sign-in page: one left-aligned form, facts beside it on wide screens */
+.signin { min-height: 100vh; padding: 12vh var(--sp-6) var(--sp-8); background: var(--bg); color: var(--text); }
+.signin-inner { max-width: 760px; margin: 0 auto; }
+.signin-head { margin-bottom: var(--sp-6); }
+.signin-head .brand-wordmark { font-size: var(--fs-xl); }
+.signin-tagline { margin: var(--sp-1) 0 0; font-size: var(--fs-md); color: var(--muted); }
+.signin-card { display: grid; grid-template-columns: minmax(0, 1fr); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.signin-form-col { padding: var(--sp-8); max-width: 420px; }
+.signin-card h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); font-weight: 600; }
+.signin-lede { margin: 0 0 var(--sp-5); font-size: var(--fs-md); color: var(--text-2); line-height: 1.5; }
+.signin-lede .addr { font-family: var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
+.signin-form { display: grid; gap: var(--sp-2); }
+.signin-form label { font-size: var(--fs-md); font-weight: 600; color: var(--text); }
+.signin-hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.signin-error { margin: 0; font-size: var(--fs-md); line-height: 1.45; color: var(--bad); }
+.signin-error:empty { display: none; }
+.signin-input { width: 100%; min-height: 36px; padding: var(--sp-2) var(--sp-3); font: inherit; font-size: var(--fs-md); color: var(--text); background: var(--surface); border: 1px solid var(--input-border); border-radius: var(--radius); }
+.signin-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-color: var(--focus); }
+.signin-input[aria-invalid="true"] { border-color: var(--bad); }
+.signin-code { max-width: 13ch; font-family: var(--font-mono); font-size: 22px; letter-spacing: 0.35em; padding-left: 0.5em; }
+.signin-form .button { margin-top: var(--sp-3); min-height: 36px; justify-self: start; padding-inline: var(--sp-5); }
+.signin-form .button:focus-visible, .signin-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.button[aria-busy="true"]::before { content: ""; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: signin-spin 0.8s linear infinite; }
+@keyframes signin-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .button[aria-busy="true"]::before { animation: none; border-right-color: currentColor; }
+}
+.signin-msg { margin: var(--sp-3) 0 0; font-size: var(--fs-md); line-height: 1.45; color: var(--text-2); }
+.signin-msg:empty { display: none; }
+.signin-msg.ok { color: var(--ok); }
+.signin-links { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--border); font-size: var(--fs-md); }
+.signin-link { padding: 0; font: inherit; color: var(--accent); background: none; border: 0; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.signin-link:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+.signin-countdown { font-family: var(--font-mono); }
+.signin-foot { margin: var(--sp-5) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.signin-aside { display: none; }
+.signin-aside h3 { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.signin-aside ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-3); }
+.signin-aside li { font-size: var(--fs-md); line-height: 1.5; color: var(--text-2); padding-left: var(--sp-3); border-left: 2px solid var(--border-strong); }
+@media (min-width: 760px) {
+  .signin-card { grid-template-columns: minmax(0, 1fr) 260px; }
+  .signin-aside { display: block; padding: var(--sp-8) var(--sp-6); background: var(--sunken); border-left: 1px solid var(--border); border-radius: 0 var(--radius-lg) var(--radius-lg) 0; }
+}
 .signed-in-email { font-size: var(--fs-sm); color: var(--text-2); }
 
 /* Responsive */
@@ -724,6 +753,8 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 }
 
 @media (max-width: 480px) {
-  .login-card { padding: var(--sp-6) var(--sp-5); }
+  .signin { padding: var(--sp-6) var(--sp-4); }
+  .signin-form-col { padding: var(--sp-5); }
+  .signin-form .button { justify-self: stretch; }
 }
 .detail-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
