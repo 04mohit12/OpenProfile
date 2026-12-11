@@ -367,7 +367,7 @@ function showMessage(element, message, type = "") {
   if (!element) return;
 
   element.textContent = message || "";
-  element.classList.remove("error", "success");
+  element.classList.remove("error", "warning", "success");
 
   if (type) element.classList.add(type);
 }
@@ -647,7 +647,7 @@ function setFile(file) {
         ? "File selected. It will be profiled in this browser and not uploaded. " +
           "Click Analyze dataset to continue."
         : "File selected. Click Analyze dataset to continue.",
-    large ? "error" : "success"
+    large ? "warning" : "success"
   );
 
   showMessage(el.profileMessage, "");

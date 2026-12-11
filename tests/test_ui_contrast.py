@@ -269,3 +269,17 @@ def test_saved_profile_badge_contrast(theme):
 
 def test_saved_profile_badge_is_not_the_success_green():
     assert set(_rule_tokens(".status-saved")).isdisjoint(_rule_tokens(".status-success"))
+
+
+# The 300-500 MB "Large file" message under the upload box (on the panel surface).
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("selector", [".helper-text.warning", ".inline-message.warning"])
+def test_warning_message_is_amber_and_readable(theme, selector):
+    css = _css()
+    rule = re.search(r"[^{}]*" + re.escape(selector) + r"[^{}]*\{([^{}]*)\}", css)
+    assert rule, selector
+    colour = re.search(r"(?<![-\w])color\s*:\s*var\((--[\w-]+)\)", rule.group(1))
+    assert colour and colour.group(1) == "--warn"
+    t = tokens(theme)
+    ratio = contrast(t["--warn"], t["--surface"])
+    assert ratio >= AA_TEXT, f"{theme}: --warn on --surface = {ratio:.2f}"

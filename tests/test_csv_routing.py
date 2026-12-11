@@ -106,8 +106,19 @@ def test_exactly_300_mb_profiles_without_warning():
 def test_300_to_500_mb_is_allowed_with_a_warning_before_starting(size):
     out = select_and_analyze("big.csv", size)
     assert LARGE_WARNING in out["selected"]["text"]
+    assert out["selected"]["cls"] == "warning"   # amber, not the red error style
     assert out["selected"]["disabled"] is False
     assert out["calls"] == ["browser"]
+
+
+def test_warning_style_is_cleared_for_the_next_file():
+    out = run_page("""
+setFile({ name: "big.csv", size: 400 * 1048576 });
+const first = el.uploadMessage.className;
+setFile({ name: "small.csv", size: 1024 });
+return [first, el.uploadMessage.className];
+""")
+    assert out == ["warning", "success"]
 
 
 @pytest.mark.parametrize("name", ["huge.csv", "huge.txt"])

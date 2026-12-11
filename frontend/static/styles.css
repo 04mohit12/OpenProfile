@@ -337,6 +337,7 @@ select { padding: 0 28px 0 var(--sp-2); }
 }
 .inline-message { margin: var(--sp-2) 0; color: var(--muted); font-size: var(--fs-sm); }
 .inline-message.error, .helper-text.error { color: var(--bad); font-weight: 600; }
+.inline-message.warning, .helper-text.warning { color: var(--warn); font-weight: 600; }
 .inline-message.success, .helper-text.success { color: var(--ok); }
 
 /* Dataset header and metrics */
