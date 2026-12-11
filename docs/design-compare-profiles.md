@@ -29,7 +29,7 @@ File name: `<file stem>_profile.json`.
     "mode": "include_values",
     "withheld_columns": ["doctor_name", "email", "mobile", "pan_no"],
     "removed_fields": ["date_max", "date_min", "numeric_max", "numeric_min", "top_values"],
-    "rule": "Identity columns (PAN, email, mobile, phone, Aadhaar) and name-like columns never keep values, ..."
+    "rule": "Identity columns (PAN, email, mobile, phone, Aadhaar; registration, licence, MRN, passport and voter ID numbers) and name-like columns never keep values, ..."
   },
   "profile": { "...": "the engine's profile, minus timings, rejected-row text and withheld fields" }
 }
@@ -37,11 +37,28 @@ File name: `<file stem>_profile.json`.
 
 - `profile` is the engine's result (same for both engines), without timings and rejected-row text. Re-opening it renders the normal panels.
 - **Values policy** (approved 2026-12-11). Save profile asks "Include values" or "Counts only" (default), with the warning that values may contain personal data.
-  - **Withheld columns, always:** identity columns (the relationships identity group: Email/Phone validation or type, or a name word pan, email, mail, mobile, mob, phone, aadhaar) and name-like columns (a name word equal to or ending in "name", or fname, lname, mname). Code columns keep their values (`name_code`), but identity wins (`pan_no` is withheld).
-  - **Removed for withheld columns:** top values, punctuation variant groups, flag other values, date min/max, numeric min/max/mean/median/q1/q3; key repeated combinations that include one; relationship examples that involve one.
-  - **Kept for every column:** counts and percentages, format masks (`top_patterns`: letters and digits replaced by A, a, 9) and placeholder values (from the fixed list NA, NULL, ...).
-  - **Counts only:** also removes every value list (top values, placeholder values, punctuation groups, flag values) from all columns, plus all key repeated combinations and relationship examples. Statistics (numeric min/max, date range) stay for non-withheld columns.
-  - Removed fields are deleted, so the comparison lists their checks under "Not compared". `values_policy` records the mode, withheld columns and removed fields.
+  - **Withheld columns (both modes):**
+    - Identity columns: the relationships identity group (Email/Phone validation or type, or a name word pan, email, mail, mobile, mob, phone, aadhaar, aadhar).
+    - Registration, licence and other ID numbers (values policy only, `isIdNumberColumn` in `profile-store.js`; relationship grouping is unchanged). Matched on whole name tokens:
+      - mrn, mci, nmc, passport, epic, licence, license, aadhaar, aadhar, adhaar, adhar: the last token, followed by no/num/number/nbr/id, or joined with one (`patient_mrn`, `mrn_no`, `mcino`, `driving_licence`, `passport_no`).
+      - reg, regn, registration, dl, lic, voter: only followed by or joined with no/num/number/nbr/id (`reg_no`, `regno`, `registration_number`, `dl_no`, `DLNo`, `voter_id`).
+      - Not matched: `region`, `regular`, `reg_date`, `registration_date`, `registered_on`, `mrn_flag`, `mrn_count`, `licence_expiry`, `passport_expiry`, and any name starting with has/is (`has_mrn`).
+    - Name-like columns: a name word equal to or ending in "name", or fname, lname, mname, surname. Code columns keep their values (`name_code`), but identity and ID numbers win (`pan_no`, `mci_reg_no` are withheld).
+  - **What each mode keeps:**
+
+    | Field | Withheld column (both modes) | Other column, Include values | Other column, Counts only |
+    |---|---|---|---|
+    | Counts and percentages (nulls, blanks, distinct, duplicates, validity, future/dummy dates, outlier and invalid counts) | kept | kept | kept |
+    | Format masks (`top_patterns`), length distribution and min/max/avg length, year distribution, date format | kept | kept | kept |
+    | Placeholder values (fixed list NA, NULL, ...) | kept with Include values, removed with Counts only | kept | removed |
+    | Top values, punctuation variant groups, flag other values | removed | kept | removed |
+    | Numeric mean, standard deviation, IQR | mean removed; stddev and IQR kept | kept | kept |
+    | Numeric min, max, median, Q1, Q3; date min/max | removed | kept | removed |
+    | Key repeated combinations | removed if a near-key column is withheld | kept | removed |
+    | Relationship examples | removed if the determinant or dependent is withheld | kept | removed |
+
+    Counts only keeps no single record's value in any column: min, max, median, quartiles and the date range are each one record's value, so only aggregates stay.
+  - Removed fields are deleted. The inspector and the Excel export say "withheld (counts only)" or "withheld (identity column)"; the comparison lists their checks under "Not compared" (for example "Numeric range" and "Latest date" against a counts-only baseline). `values_policy` records the mode, withheld columns and removed fields.
 - **Loading rules:**
   - `format` must be `openprofile.profile`, otherwise "This is not an OpenProfile profile".
   - `format_version` higher than the app knows: refused with "Saved by a newer OpenProfile; reload the page".
