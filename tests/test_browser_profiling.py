@@ -54,7 +54,7 @@ def test_upload_card_has_progress_and_cancel_hidden_by_default():
 
 def test_engine_can_be_cancelled_and_reports_progress_per_column():
     engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
-    assert "export { VERSION, startEngine, engineReady, cancel, profile as profileFile };" in engine
+    assert "export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile };" in engine
     # Progress after every column, with counts the page can show as a bar.
     assert '{ step: "columns", done: i + 1, total: columns.length }' in engine
     # After a cancel the stopped engine is not used again for clean-up.
@@ -118,3 +118,18 @@ def test_browser_reads_csv_like_the_main_app():
     assert "skip = ${skipLines}" in engine
     assert "const skipLines = R.leadingEmptyLines(head);" in engine
     assert 'typeof R?.leadingEmptyLines !== "function"' in engine   # stale cached rules
+
+
+def test_engine_can_be_restarted_to_give_memory_back():
+    # The duplicate check runs after profiling in a fresh engine: shutting the
+    # worker down gives its heap back (design-duplicate-candidates.md, mode B).
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    body = engine.split("async function restartEngine() {", 1)[1].split("\n}", 1)[0]
+    # The old engine is dropped first, so nothing uses it while it shuts down.
+    assert body.index("db = null;") < body.index("await old.terminate()")
+    assert "starting = null;" in body
+    # A missing engine is fine, and a failed shutdown does not stop the restart.
+    assert "if (old) await old.terminate().catch(() => {});" in body
+    assert body.rstrip().endswith("return startEngine();")
+    # A restart is not a cancel: a profile that follows is not treated as stopped.
+    assert "cancelled" not in body

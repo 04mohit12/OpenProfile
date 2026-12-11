@@ -43,6 +43,17 @@ async function cancel() {
   await engine.terminate().catch(() => {});
 }
 
+// Shuts the engine down and starts a new one, so the next run begins with an
+// empty heap: the duplicate check runs after profiling in a fresh engine
+// (terminating the worker gives its memory back at once).
+async function restartEngine() {
+  const old = db;
+  db = null;
+  starting = null;
+  if (old) await old.terminate().catch(() => {});
+  return startEngine();
+}
+
 async function loadEngine() {
   duckdb = await import(MODULE_URL);
   const bundle = await duckdb.selectBundle({
@@ -1126,4 +1137,4 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
   }
 }
 
-export { VERSION, startEngine, engineReady, cancel, profile as profileFile };
+export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile };
