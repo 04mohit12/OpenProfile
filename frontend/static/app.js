@@ -2421,10 +2421,13 @@ function renderRelationships(rel) {
   }
   el.relPanel.classList.remove("hidden");
   el.relHeadline.textContent = headline.replace(/^Relationships: /, "");
-  el.relHeadline.classList.toggle("has-issue", rel.exceptions.length > 0);
+  // A saved profile may lack any list (older files, values policy): treat it as empty.
+  const list = OpenProfileExport.list;
+  const exceptions = list(rel.exceptions);
+  el.relHeadline.classList.toggle("has-issue", exceptions.length > 0);
   el.relNote.textContent =
     `Checked on ${formatNumber(rel.rows_checked)} distinct rows \u00b7 ` +
-    `${formatNumber(rel.columns_considered.length)} of ${formatNumber(state.columns.length)} columns considered`;
+    `${formatNumber(list(rel.columns_considered).length)} of ${formatNumber(state.columns.length)} columns considered`;
   el.relNote.title = "A rule: every value of the first column appears with one value of the second. " +
     "Shown only when the data gives real evidence for it (values seen on several rows that chance would not explain). " +
     "Values are trimmed; blanks are ignored.";
@@ -2470,19 +2473,19 @@ function renderRelationships(rel) {
     el.relDetails.append(group);
   };
 
-  section("Copies", (rel.copies || []).map((c) => {
+  section("Copies", list(rel.copies).map((c) => {
     const node = chip([c.column, c.copy_of], " = copy of ", `filled on ${formatNumber(c.rows)} rows`);
     node.title = `${c.column} equals ${c.copy_of} on every row where both are filled; left out of the rules.`;
     return node;
   }));
-  section("Same information", rel.same_information.map((group) => chip(group, " = ")));
-  section("Left out as placeholders or dummy values", (rel.placeholders_left_out || []).map((x) => {
+  section("Same information", list(rel.same_information).map((group) => chip(group, " = ")));
+  section("Left out as placeholders or dummy values", list(rel.placeholders_left_out).map((x) => {
     const node = chip([x.column], "", `${formatNumber(x.rows)} rows`);
     node.title = `Rows where ${x.column} is a placeholder (NA, NULL, ...) or a dummy value (dummy, test, noemail, ` +
       "9999999999, ...) count as missing for relationships and copies.";
     return node;
   }));
-  section("Rules", rel.rules.map((r) => {
+  section("Rules", list(rel.rules).map((r) => {
     const node = chip([r.determinant, r.dependent], " \u2192 ", OpenProfileExport.ruleTag(r));
     node.title = OpenProfileExport.ruleText(r);
     return node;
@@ -2517,8 +2520,17 @@ function renderRelationships(rel) {
         td.title = `${shown.text}\n${shown.note}`;
       }
     };
-    for (const example of e.examples) {
-      example.dependents.forEach((dep, i) => {
+    const examples = list(e.examples);
+    if (!examples.length) {
+      // Removed by the values policy of a saved profile, or never saved.
+      const note = document.createElement("div");
+      note.className = "rel-note rel-examples-missing";
+      note.textContent = OpenProfileExport.missingExamplesNote(e, state.savedProfile?.values_policy);
+      group.append(head, note);
+      return group;
+    }
+    for (const example of examples) {
+      list(example.dependents).forEach((dep, i) => {
         const tr = body.insertRow();
         if (i) tr.insertCell(); else valueCell(tr, example.value);
         valueCell(tr, dep.value);
@@ -2535,7 +2547,7 @@ function renderRelationships(rel) {
   // identity attributes, geography, other (OpenProfileRules.relationshipGroup).
   const byName = new Map((state.profile?.columns || []).map((c) => [c.name, c]));
   for (const [key, title] of OpenProfileExport.EXCEPTION_GROUPS) {
-    const items = rel.exceptions.filter((e) => OpenProfileExport.exceptionGroup(e, byName, OpenProfileRules.relationshipGroup) === key);
+    const items = exceptions.filter((e) => OpenProfileExport.exceptionGroup(e, byName, OpenProfileRules.relationshipGroup) === key);
     if (!items.length) continue;
     const head = document.createElement("div");
     head.className = "rel-group-title rel-section-title";
@@ -2553,7 +2565,7 @@ function renderRelationships(rel) {
 
   // Tendencies: an ID-like column seen on few rows per value, with a column of
   // few values; collapsed, each line opens to its examples like an exception.
-  const tendencies = rel.tendencies || [];
+  const tendencies = list(rel.tendencies);
   if (tendencies.length) {
     const section = document.createElement("details");
     section.className = "rel-group rel-tendencies";

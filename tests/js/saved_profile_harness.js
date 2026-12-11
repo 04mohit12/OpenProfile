@@ -1,0 +1,217 @@
+// Runs the real page scripts against a small fake DOM: opens a saved profile
+// the way "Open saved profile" does, shows every column in the inspector,
+// exports to Excel, and reports errors and every text the page showed.
+//
+// node saved_profile_harness.js <static dir>
+//   stdin: {"text": <file text>, "name": <file name>, "steps": ["open", "inspect", "export"]}
+// stdout: {"messages": {...}, "errors": [...], "texts": [...], "cells": [...]}
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const staticDir = process.argv[2];
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const errors = [];
+
+function classList() {
+  const set = new Set();
+  return {
+    add: (...names) => names.forEach((n) => set.add(n)),
+    remove: (...names) => names.forEach((n) => set.delete(n)),
+    toggle(name, force) {
+      const on = force === undefined ? !set.has(name) : Boolean(force);
+      if (on) set.add(name); else set.delete(name);
+      return on;
+    },
+    contains: (name) => set.has(name),
+    get value() { return [...set].join(" "); },
+  };
+}
+
+function makeNode(tag, id) {
+  const node = {
+    tagName: String(tag || "div").toUpperCase(),
+    id: id || "",
+    children: [],
+    ownText: "",
+    style: { setProperty() {}, removeProperty() {} },
+    dataset: {},
+    classList: classList(),
+    value: "",
+    checked: false,
+    open: false,
+    hidden: false,
+    disabled: false,
+    title: "",
+    files: null,
+    offsetWidth: 0,
+    clientWidth: 0,
+    parentNode: null,
+    get textContent() { return node.ownText + node.children.map((c) => c.textContent).join(""); },
+    set textContent(text) { node.ownText = String(text); node.children = []; },
+    get innerHTML() { return node.textContent; },
+    set innerHTML(text) { node.ownText = String(text).replace(/<[^>]*>/g, ""); node.children = []; },
+    get className() { return node.classList.value; },
+    set className(text) {
+      node.classList = classList();
+      String(text).split(/\s+/).filter(Boolean).forEach((n) => node.classList.add(n));
+    },
+    append(...items) {
+      for (const item of items) {
+        if (item === null || item === undefined) continue;
+        const child = typeof item === "object" ? item : textNode(item);
+        child.parentNode = node;
+        node.children.push(child);
+      }
+    },
+    prepend(...items) { node.append(...items); },
+    appendChild(child) { node.append(child); return child; },
+    replaceChildren(...items) { node.children = []; node.ownText = ""; node.append(...items); },
+    remove() {},
+    before() {},
+    after() {},
+    insertAdjacentElement() {},
+    setAttribute(name, val) { node[name] = val; },
+    getAttribute(name) { return node[name] === undefined ? null : node[name]; },
+    removeAttribute() {},
+    toggleAttribute() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() { return true; },
+    focus() {},
+    blur() {},
+    click() {},
+    scrollIntoView() {},
+    scrollTo() {},
+    select() {},
+    closest() { return null; },
+    contains() { return false; },
+    matches() { return false; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }; },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+    // Tables
+    get rows() { return node.children; },
+    get cells() { return node.children; },
+    createTHead() { const n = makeNode("thead"); node.append(n); return n; },
+    createTBody() { const n = makeNode("tbody"); node.append(n); return n; },
+    insertRow() { const n = makeNode("tr"); node.append(n); return n; },
+    insertCell() { const n = makeNode("td"); node.append(n); return n; },
+  };
+  return node;
+}
+
+function textNode(text) {
+  return { textContent: String(text), children: [], parentNode: null, nodeType: 3 };
+}
+
+const byId = new Map();
+const document = {
+  readyState: "loading",
+  body: makeNode("body"),
+  documentElement: makeNode("html"),
+  getElementById(id) {
+    if (!byId.has(id)) byId.set(id, makeNode("div", id));
+    return byId.get(id);
+  },
+  createElement: (tag) => makeNode(tag),
+  createTextNode: (text) => textNode(text),
+  createDocumentFragment: () => makeNode("fragment"),
+  querySelector() { return makeNode("div"); },
+  querySelectorAll() { return []; },
+  addEventListener() {},
+  removeEventListener() {},
+};
+
+const storage = new Map();
+const cells = [];
+const context = {
+  console: { log() {}, info() {}, debug() {}, warn() {}, error: (...a) => errors.push(a.map(String).join(" ")) },
+  document,
+  navigator: { userAgent: "node" },
+  location: { href: "http://localhost/", origin: "http://localhost", search: "", hash: "" },
+  localStorage: {
+    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: (k) => storage.delete(k),
+  },
+  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  fetch: () => Promise.reject(new Error("no network in the harness")),
+  setTimeout, clearTimeout, requestAnimationFrame: (f) => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }),
+  URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} },
+  Blob: class { constructor(parts) { this.parts = parts; } },
+  TextEncoder, TextDecoder, Intl, Date, Math, JSON, Promise, Map, Set, Array, Object, String, Number,
+  innerWidth: 1280,
+  innerHeight: 800,
+  addEventListener() {},
+  removeEventListener() {},
+};
+context.window = context;
+context.self = context;
+context.globalThis = context;
+vm.createContext(context);
+
+for (const file of ["value-display.js", "xlsx-writer.js", "profile-export.js", "lab/profile-rules.js",
+  "profile-store.js", "profile-compare.js", "app.js"]) {
+  vm.runInContext(fs.readFileSync(path.join(staticDir, file), "utf8"), context, { filename: file });
+}
+
+// Capture the workbook instead of downloading it.
+vm.runInContext("OpenProfileXlsx.write = (sheets) => { __sheets.push(sheets); };", Object.assign(context, { __sheets: [] }));
+
+function walk(node, out) {
+  if (!node) return;
+  if (node.ownText) out.push(node.ownText);
+  if (node.nodeType === 3 && node.textContent) out.push(node.textContent);
+  if (node.title) out.push(node.title);
+  for (const child of node.children || []) walk(child, out);
+}
+
+(async () => {
+  const run = (code) => {
+    try {
+      return vm.runInContext(code, context);
+    } catch (error) {
+      errors.push(`${code.slice(0, 40)}: ${error && error.stack ? error.stack.split("\n").slice(0, 3).join(" | ") : error}`);
+      return undefined;
+    }
+  };
+  context.__file = { name: input.name, text: async () => input.text };
+  try {
+    await vm.runInContext("openSavedProfile({ target: { files: [__file], value: '' } })", context);
+  } catch (error) {
+    errors.push(`open: ${error.stack || error}`);
+  }
+  const steps = input.steps || ["open", "inspect", "export"];
+  const opened = run("Boolean(state.profile)");
+  if (opened && steps.includes("inspect")) {
+    const count = run("state.columns.length") || 0;
+    for (let i = 0; i < count; i += 1) run(`showColumnDetails(state.columns[${i}])`);
+  }
+  if (opened && steps.includes("export")) run("exportProfileToExcel()");
+  for (const sheets of context.__sheets) {
+    for (const sheet of sheets) {
+      for (const row of sheet.rows || []) {
+        for (const cell of row || []) {
+          if (cell === null || cell === undefined) continue;
+          cells.push(typeof cell === "object" ? String(cell.value) : String(cell));
+        }
+      }
+    }
+  }
+  const texts = [];
+  for (const node of byId.values()) walk(node, texts);
+  const message = (id) => (byId.has(id) ? { text: byId.get(id).textContent, cls: byId.get(id).className } : null);
+  process.stdout.write(JSON.stringify({
+    opened: Boolean(opened),
+    messages: { open: message("openSavedMessage"), results: message("resultsMessage") },
+    errors,
+    texts,
+    cells,
+    sheets: context.__sheets.length,
+  }));
+})();

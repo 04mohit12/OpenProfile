@@ -206,22 +206,42 @@
   // ---------------------------------------------------------- relationships
 
   // One line for the summary note, or null when nothing was found.
+  // A list field of a saved profile, or [] when the file does not have it.
+  function list(value) {
+    return Array.isArray(value) ? value : [];
+  }
+
+  // Why a rule with exceptions (or a tendency) has no examples: the values
+  // policy of a saved profile removed them (Counts only, or a withheld
+  // identity column), or the file never had them.
+  function missingExamplesNote(e, policy) {
+    if (policy && policy.mode === "counts_only") return "Examples withheld (counts only)";
+    const withheld = (policy && policy.withheld_columns) || [];
+    if (withheld.includes(e.determinant) || withheld.includes(e.dependent)) {
+      return "Examples withheld (identity column)";
+    }
+    return "Examples not saved in this file";
+  }
+
   function relationshipSummary(rel) {
     if (!rel) return null;
     const parts = [];
     const copies = rel.copies || [];
     if (copies.length) parts.push(plural(copies.length, "copy column", "copy columns"));
-    if (rel.same_information.length) {
-      parts.push(plural(rel.same_information.length, "group of columns with the same information",
+    const same = list(rel.same_information);
+    const rules = list(rel.rules);
+    const exceptions = list(rel.exceptions);
+    if (same.length) {
+      parts.push(plural(same.length, "group of columns with the same information",
         "groups of columns with the same information"));
     }
-    if (rel.rules.length) parts.push(plural(rel.rules.length, "rule", "rules"));
+    if (rules.length) parts.push(plural(rules.length, "rule", "rules"));
     const hidden = Number(rel.exceptions_hidden) || 0;
-    if (rel.exceptions.length) {
-      parts.push(plural(rel.exceptions.length + hidden, "rule with exceptions", "rules with exceptions") +
-        (hidden ? ` (${n(rel.exceptions.length)} listed)` : ""));
+    if (exceptions.length) {
+      parts.push(plural(exceptions.length + hidden, "rule with exceptions", "rules with exceptions") +
+        (hidden ? ` (${n(exceptions.length)} listed)` : ""));
     }
-    const tendencies = rel.tendencies || [];
+    const tendencies = list(rel.tendencies);
     const tendenciesHidden = Number(rel.tendencies_hidden) || 0;
     if (tendencies.length) {
       parts.push(plural(tendencies.length + tendenciesHidden, "tendency", "tendencies") + " (mostly consistent)" +
@@ -229,7 +249,7 @@
     }
     if (!parts.length) return null;
     let text = `Relationships: ${parts.join(", ")}`;
-    if (!rel.search_complete) text += ` (first ${n(rel.columns_considered.length)} columns checked)`;
+    if (!rel.search_complete) text += ` (first ${n(list(rel.columns_considered).length)} columns checked)`;
     return text;
   }
 
@@ -354,7 +374,7 @@
   }
 
   const api = {
-    sheet, comment, keySummary, relationshipSummary, relationshipLines, coverageNote, ruleText, ruleTag, RULE_EXPLANATION, exceptionGroup, EXCEPTION_GROUPS, HEADERS,
+    sheet, comment, keySummary, relationshipSummary, relationshipLines, missingExamplesNote, list, coverageNote, ruleText, ruleTag, RULE_EXPLANATION, exceptionGroup, EXCEPTION_GROUPS, HEADERS,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileExport = api;

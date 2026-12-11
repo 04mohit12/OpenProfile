@@ -1,0 +1,203 @@
+"""Opening a saved profile runs every render path without errors.
+
+The real page scripts (app.js and the scripts it loads) run in Node with a
+small fake DOM (tests/js/saved_profile_harness.js): open the file the way
+"Open saved profile" does, show every column in the inspector, export to
+Excel. Synthetic data only.
+"""
+import copy
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "frontend" / "static"
+HARNESS = ROOT / "tests" / "js" / "saved_profile_harness.js"
+STORE = STATIC / "profile-store.js"
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+pytestmark = needs_node
+
+WITHHELD_NOTE = "Examples withheld (identity column)"
+
+
+def open_saved(saved, name="synthetic_profile.json", steps=("open", "inspect", "export")):
+    text = saved if isinstance(saved, str) else json.dumps(saved)
+    result = subprocess.run(
+        [NODE, str(HARNESS), str(STATIC)],
+        input=json.dumps({"text": text, "name": name, "steps": list(steps)}),
+        capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def save_with_store(profile, mode):
+    script = (
+        "const S = require(process.argv[1]);"
+        "const p = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        "process.stdout.write(JSON.stringify(S.save(p.profile, { mode: p.mode, label: 'Synthetic',"
+        " savedAt: '2026-12-11T10:00:00+05:30', source: { file_name: 'synthetic.csv', file_type: 'csv' } })));"
+    )
+    result = subprocess.run(
+        [NODE, "-e", script, str(STORE)], input=json.dumps({"profile": profile, "mode": mode}),
+        capture_output=True, text=True, encoding="utf-8", check=True,
+    )
+    return json.loads(result.stdout)
+
+
+def column(name, inferred="Text", distinct=40, **extra):
+    base = {
+        "name": name, "inferred_type": inferred, "data_type": "String", "total_rows": 600,
+        "null_count": 0, "null_percentage": 0.0, "blank_count": 0, "blank_percentage": 0.0,
+        "filled_count": 600, "completeness_percentage": 100.0,
+        "distinct_count": distinct, "distinct_percentage": round(distinct / 6, 2),
+        "is_unique": distinct == 600, "is_candidate_key": distinct == 600, "is_constant": False, "is_empty": False,
+        "validation_type": None, "validity_percentage": None, "valid_count": None, "invalid_count": None,
+        "top_values": [{"value": f"{name}-a", "count": 30, "percentage": 5.0},
+                       {"value": f"{name}-b", "count": 20, "percentage": 3.33}],
+        "all_values_listed": False,
+        "placeholder_count": 1, "placeholder_values": [{"value": "NA", "count": 1}],
+        "punctuation_variant_count": 1,
+        "punctuation_variant_groups": [{"values": [{"value": "A.B", "count": 1}, {"value": "AB", "count": 2}]}],
+        "flag_pair": None, "flag_other_count": 0, "flag_other_values": [],
+        "top_patterns": [{"pattern": "AAAAA9999A", "count": 600, "percentage": 100.0}],
+        "min_length": 3, "max_length": 12, "avg_length": 8.0,
+        "date_format": None, "date_min": None, "date_max": None,
+        "numeric_min": None, "numeric_max": None, "numeric_mean": None, "numeric_median": None,
+        "numeric_q1": None, "numeric_q3": None, "numeric_stddev": None, "numeric_iqr": None,
+    }
+    base.update(extra)
+    return base
+
+
+def example(value, *deps):
+    return {"value": value, "rows": sum(r for _, r in deps),
+            "dependents": [{"value": v, "rows": r} for v, r in deps]}
+
+
+def synthetic_profile():
+    """A synthetic doctor master: mdm_id, PAN (identity), name, state, city,
+    fee (numbers), registered_on (dates), gender (flag), with every kind of
+    relationship and a near key."""
+    columns = [
+        column("mdm_id", "Identifier", 300, top_patterns=[{"pattern": "A99999", "count": 600, "percentage": 100.0}]),
+        column("pan", "PAN", 301, validation_type="PAN", validity_percentage=100.0, valid_count=600, invalid_count=0),
+        column("doctor_name", "Text", 300),
+        column("state", "Text", 5),
+        column("city", "Text", 15),
+        column("city_copy", "Text", 15),
+        column("fee", "Integer", 50, data_type="Int64", numeric_min=100, numeric_max=149, numeric_mean=124.5,
+               numeric_median=124.5, numeric_q1=112, numeric_q3=137, numeric_stddev=14.4, numeric_iqr=25),
+        column("registered_on", "Date", 81, date_format="YYYY-MM-DD", date_min="2025-01-10", date_max="2025-09-18"),
+        column("gender", "Flag", 3, flag_pair="M/F", flag_other_count=2,
+               flag_other_values=[{"value": "X", "count": 2}]),
+    ]
+    rel = {
+        "rows_checked": 600, "search_complete": True,
+        "columns_considered": ["mdm_id", "pan", "state", "city"],
+        "copies": [{"column": "city_copy", "copy_of": "city", "rows": 600}],
+        "placeholders_left_out": [{"column": "city", "rows": 3}],
+        "same_information": [["mdm_id", "doctor_name"]],
+        "rules": [{"determinant": "city", "dependent": "state", "values": 15, "tested_values": 15, "rows": 600,
+                   "coverage_percentage": 100.0, "low_coverage": False}],
+        "exceptions": [
+            {"determinant": "mdm_id", "dependent": "pan", "values": 300, "tested_values": 300, "rows": 600,
+             "coverage_percentage": 100.0, "low_coverage": False, "inconsistent_values": 1,
+             "consistency_percentage": 99.67,
+             "examples": [example("M00005", ("ABCDE1005F", 1), ("ZZZZZ9999Z", 1))]},
+            {"determinant": "city", "dependent": "state", "values": 15, "tested_values": 15, "rows": 600,
+             "coverage_percentage": 100.0, "low_coverage": False, "inconsistent_values": 1,
+             "consistency_percentage": 93.33,
+             "examples": [example("Goa-city1", ("Goa", 39), ("Kerala", 1))]},
+        ],
+        "exceptions_hidden": 0,
+        "tendencies": [
+            {"determinant": "pan", "dependent": "gender", "values": 300, "tested_values": 300, "rows": 600,
+             "coverage_percentage": 100.0, "low_coverage": False, "inconsistent_values": 2,
+             "consistency_percentage": 99.33,
+             "examples": [example("ABCDE1007F", ("M", 1), ("F", 1))]},
+        ],
+        "tendencies_hidden": 0,
+    }
+    near = {"columns": ["state", "city"], "repeated_combination_count": 1,
+            "repeated_combinations": [{"values": ["Goa", "Goa-city1"], "rows": 2}]}
+    return {
+        "total_rows": 600, "total_columns": len(columns), "duplicate_row_count": 0,
+        "duplicate_row_percentage": 0.0, "columns": columns, "relationships": rel,
+        "key_analysis": {"rows_checked": 600, "duplicate_rows_excluded": 0,
+                         "eligible_columns": ["mdm_id", "pan", "state"], "keys": [], "near_key": near},
+    }
+
+
+def include_values_saved():
+    """Saved with "Include values": the PAN exception loses its examples (the
+    store does this), and, as in older files, the tendency and the other
+    exception carry no examples key either."""
+    saved = save_with_store(synthetic_profile(), "include_values")
+    rel = saved["profile"]["relationships"]
+    for item in rel["tendencies"]:
+        item.pop("examples", None)
+    for rule in rel["rules"]:
+        rule.pop("examples", None)
+    return saved
+
+
+def assert_clean(result):
+    assert result["opened"], result["messages"]
+    assert result["errors"] == []
+    assert result["messages"]["open"]["text"] == ""
+    assert "Showing a saved profile" in result["messages"]["results"]["text"]
+
+
+# --- 1. Relationships without examples ---------------------------------------------------------
+
+def test_fixture_matches_what_the_store_saves():
+    saved = include_values_saved()
+    policy = saved["values_policy"]
+    assert policy["mode"] == "include_values"
+    assert "pan" in policy["withheld_columns"]
+    assert "examples" in policy["removed_fields"]
+    pan_exception = next(e for e in saved["profile"]["relationships"]["exceptions"] if e["dependent"] == "pan")
+    assert "examples" not in pan_exception
+    assert all("examples" not in t for t in saved["profile"]["relationships"]["tendencies"])
+
+
+def test_relationships_without_examples_open_cleanly():
+    result = open_saved(include_values_saved(), steps=("open",))
+    assert_clean(result)
+    shown = "\n".join(result["texts"])
+    assert "mdm_id → pan" in shown
+    assert "Mostly consistent (tendencies)" in shown
+
+
+def test_examples_withheld_by_the_values_policy_are_explained():
+    result = open_saved(include_values_saved(), steps=("open",))
+    shown = "\n".join(result["texts"])
+    assert shown.count(WITHHELD_NOTE) == 2  # the mdm_id -> pan exception and the pan -> gender tendency
+    # The city -> state exception still shows its examples, and no note.
+    assert "Goa-city1" in shown
+
+
+def test_examples_missing_for_another_reason_say_none_were_saved():
+    saved = include_values_saved()
+    rel = saved["profile"]["relationships"]
+    city = next(e for e in rel["exceptions"] if e["dependent"] == "state")
+    del city["examples"]
+    result = open_saved(saved, steps=("open",))
+    assert_clean(result)
+    assert "Examples not saved in this file" in "\n".join(result["texts"])
+
+
+def test_relationship_lists_may_be_missing():
+    saved = include_values_saved()
+    rel = saved["profile"]["relationships"]
+    for key in ("copies", "placeholders_left_out", "same_information", "rules", "tendencies"):
+        rel.pop(key)
+    for e in rel["exceptions"]:
+        e.pop("examples", None)
+    result = open_saved(saved, steps=("open",))
+    assert_clean(result)
