@@ -59,8 +59,11 @@
       s.push(`${c.validity_percentage}% are valid ${c.validation_type === "Email" ? "email addresses" : "phone numbers"}` +
         (c.invalid_count ? ` (${n(c.invalid_count)} invalid).` : "."));
     }
-    if (has(c.numeric_min)) {
-      s.push(`Numbers from ${n(c.numeric_min)} to ${n(c.numeric_max)}, mean ${n(c.numeric_mean)}.`);
+    if (has(c.numeric_min) || has(c.numeric_mean)) {
+      // A saved profile may withhold the range (counts only) but keep the mean.
+      s.push(has(c.numeric_min)
+        ? `Numbers from ${n(c.numeric_min)} to ${n(c.numeric_max)}, mean ${n(c.numeric_mean)}.`
+        : `Numbers with mean ${n(c.numeric_mean)} (range withheld).`);
       if (c.numeric_outlier_count) s.push(`${plural(c.numeric_outlier_count, "outlier", "outliers")} by the IQR rule.`);
       if (c.numeric_invalid_count) s.push(`${plural(c.numeric_invalid_count, "value is", "values are")} not a number.`);
     }
@@ -99,8 +102,11 @@
 
   // ---------------------------------------------------------------- checks
   // [label, result] rows for one column; only checks that apply to its type.
-  function checks(c, totalRows, show) {
+  function checks(c, totalRows, show, policy) {
     const rows = [];
+    // A statistic the saved profile left out: say why instead of a bare "-".
+    const stat = (field, empty) => (has(c[field]) ? n(c[field])
+      : withheldNote(String(c.name ?? c.column_name ?? ""), field, policy) || empty);
     const add = (label, result) => { if (has(result) && result !== "") rows.push([label, result]); };
 
     add("Profile: null / distinct / duplicate / length", [
@@ -159,19 +165,19 @@
       add(`${c.validation_type} format check`,
         `Valid: ${n(c.valid_count)} (${c.validity_percentage}%)\nInvalid: ${n(c.invalid_count)}`);
     }
-    if (has(c.numeric_min) && (NUMERIC_TYPES.has(c.inferred_type) || has(c.numeric_invalid_count))) {
+    if ((has(c.numeric_min) || has(c.numeric_mean)) && (NUMERIC_TYPES.has(c.inferred_type) || has(c.numeric_invalid_count))) {
       add("Numeric statistics", [
-        `Min: ${n(c.numeric_min)}, max: ${n(c.numeric_max)}`,
-        `Mean: ${n(c.numeric_mean)}, median: ${n(c.numeric_median)}, standard deviation (sample): ${n(c.numeric_stddev)}`,
-        `Q1: ${n(c.numeric_q1)}, Q3: ${n(c.numeric_q3)}, IQR: ${n(c.numeric_iqr)}`,
+        `Min: ${stat("numeric_min", "-")}, max: ${stat("numeric_max", "-")}`,
+        `Mean: ${n(c.numeric_mean)}, median: ${stat("numeric_median", "-")}, standard deviation (sample): ${n(c.numeric_stddev)}`,
+        `Q1: ${stat("numeric_q1", "-")}, Q3: ${stat("numeric_q3", "-")}, IQR: ${n(c.numeric_iqr)}`,
         `Outliers (IQR rule): ${n(c.numeric_outlier_count)}`,
         `Not a number: ${n(c.numeric_invalid_count)}`,
       ].join("\n"));
     }
     if (DATE_TYPES.has(c.inferred_type) && c.date_format) {
       add("Null count, min & max date",
-        `Nulls: ${n(c.null_count)}\nEarliest: ${has(c.date_min) ? c.date_min : "withheld"}` +
-        `\nLatest: ${has(c.date_max) ? c.date_max : "withheld"}\nFormat: ${c.date_format}` +
+        `Nulls: ${n(c.null_count)}\nEarliest: ${has(c.date_min) ? c.date_min : withheldNote(String(c.name ?? ""), "date_min", policy) || "withheld"}` +
+        `\nLatest: ${has(c.date_max) ? c.date_max : withheldNote(String(c.name ?? ""), "date_max", policy) || "withheld"}\nFormat: ${c.date_format}` +
         (c.date_format_ambiguous ? "\nDay and month order unclear (read as day-first)" : "") +
         (c.century_assumed ? "\nTwo-digit years: century assumed (00-49 as 2000s, 50-99 as 1900s)" : ""));
       add("Future dates", n(c.future_date_count));
@@ -218,6 +224,16 @@
   // Why a rule with exceptions (or a tendency) has no examples: the values
   // policy of a saved profile removed them (Counts only, or a withheld
   // identity column), or the file never had them.
+  // Why a saved profile has no value for this column's statistic, or null when
+  // the values policy did not remove it.
+  function withheldNote(columnName, field, policy) {
+    const removed = (policy && policy.removed_fields) || [];
+    if (!removed.includes(field)) return null;
+    if ((policy.withheld_columns || []).includes(columnName)) return "withheld (identity column)";
+    if (policy.mode === "counts_only") return "withheld (counts only)";
+    return null;
+  }
+
   function missingExamplesNote(e, policy) {
     if (policy && policy.mode === "counts_only") return "Examples withheld (counts only)";
     const withheld = (policy && policy.withheld_columns) || [];
@@ -377,7 +393,7 @@
         has(c.cleaned_avg_length) ? c.cleaned_avg_length : "",
         comment(c, totalRows),
       ]);
-      for (const [label, result] of checks(c, totalRows, show)) rows.push([name, label, result]);
+      for (const [label, result] of checks(c, totalRows, show, options.valuesPolicy)) rows.push([name, label, result]);
       for (const [label, result] of relationshipLines(profile.relationships, name, show, options.valuesPolicy)) {
         rows.push([name, label, result]);
       }
@@ -386,7 +402,7 @@
   }
 
   const api = {
-    sheet, comment, keySummary, relationshipSummary, relationshipLines, missingExamplesNote, list, coverageNote, ruleText, ruleTag, RULE_EXPLANATION, exceptionGroup, EXCEPTION_GROUPS, HEADERS,
+    sheet, comment, keySummary, relationshipSummary, relationshipLines, missingExamplesNote, withheldNote, list, coverageNote, ruleText, ruleTag, RULE_EXPLANATION, exceptionGroup, EXCEPTION_GROUPS, HEADERS,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileExport = api;

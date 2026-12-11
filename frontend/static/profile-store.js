@@ -24,6 +24,12 @@
 
   // Lists of values: removed from every column with "Counts only".
   const VALUE_LIST_FIELDS = ["top_values", "placeholder_values", "punctuation_variant_groups", "flag_other_values"];
+  // Statistics that are one record's value (the smallest, the middle one, the
+  // latest date): also removed from every column with "Counts only". Aggregates
+  // (mean, standard deviation, IQR, outlier and other counts) stay.
+  const SINGLE_VALUE_FIELDS = [
+    "numeric_min", "numeric_max", "numeric_median", "numeric_q1", "numeric_q3", "date_min", "date_max",
+  ];
   // Removed from identity and name-like columns even with "Include values".
   // placeholder_values stay: they come from the fixed placeholder list (NA, NULL, ...).
   // Format masks (top_patterns) stay: letters and digits are replaced by A, a and 9.
@@ -33,7 +39,8 @@
     "numeric_min", "numeric_max", "numeric_mean", "numeric_median", "numeric_q1", "numeric_q3",
   ];
   const POLICY_RULE = "Identity columns (PAN, email, mobile, phone, Aadhaar) and name-like columns never keep " +
-    "values, examples or min/max; code columns keep their values unless they are identity columns.";
+    "values, examples or min/max; code columns keep their values unless they are identity columns. " +
+    "Counts only also removes every value list, example, min, max, median, quartile and date range from every column.";
 
   const NAME_WORDS = ["fname", "lname", "mname", "surname"];
 
@@ -82,7 +89,7 @@
     };
     for (const column of columns) {
       if (withheld.has(column.name)) drop(column, WITHHELD_FIELDS);
-      if (mode === "counts_only") drop(column, VALUE_LIST_FIELDS);
+      if (mode === "counts_only") drop(column, [...VALUE_LIST_FIELDS, ...SINGLE_VALUE_FIELDS]);
     }
     const near = kept.key_analysis && kept.key_analysis.near_key;
     if (near && (mode === "counts_only" || (near.columns || []).some((name) => withheld.has(name)))) {
@@ -178,7 +185,7 @@
   }
 
   const api = {
-    FORMAT, FORMAT_VERSION, MODES, PROFILE_FIELDS, VALUE_LIST_FIELDS, WITHHELD_FIELDS, POLICY_RULE, UPGRADES,
+    FORMAT, FORMAT_VERSION, MODES, PROFILE_FIELDS, VALUE_LIST_FIELDS, SINGLE_VALUE_FIELDS, WITHHELD_FIELDS, POLICY_RULE, UPGRADES,
     isNameLikeColumn, isWithheldColumn, save, serialize, load, fileName, NOT_A_SAVED_PROFILE,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

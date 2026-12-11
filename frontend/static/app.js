@@ -2110,8 +2110,8 @@ function renderDates(column) {
   }
   if (!hasDates) return;
 
-  el.dateMin.textContent = dates.min ?? "-";
-  el.dateMax.textContent = dates.max ?? "-";
+  el.dateMin.textContent = dates.min ?? withheldText(column, "date_min") ?? "-";
+  el.dateMax.textContent = dates.max ?? withheldText(column, "date_max") ?? "-";
   el.dateFormat.textContent = dates.format;
 
   appendCheckRow(el.dateChecks, "Future dates",
@@ -2307,15 +2307,22 @@ function renderPatterns(column) {
       item.count, item.percentage));
 }
 
+// Why a saved profile has no value for this statistic ("Withheld (counts only)"),
+// or null when its values policy did not remove it.
+function withheldText(column, field) {
+  const note = OpenProfileExport.withheldNote(column.name, field, state.savedProfile?.values_policy);
+  return note ? note[0].toUpperCase() + note.slice(1) : null;
+}
+
 function renderNumericStats(column) {
   const fields = [
-    ["numericMin", column.numericMin],
-    ["numericMax", column.numericMax],
-    ["numericMean", column.numericMean],
-    ["numericMedian", column.numericMedian],
+    ["numericMin", column.numericMin, "numeric_min"],
+    ["numericMax", column.numericMax, "numeric_max"],
+    ["numericMean", column.numericMean, "numeric_mean"],
+    ["numericMedian", column.numericMedian, "numeric_median"],
     ["numericStddev", column.numericStddev],
-    ["numericQ1", column.numericQ1],
-    ["numericQ3", column.numericQ3],
+    ["numericQ1", column.numericQ1, "numeric_q1"],
+    ["numericQ3", column.numericQ3, "numeric_q3"],
     ["numericIqr", column.numericIqr],
     ["numericOutlierCount", column.numericOutlierCount],
     ["numericInvalidCount", column.numericInvalidCount],
@@ -2327,8 +2334,9 @@ function renderNumericStats(column) {
 
   el.numericStatsSection.classList.toggle("hidden", !hasNumericStats);
 
-  fields.forEach(([elementId, value]) => {
-    el[elementId].textContent = formatNumber(value);
+  fields.forEach(([elementId, value, field]) => {
+    const missing = value === null || value === undefined;
+    el[elementId].textContent = (missing && field && withheldText(column, field)) || formatNumber(value);
   });
 }
 

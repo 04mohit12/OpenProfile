@@ -4,7 +4,8 @@
 //
 // node saved_profile_harness.js <static dir>
 //   stdin: {"text": <file text>, "name": <file name>, "steps": ["open", "inspect", "export"]}
-// stdout: {"messages": {...}, "errors": [...], "texts": [...], "cells": [...]}
+// stdout: {"messages": {...}, "errors": [...], "texts": [...], "cells": [...],
+//          "inspected": {column: {card id: text}}, "not_compared": [...] (with the "compare" step)}
 "use strict";
 
 const fs = require("fs");
@@ -173,6 +174,13 @@ function walk(node, out) {
   for (const child of node.children || []) walk(child, out);
 }
 
+// Inspector cards whose text is captured per column (only while their section is shown).
+const INSPECTOR_CARDS = [
+  ["dateSection", ["dateMin", "dateMax", "dateFormat", "dateChecks"]],
+  ["numericStatsSection", ["numericMin", "numericMax", "numericMean", "numericMedian", "numericStddev",
+    "numericQ1", "numericQ3", "numericIqr", "numericOutlierCount", "numericInvalidCount"]],
+];
+
 (async () => {
   const run = (code) => {
     try {
@@ -190,9 +198,37 @@ function walk(node, out) {
   }
   const steps = input.steps || ["open", "inspect", "export"];
   const opened = run("Boolean(state.profile)");
+  // What the inspector shows for each column, captured right after it is opened.
+  const inspected = {};
   if (opened && steps.includes("inspect")) {
     const count = run("state.columns.length") || 0;
-    for (let i = 0; i < count; i += 1) run(`showColumnDetails(state.columns[${i}])`);
+    for (let i = 0; i < count; i += 1) {
+      run(`showColumnDetails(state.columns[${i}])`);
+      const shown = {};
+      for (const [section, ids] of INSPECTOR_CARDS) {
+        const node = byId.get(section);
+        if (!node || node.classList.contains("hidden")) continue;
+        for (const id of ids) {
+          if (!byId.has(id)) continue;
+          const texts = [];
+          walk(byId.get(id), texts);
+          shown[id] = texts.join(" | ");
+        }
+      }
+      inspected[run(`state.columns[${i}].name`)] = shown;
+    }
+  }
+  // Compare the opened profile with a saved baseline (input.baseline: its JSON text).
+  let notCompared = null;
+  if (opened && steps.includes("compare")) {
+    context.__baseline = { name: "baseline.json", text: async () => input.baseline };
+    try {
+      await vm.runInContext("compareWithSaved({ target: { files: [__baseline], value: '' } })", context);
+    } catch (error) {
+      errors.push(`compare: ${error.stack || error}`);
+    }
+    notCompared = run("JSON.stringify(state.comparison ? state.comparison.result.not_compared : null)");
+    notCompared = notCompared ? JSON.parse(notCompared) : null;
   }
   if (opened && steps.includes("export")) run("exportProfileToExcel()");
   for (const sheets of context.__sheets) {
@@ -214,6 +250,8 @@ function walk(node, out) {
     errors,
     texts,
     cells,
+    inspected,
+    not_compared: notCompared,
     sheets: context.__sheets.length,
   }));
 })();

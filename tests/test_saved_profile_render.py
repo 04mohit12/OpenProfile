@@ -24,11 +24,11 @@ pytestmark = needs_node
 WITHHELD_NOTE = "Examples withheld (identity column)"
 
 
-def open_saved(saved, name="synthetic_profile.json", steps=("open", "inspect", "export")):
+def open_saved(saved, name="synthetic_profile.json", steps=("open", "inspect", "export"), baseline=None):
     text = saved if isinstance(saved, str) else json.dumps(saved)
     result = subprocess.run(
         [NODE, str(HARNESS), str(STATIC)],
-        input=json.dumps({"text": text, "name": name, "steps": list(steps)}),
+        input=json.dumps({"text": text, "name": name, "steps": list(steps), "baseline": baseline}),
         capture_output=True, text=True, encoding="utf-8", timeout=60,
     )
     assert result.returncode == 0, result.stderr
@@ -311,3 +311,64 @@ def test_wrong_file_type_says_how_to_profile_a_file(name, text):
 def test_json_extension_is_not_case_sensitive(name):
     result = open_saved(include_values_saved(), name=name, steps=("open",))
     assert_clean(result)
+
+
+# --- 5. Counts only: no single record value --------------------------------------------------------
+
+SINGLE_VALUE_FIELDS = ["numeric_min", "numeric_max", "numeric_median", "numeric_q1", "numeric_q3",
+                       "date_min", "date_max"]
+COUNTS_ONLY_NOTE = "withheld (counts only)"
+
+
+def test_counts_only_saves_no_min_max_median_quartile_or_date():
+    saved = counts_only_saved()
+    cols = {c["name"]: c for c in saved["profile"]["columns"]}
+    for name in ("fee", "registered_on"):
+        for field in SINGLE_VALUE_FIELDS:
+            assert field not in cols[name], (name, field)
+    assert (cols["fee"]["numeric_mean"], cols["fee"]["numeric_stddev"], cols["fee"]["numeric_iqr"]) == (124.5, 14.4, 25)
+    assert cols["registered_on"]["date_format"] == "YYYY-MM-DD"
+    assert set(SINGLE_VALUE_FIELDS) <= set(saved["values_policy"]["removed_fields"])
+    text = json.dumps(saved["profile"])
+    assert "2025-01-10" not in text and "2025-09-18" not in text
+
+
+def test_include_values_keeps_min_max_and_dates_of_other_columns():
+    cols = {c["name"]: c for c in include_values_saved()["profile"]["columns"]}
+    assert (cols["fee"]["numeric_min"], cols["fee"]["numeric_max"], cols["fee"]["numeric_median"]) == (100, 149, 124.5)
+    assert (cols["fee"]["numeric_q1"], cols["fee"]["numeric_q3"]) == (112, 137)
+    assert (cols["registered_on"]["date_min"], cols["registered_on"]["date_max"]) == ("2025-01-10", "2025-09-18")
+
+
+def test_counts_only_inspector_says_single_values_are_withheld():
+    result = open_saved(counts_only_saved(), steps=("open", "inspect"))
+    assert_no_errors(result)
+    fee, dates = result["inspected"]["fee"], result["inspected"]["registered_on"]
+    for card in ("numericMin", "numericMax", "numericMedian", "numericQ1", "numericQ3"):
+        assert fee[card].lower() == COUNTS_ONLY_NOTE, (card, fee[card])
+    assert fee["numericMean"] == "124.5" and fee["numericIqr"] == "25"     # aggregates still shown
+    assert dates["dateMin"].lower() == COUNTS_ONLY_NOTE and dates["dateMax"].lower() == COUNTS_ONLY_NOTE
+    assert dates["dateFormat"] == "YYYY-MM-DD"
+
+
+def test_counts_only_export_says_single_values_are_withheld():
+    result = open_saved(counts_only_saved(), steps=("open", "export"))
+    assert_no_errors(result)
+    numeric = [c for c in result["cells"] if c.startswith("Min: ")]
+    assert numeric, "numeric statistics row missing"
+    assert f"Min: {COUNTS_ONLY_NOTE}, max: {COUNTS_ONLY_NOTE}" in numeric[0]
+    assert "Mean: 124.5" in numeric[0] and "IQR: 25" in numeric[0]
+    dates = [c for c in result["cells"] if c.startswith("Nulls: ") and "Earliest" in c]
+    assert dates and f"Earliest: {COUNTS_ONLY_NOTE}" in dates[0] and f"Latest: {COUNTS_ONLY_NOTE}" in dates[0]
+    comments = "\n".join(result["cells"])
+    assert "mean 124.5" in comments and "2025-01-10" not in comments
+
+
+def test_compare_with_a_counts_only_baseline_lists_ranges_as_not_compared():
+    baseline = json.dumps(counts_only_saved())
+    result = open_saved(include_values_saved(), steps=("open", "compare"), baseline=baseline)
+    assert_no_errors(result)
+    skipped = {(n["column"], n["check"]): n["reason"] for n in result["not_compared"]}
+    assert skipped[("fee", "Numeric range")] == "values not saved in the baseline (counts only)"
+    assert skipped[("registered_on", "Latest date")] == "values not saved in the baseline (counts only)"
+    assert "Not compared" in "\n".join(result["texts"])

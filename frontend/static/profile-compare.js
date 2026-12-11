@@ -134,7 +134,9 @@
     };
   }
 
-  const VALUE_LIST_FIELDS = ["top_values", "placeholder_values", "punctuation_variant_groups", "flag_other_values"];
+  // Fields a "Counts only" save removes from every column (profile-store.js).
+  const COUNTS_ONLY_FIELDS = ["top_values", "placeholder_values", "punctuation_variant_groups", "flag_other_values",
+    "numeric_min", "numeric_max", "numeric_median", "numeric_q1", "numeric_q3", "date_min", "date_max"];
 
   const missing = (object, field) => !object || object[field] === undefined;
   const blank = (value) => value === undefined || value === null;
@@ -170,7 +172,7 @@
         && (!info.policy.removed || info.policy.removed.has(field))) {
         return `values withheld in ${where} (identity or name-like column)`;
       }
-      if (info.policy.mode === "counts_only" && VALUE_LIST_FIELDS.includes(field)) {
+      if (info.policy.mode === "counts_only" && COUNTS_ONLY_FIELDS.includes(field)) {
         return `values not saved in ${where} (counts only)`;
       }
       return `not measured in ${where}`;

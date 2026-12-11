@@ -244,8 +244,56 @@ def test_counts_only_removes_every_value_list():
         assert "examples" not in e
     assert "repeated_combinations" not in profile["key_analysis"]["near_key"]
     cols = {c["name"]: c for c in profile["columns"]}
-    assert cols["fees"]["numeric_max"] == 900.0 and cols["dob"]["date_max"] == "1999-12-31"   # statistics kept
-    assert "numeric_max" not in cols["mobile"]                                                 # identity: still withheld
+    assert cols["fees"]["numeric_mean"] == 450.0                       # aggregates kept
+    assert "numeric_max" not in cols["fees"] and "date_max" not in cols["dob"]   # single record values removed
+    assert "numeric_max" not in cols["mobile"]                         # identity: still withheld
+
+
+SINGLE_VALUE_FIELDS = ["numeric_min", "numeric_max", "numeric_median", "numeric_q1", "numeric_q3",
+                       "date_min", "date_max"]
+AGGREGATE_FIELDS = ["numeric_mean", "numeric_stddev", "numeric_iqr", "numeric_outlier_count", "numeric_invalid_count",
+                    "null_count", "blank_count", "distinct_count", "top_patterns", "length_distribution",
+                    "year_distribution", "min_length", "max_length", "avg_length", "date_format"]
+
+
+def statistics_profile():
+    """A synthetic numeric column and a date column, neither identity nor name-like."""
+    numbers = dict(numeric_min=100.0, numeric_max=900.0, numeric_mean=450.0, numeric_median=420.0,
+                   numeric_q1=250.0, numeric_q3=650.0, numeric_stddev=180.5, numeric_iqr=400.0,
+                   numeric_outlier_count=2, numeric_invalid_count=1,
+                   length_distribution=[{"length": 3, "count": 98}], year_distribution=[],
+                   min_length=3, max_length=3, avg_length=3.0, date_format=None)
+    dates = dict(date_format="YYYY-MM-DD", date_min="2019-04-01", date_max="2026-03-31",
+                 year_distribution=[{"year": 2019, "count": 40}, {"year": 2026, "count": 58}],
+                 length_distribution=[{"length": 10, "count": 98}], min_length=10, max_length=10, avg_length=10.0,
+                 numeric_stddev=None, numeric_iqr=None, numeric_outlier_count=None, numeric_invalid_count=None)
+    columns = [column("consultation_fee", "Integer", **numbers), column("visit_date", "Date", **dates)]
+    return {"total_rows": 100, "total_columns": 2, "columns": columns}
+
+
+@needs_node
+def test_counts_only_keeps_no_single_record_value_in_any_column():
+    saved = save(statistics_profile(), mode="counts_only")
+    assert saved["values_policy"]["withheld_columns"] == []
+    for c in saved["profile"]["columns"]:
+        for field in SINGLE_VALUE_FIELDS:
+            assert field not in c, (c["name"], field)
+        for field in AGGREGATE_FIELDS:
+            assert field in c, (c["name"], field)
+    fee = by_name(saved)["consultation_fee"]
+    assert (fee["numeric_mean"], fee["numeric_stddev"], fee["numeric_iqr"], fee["numeric_outlier_count"]) == \
+        (450.0, 180.5, 400.0, 2)
+    for field in SINGLE_VALUE_FIELDS:
+        assert field in saved["values_policy"]["removed_fields"], field
+
+
+@needs_node
+def test_include_values_keeps_single_values_of_other_columns():
+    saved = save(statistics_profile(), mode="include_values")
+    cols = by_name(saved)
+    assert cols["consultation_fee"]["numeric_min"] == 100.0 and cols["consultation_fee"]["numeric_q3"] == 650.0
+    assert cols["visit_date"]["date_min"] == "2019-04-01" and cols["visit_date"]["date_max"] == "2026-03-31"
+    assert not set(SINGLE_VALUE_FIELDS) & set(saved["values_policy"]["removed_fields"])
 
 
 @needs_node
