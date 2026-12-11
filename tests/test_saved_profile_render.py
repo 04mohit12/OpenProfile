@@ -305,3 +305,9 @@ def test_wrong_file_type_says_how_to_profile_a_file(name, text):
     assert result["errors"] == []
     assert result["messages"]["open"]["text"] == WRONG_TYPE
     assert "error" in result["messages"]["open"]["cls"]
+
+
+@pytest.mark.parametrize("name", ["PROFILE.JSON", "Profile.Json"])
+def test_json_extension_is_not_case_sensitive(name):
+    result = open_saved(include_values_saved(), name=name, steps=("open",))
+    assert_clean(result)
