@@ -176,6 +176,7 @@ const state = {
   // CSV/TXT above the upload limit: profiled in this browser, never uploaded.
   profileInBrowser: false,
   savedProfile: null,       // set while a saved profile file is shown
+  comparison: null,         // { fileName, baseline, result } while compared with a saved baseline
 };
 
 // Load the server's upload limits so oversized files are refused in the
@@ -1607,6 +1608,7 @@ function normalizeColumn(raw, index, totalRows) {
 // ------------------------------------------------------------
 
 function renderResults(data, filename) {
+  clearComparison();   // a new profile clears the comparison
   state.profile = data;
   state.profileFileName = filename || "Dataset";
 
@@ -1750,7 +1752,7 @@ function renderColumnTable() {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
 
-    cell.colSpan = 6;
+    cell.colSpan = 7;
     cell.className = "empty-state";
     cell.textContent = "No matching columns.";
 
@@ -1801,6 +1803,17 @@ function renderColumnTable() {
       completenessCell.appendChild(pill);
     }
 
+    // Change since the baseline, when a comparison is loaded.
+    const changeCell = document.createElement("td");
+    const changeChip = OpenProfileCompare.columnChip(state.comparison?.result, column.name);
+    if (changeChip) {
+      const chip = document.createElement("span");
+      chip.className = `change-chip change-${changeChip.level}`;
+      chip.textContent = changeChip.text;
+      chip.title = changeChip.title;
+      changeCell.appendChild(chip);
+    }
+
     const actionCell = document.createElement("td");
     const button = document.createElement("button");
 
@@ -1818,6 +1831,7 @@ function renderColumnTable() {
       nullCell,
       distinctCell,
       completenessCell,
+      changeCell,
       actionCell
     );
 
@@ -2680,6 +2694,206 @@ async function openSavedProfile(event) {
 }
 
 // ------------------------------------------------------------
+// Compare with a saved profile. One comparison (OpenProfileCompare) feeds
+// the Changes panel, the explorer, the inspector and the Excel export.
+// Compares profiles, not individual records.
+// ------------------------------------------------------------
+
+const METRIC_DELTAS = ["totalRowsDelta", "totalColumnsDelta", "overallCompletenessDelta", "columnsWithNullsDelta"];
+
+function clearComparison() {
+  state.comparison = null;
+  $("changesPanel").classList.add("hidden");
+  $("changesBody").replaceChildren();
+  for (const id of METRIC_DELTAS) {
+    $(id).textContent = "";
+    $(id).classList.add("hidden");
+  }
+}
+
+// The metric-card figures of a raw profile, computed as renderResults does.
+function profileTotals(profile) {
+  const columns = Array.isArray(profile?.columns) ? profile.columns : [];
+  const known = (value) => typeof value === "number";
+  const everyCompleteness = columns.length && columns.every((c) => known(c.completeness_percentage));
+  const everyMissing = columns.length && columns.every((c) => known(c.null_count) && known(c.blank_count));
+  return {
+    rows: profile?.total_rows,
+    columns: known(profile?.total_columns) ? profile.total_columns : columns.length,
+    completeness: everyCompleteness
+      ? columns.reduce((sum, c) => sum + c.completeness_percentage, 0) / columns.length : null,
+    withMissing: everyMissing ? columns.filter((c) => c.null_count > 0 || c.blank_count > 0).length : null,
+  };
+}
+
+async function compareWithSaved(event) {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (!file || !state.profile) return;
+  try {
+    const baseline = OpenProfileStore.load(await file.text());
+    const current = state.savedProfile || { label: state.profileFileName, profile: state.profile };
+    state.comparison = {
+      fileName: file.name,
+      baseline,
+      result: OpenProfileCompare.compare(baseline, current),
+    };
+    renderComparison();
+    renderColumnTable();
+    showMessage(el.resultsMessage, "");
+    $("changesPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (error) {
+    showMessage(el.resultsMessage, `Could not compare: ${error.message || error}`, "error");
+  }
+}
+
+function changeNode(change) {
+  const level = document.createElement("span");
+  level.className = `change-level change-${change.level}`;
+  level.textContent = change.level;
+  const text = document.createElement("span");
+  text.className = "change-text";
+  text.textContent = OpenProfileCompare.changeLine(change);
+
+  const target = state.columns.find((c) => change.columns.includes(c.name));
+  if (!change.note && !target) {
+    const line = document.createElement("div");
+    line.className = "change-line";
+    line.append(level, text);
+    return line;
+  }
+  const line = document.createElement("details");
+  line.className = "change-line";
+  const summary = document.createElement("summary");
+  summary.append(level, text);
+  line.append(summary);
+  const more = document.createElement("div");
+  more.className = "change-more";
+  if (change.note) {
+    const note = document.createElement("span");
+    note.textContent = change.note;
+    more.append(note);
+  }
+  if (target) {
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "details-button";
+    open.textContent = `Inspect ${target.name}`;
+    open.addEventListener("click", () => showColumnDetails(target));
+    more.append(open);
+  }
+  line.append(more);
+  return line;
+}
+
+function renderComparison() {
+  const panel = $("changesPanel");
+  const comparison = state.comparison;
+  if (!comparison) {
+    panel.classList.add("hidden");
+    return;
+  }
+  const result = comparison.result;
+  panel.classList.remove("hidden");
+
+  $("changesVerdict").textContent = result.verdict.text;
+  $("changesVerdict").classList.toggle("has-issue", result.verdict.significant > 0);
+
+  const side = (title, info) => {
+    const node = document.createElement("span");
+    node.className = "changes-side";
+    const strong = document.createElement("strong");
+    strong.textContent = `${title}: `;
+    node.append(strong, (info.label || "unnamed") +
+      (info.saved_at ? `, saved ${info.saved_at.slice(0, 10)}` : "") +
+      (typeof info.rows === "number" ? ` \u00b7 ${formatNumber(info.rows)} rows` : "") +
+      (info.values_mode === "counts_only" ? " \u00b7 counts only" : ""));
+    return node;
+  };
+  $("changesStrip").replaceChildren(side("Baseline", result.baseline), side("Current", result.current));
+
+  const warning = $("changesWarning");
+  warning.textContent = result.verdict.warning;
+  warning.classList.toggle("hidden", !result.verdict.warning);
+
+  // Deltas under the metric cards.
+  const before = profileTotals(comparison.baseline.profile);
+  const after = profileTotals(state.profile);
+  const deltas = {
+    totalRowsDelta: OpenProfileCompare.deltaText(before.rows, after.rows),
+    totalColumnsDelta: OpenProfileCompare.deltaText(before.columns, after.columns),
+    overallCompletenessDelta: OpenProfileCompare.pointsDeltaText(before.completeness, after.completeness),
+    columnsWithNullsDelta: OpenProfileCompare.deltaText(before.withMissing, after.withMissing),
+  };
+  for (const [id, text] of Object.entries(deltas)) {
+    $(id).textContent = text ? `${text} vs baseline` : "";
+    $(id).classList.toggle("hidden", !text);
+  }
+
+  // Changes, by area.
+  const body = $("changesBody");
+  body.replaceChildren();
+  const filter = panel.querySelector('input[name="changesFilter"]:checked')?.value || "all";
+  const sections = OpenProfileCompare.sections(result, filter);
+  for (const section of sections) {
+    const head = document.createElement("div");
+    head.className = "rel-group-title rel-section-title";
+    head.textContent = `${section.title} (${formatNumber(section.changes.length)})`;
+    body.append(head, ...section.changes.map(changeNode));
+  }
+  if (!sections.length) {
+    const none = document.createElement("p");
+    none.className = "changes-none";
+    none.textContent = filter === "significant" && result.changes.length
+      ? "No significant changes. Choose All to see the rest."
+      : "No changes found.";
+    body.append(none);
+  }
+
+  const collapsed = (title, count, nodes) => {
+    if (!count) return;
+    const group = document.createElement("details");
+    group.className = "rel-group changes-collapsed";
+    const summary = document.createElement("summary");
+    summary.className = "rel-group-title rel-section-title";
+    summary.textContent = `${title} (${formatNumber(count)})`;
+    group.append(summary, ...nodes);
+    body.append(group);
+  };
+  collapsed("Not compared", result.not_compared.length, result.not_compared.map((item) => {
+    const line = document.createElement("div");
+    line.className = "change-line";
+    line.textContent = `${item.column || item.area} - ${item.check}: ${item.reason}`;
+    return line;
+  }));
+  const unchanged = document.createElement("div");
+  unchanged.className = "key-chips";
+  for (const name of result.unchanged) {
+    const chip = document.createElement("span");
+    chip.className = "key-chip";
+    chip.textContent = name;
+    unchanged.append(chip);
+  }
+  collapsed("Unchanged columns", result.unchanged.length, [unchanged]);
+
+  // How changes are rated: the thresholds, from the one table.
+  const table = $("changesRatedTable");
+  table.replaceChildren();
+  const headRow = table.createTHead().insertRow();
+  for (const text of ["Check", "Significant", "Notable"]) {
+    const th = document.createElement("th");
+    th.textContent = text;
+    headRow.append(th);
+  }
+  const rows = table.createTBody();
+  for (const row of OpenProfileCompare.thresholdRows()) {
+    const tr = rows.insertRow();
+    for (const text of [row.check, row.significant, row.notable]) tr.insertCell().textContent = text;
+  }
+}
+
+// ------------------------------------------------------------
 // Excel export (built in this browser: nothing is sent anywhere)
 // ------------------------------------------------------------
 
@@ -2725,6 +2939,7 @@ function resetWorkspace() {
   state.excelFilename = null;
   state.profile = null;
   state.savedProfile = null;
+  clearComparison();
   $("savePanel").classList.add("hidden");
   state.columns = [];
 
@@ -2802,6 +3017,16 @@ document.addEventListener("DOMContentLoaded", () => {
   $("saveProfileCancel").addEventListener("click", () => toggleSavePanel(false));
   $("savePanel").addEventListener("submit", saveProfileFile);
   $("openSavedInput").addEventListener("change", openSavedProfile);
+  $("compareButton").addEventListener("click", () => $("compareInput").click());
+  $("compareInput").addEventListener("change", compareWithSaved);
+  $("clearComparisonButton").addEventListener("click", () => {
+    clearComparison();
+    renderColumnTable();
+    showMessage(el.resultsMessage, "Comparison cleared.");
+  });
+  document.querySelectorAll('input[name="changesFilter"]').forEach((radio) => {
+    radio.addEventListener("change", renderComparison);
+  });
   setupPaneDivider();
   makeColumnsResizable($("columnsTable").closest("table"));
   $("expandInspector").addEventListener("click", () => {

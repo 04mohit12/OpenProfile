@@ -11,6 +11,7 @@
   <script src="/static/profile-export.js" defer></script>
   <script src="/static/lab/profile-rules.js" defer></script>
   <script src="/static/profile-store.js" defer></script>
+  <script src="/static/profile-compare.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 
@@ -209,6 +210,8 @@
           <div class="dataset-actions">
             <span class="status-tag status-success"><span class="status-dot"></span> Profile complete</span>
             <button class="button button-secondary button-small" id="saveProfileButton" type="button" aria-expanded="false" aria-controls="savePanel">Save profile</button>
+            <button class="button button-secondary button-small" id="compareButton" type="button" title="Choose a saved profile: it becomes the baseline, the profile on screen is current">Compare...</button>
+            <input id="compareInput" class="visually-hidden" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true">
             <button class="button button-secondary button-small" id="exportExcelButton" type="button">Export to Excel</button>
             <button class="button button-secondary button-small" id="newFileButton" type="button">＋ New dataset</button>
           </div>
@@ -234,21 +237,42 @@
         <div class="metrics-grid">
           <article class="metric-card">
             <div class="metric-top"><span>Total rows</span><span class="metric-icon violet">↔</span></div>
-            <div class="metric-value" id="totalRows">—</div><div class="metric-foot" id="totalRowsFoot">Records in dataset</div>
+            <div class="metric-value" id="totalRows">—</div><div class="metric-delta hidden" id="totalRowsDelta"></div><div class="metric-foot" id="totalRowsFoot">Records in dataset</div>
           </article>
           <article class="metric-card">
             <div class="metric-top"><span>Total columns</span><span class="metric-icon blue">▤</span></div>
-            <div class="metric-value" id="totalColumns">—</div><div class="metric-foot">Fields discovered</div>
+            <div class="metric-value" id="totalColumns">—</div><div class="metric-delta hidden" id="totalColumnsDelta"></div><div class="metric-foot">Fields discovered</div>
           </article>
           <article class="metric-card">
             <div class="metric-top"><span>Dataset completeness</span><span class="metric-icon green">✓</span></div>
-            <div class="metric-value" id="overallCompleteness">—</div><div class="metric-foot" id="completenessFoot">Based on available null statistics</div>
+            <div class="metric-value" id="overallCompleteness">—</div><div class="metric-delta hidden" id="overallCompletenessDelta"></div><div class="metric-foot" id="completenessFoot">Based on available null statistics</div>
           </article>
           <article class="metric-card">
             <div class="metric-top"><span>Columns with missing values</span><span class="metric-icon amber">!</span></div>
-            <div class="metric-value" id="columnsWithNulls">—</div><div class="metric-foot">Fields with one or more nulls</div>
+            <div class="metric-value" id="columnsWithNulls">—</div><div class="metric-delta hidden" id="columnsWithNullsDelta"></div><div class="metric-foot">Fields with one or more nulls</div>
           </article>
         </div>
+
+        <section class="panel changes-panel hidden" id="changesPanel" aria-labelledby="changesVerdict">
+          <div class="key-panel-top">
+            <div class="section-kicker">CHANGES SINCE BASELINE</div>
+            <button class="button button-secondary button-small" id="clearComparisonButton" type="button">Clear comparison</button>
+          </div>
+          <h3 class="key-headline" id="changesVerdict"></h3>
+          <p class="changes-scope">Compares profiles, not individual records.</p>
+          <div class="changes-strip" id="changesStrip"></div>
+          <p class="changes-warning hidden" id="changesWarning" role="alert"></p>
+          <fieldset class="changes-filter">
+            <legend class="visually-hidden">Show</legend>
+            <label><input type="radio" name="changesFilter" value="significant"> Significant</label>
+            <label><input type="radio" name="changesFilter" value="all" checked> All</label>
+          </fieldset>
+          <div class="changes-body" id="changesBody"></div>
+          <details class="changes-rated" id="changesRated">
+            <summary>How changes are rated</summary>
+            <table class="key-repeats" id="changesRatedTable"></table>
+          </details>
+        </section>
 
         <section class="panel key-panel hidden" id="keyPanel" aria-labelledby="keyHeadline">
           <div class="key-panel-top">
@@ -295,8 +319,8 @@
             </div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Column</th><th>Data type</th><th>Nulls</th><th>Distinct</th><th>Completeness</th><th></th></tr></thead>
-                <tbody id="columnsTable"><tr><td colspan="6" class="empty-state">Upload a dataset to view its columns.</td></tr></tbody>
+                <thead><tr><th>Column</th><th>Data type</th><th>Nulls</th><th>Distinct</th><th>Completeness</th><th>Change</th><th></th></tr></thead>
+                <tbody id="columnsTable"><tr><td colspan="7" class="empty-state">Upload a dataset to view its columns.</td></tr></tbody>
               </table>
             </div>
             <div class="table-footer"><span id="explorerMessage" role="status">No dataset loaded.</span><span>Column-level view</span></div>

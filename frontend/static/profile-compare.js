@@ -595,13 +595,73 @@
     };
   }
 
+  // ---------------------------------------------------------------- panel helpers
+
+  // "+12,430 (+1.04%)" under a metric card; "" when either side is unknown.
+  function deltaText(before, after) {
+    if (typeof before !== "number" || typeof after !== "number") return "";
+    if (before === after) return "no change";
+    const diff = after - before;
+    return before === 0 ? signed(diff) : `${signed(diff)} (${signed(diff / before * 100)}%)`;
+  }
+
+  // "-4.5 pp" for a percentage metric.
+  function pointsDeltaText(before, after) {
+    if (typeof before !== "number" || typeof after !== "number") return "";
+    return round2(after) === round2(before) ? "no change" : pp(after - before);
+  }
+
+  // "Completeness dropped: 100% to 90% (-10 pp)"
+  function changeDetail(change) {
+    let text = change.check;
+    const from = String(change.baseline);
+    const to = String(change.current);
+    if (from && to) text += `: ${from} to ${to}`;
+    else if (to) text += `: ${to}`;
+    else if (from) text += `: ${from}`;
+    if (change.change) {
+      if (!from && !to) text += `: ${change.change}`;
+      else text += change.change.includes("(") ? `, ${change.change}` : ` (${change.change})`;
+    }
+    return text;
+  }
+
+  function changeLine(change) {
+    return change.column ? `${change.column} - ${changeDetail(change)}` : changeDetail(change);
+  }
+
+  // The panel's sections, in area order, without empty ones. filter: "significant" or "all".
+  function sections(result, filter) {
+    return AREAS.map(([area, title]) => ({
+      area, title,
+      changes: result.changes.filter((c) => c.area === area && (filter === "all" || c.level === "significant")),
+    })).filter((section) => section.changes.length);
+  }
+
+  // The explorer's "Change" chip for one column: null when nothing significant or notable.
+  function columnChip(result, name) {
+    const entry = result && result.by_column[name];
+    if (!entry) return null;
+    const rated = entry.changes.filter((c) => c.level !== "info");
+    if (!rated.length) return null;
+    const level = rated.some((c) => c.level === "significant") ? "significant" : "notable";
+    return {
+      level,
+      text: level === "significant" ? "Significant" : "Notable",
+      title: rated.map(changeDetail).join("\n"),
+    };
+  }
+
   function sameSetMapped(baseColumns, currColumns, toCurrent) {
     const mapped = (baseColumns || []).map((name) => toCurrent.get(name) || name);
     const curr = currColumns || [];
     return mapped.length === curr.length && mapped.every((name) => curr.includes(name));
   }
 
-  const api = { COMPARE_THRESHOLDS, AREAS, LEVELS, thresholdRows, compare };
+  const api = {
+    COMPARE_THRESHOLDS, AREAS, LEVELS, thresholdRows, compare,
+    deltaText, pointsDeltaText, changeDetail, changeLine, sections, columnChip,
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileCompare = api;
 })(typeof window !== "undefined" ? window : this);
