@@ -31,10 +31,10 @@
     "numeric_min", "numeric_max", "numeric_median", "numeric_q1", "numeric_q3", "date_min", "date_max",
   ];
   // Removed from identity and name-like columns even with "Include values".
-  // placeholder_values stay: they come from the fixed placeholder list (NA, NULL, ...).
+  // placeholder_values go too (a placeholder list may hold dummy values); the count stays.
   // Format masks (top_patterns) stay: letters and digits are replaced by A, a and 9.
   const WITHHELD_FIELDS = [
-    "top_values", "punctuation_variant_groups", "flag_other_values",
+    "top_values", "placeholder_values", "punctuation_variant_groups", "flag_other_values",
     "date_min", "date_max",
     "numeric_min", "numeric_max", "numeric_mean", "numeric_median", "numeric_q1", "numeric_q3",
   ];

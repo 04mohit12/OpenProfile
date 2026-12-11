@@ -29,7 +29,7 @@
 
   // ---------------------------------------------------------------- comments
   // A few plain sentences: what the column holds and what needs attention.
-  function comment(c, totalRows) {
+  function comment(c, totalRows, policy) {
     const s = [];
     const missing = (c.null_count || 0) + (c.blank_count || 0);
     if (c.is_empty) return "Empty: no value in any row.";
@@ -69,7 +69,10 @@
     }
     if (c.placeholder_count) {
       const examples = (c.placeholder_values || []).slice(0, 3).map((p) => p.value).join(", ");
-      s.push(`${plural(c.placeholder_count, "placeholder value", "placeholder values")} (${examples}) should be treated as missing.`);
+      const what = plural(c.placeholder_count, "placeholder value", "placeholder values");
+      const note = withheldNote(String(c.name ?? c.column_name ?? ""), "placeholder_values", policy);
+      s.push(examples ? `${what} (${examples}) should be treated as missing.`
+        : `${what} should be treated as missing${note ? `; values ${note}` : ""}.`);
     }
     if (c.leading_trailing_space_count) s.push(`${plural(c.leading_trailing_space_count, "value has", "values have")} leading or trailing spaces.`);
     if (c.double_space_count) s.push(`${plural(c.double_space_count, "value has", "values have")} repeated spaces inside.`);
@@ -89,7 +92,9 @@
     // In a column of dates, "-" and "/" are separators, not data problems.
     if (c.flag_pair && c.flag_other_count) {
       const examples = (c.flag_other_values || []).slice(0, 3).map((v) => `${v.value} ${n(v.count)}`).join(", ");
-      s.push(`Flag column (${c.flag_pair}): ${plural(c.flag_other_count, "value is", "values are")} something else (${examples}).`);
+      const note = withheldNote(String(c.name ?? c.column_name ?? ""), "flag_other_values", policy);
+      s.push(`Flag column (${c.flag_pair}): ${plural(c.flag_other_count, "value is", "values are")} something else` +
+        (examples ? ` (${examples}).` : note ? `; values ${note}.` : "."));
     }
     if (c.special_character_count && !(c.date_format_mix || []).length) s.push(`${plural(c.special_character_count, "value contains", "values contain")} special characters.`);
     const cases = [[c.uppercase_count, "upper"], [c.lowercase_count, "lower"], [c.mixed_case_count, "mixed"]].filter(([k]) => k);
@@ -147,7 +152,9 @@
     add("Hidden characters (not removed by TRIM)",
       `Line breaks: ${n(c.line_break_count)}\nNon-breaking spaces: ${n(c.non_breaking_space_count)}\nZero-width characters: ${n(c.zero_width_count)}`);
     if (c.placeholder_count) {
-      add("Placeholder values (NA, NULL, -, ...)", valueLines(c.placeholder_values, "value", 0, show));
+      add("Placeholder values (NA, NULL, -, ...)", Array.isArray(c.placeholder_values)
+        ? valueLines(c.placeholder_values, "value", 0, show)
+        : withheldNote(String(c.name ?? c.column_name ?? ""), "placeholder_values", policy) || n(c.placeholder_count));
     }
     if (c.case_variant_count || c.punctuation_variant_count || c.whitespace_variant_count) {
       add("Variants (spaces / case / punctuation)", [
@@ -391,7 +398,7 @@
         has(c.cleaned_max_length) ? c.cleaned_max_length : "",
         has(c.cleaned_min_length) ? c.cleaned_min_length : "",
         has(c.cleaned_avg_length) ? c.cleaned_avg_length : "",
-        comment(c, totalRows),
+        comment(c, totalRows, options.valuesPolicy),
       ]);
       for (const [label, result] of checks(c, totalRows, show, options.valuesPolicy)) rows.push([name, label, result]);
       for (const [label, result] of relationshipLines(profile.relationships, name, show, options.valuesPolicy)) {

@@ -1927,7 +1927,7 @@ function showColumnDetails(column) {
   // The same narrative as the Comments column of the Excel export.
   if (el.detailComment) {
     const text = column.raw && window.OpenProfileExport
-      ? OpenProfileExport.comment(column.raw, Number(state.profile?.total_rows) || 0)
+      ? OpenProfileExport.comment(column.raw, Number(state.profile?.total_rows) || 0, state.savedProfile?.values_policy)
       : "";
     el.detailComment.textContent = text;
     el.detailComment.classList.toggle("hidden", !text);
@@ -2191,10 +2191,11 @@ function renderTextQuality(column) {
     );
   };
 
+  // A saved profile may withhold the values but keep the count.
   const placeholderDetail = tq.placeholderValues
     .slice(0, 6)
     .map(item => `${item.value} \u00d7${formatNumber(item.count)}`)
-    .join(", ");
+    .join(", ") || (tq.placeholder ? withheldText(column, "placeholder_values") || "" : "");
 
   issue("Placeholder values", tq.placeholder, placeholderDetail);
   issue("Leading or trailing spaces", tq.leadingTrailing);

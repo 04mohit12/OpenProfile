@@ -233,6 +233,22 @@ def test_saved_profile_withholds_mrn_values(mode):
 
 
 @needs_node
+@pytest.mark.parametrize("mode", ["include_values", "counts_only"])
+def test_withheld_columns_keep_no_placeholder_values(mode):
+    profile = mdm_profile()
+    profile["columns"].append(column("mrn", "Code"))
+    saved = save(profile, mode)
+    cols = by_name(saved)
+    for name in ["doctor_name", "FirstName", "email", "mobile", "pan_no", "mrn"]:
+        assert name in saved["values_policy"]["withheld_columns"]
+        assert "placeholder_values" not in cols[name], name
+        assert cols[name]["placeholder_count"] == 1, name
+    assert "placeholder_values" in saved["values_policy"]["removed_fields"]
+    # Other columns: kept with "Include values", removed with "Counts only".
+    assert ("placeholder_values" in cols["state"]) == (mode == "include_values")
+
+
+@needs_node
 def test_withheld_columns_lose_values_but_keep_counts():
     cols = by_name(save(mdm_profile()))
     for name in ["doctor_name", "FirstName", "email", "mobile", "pan_no"]:
@@ -243,7 +259,7 @@ def test_withheld_columns_lose_values_but_keep_counts():
             assert field not in c, (name, field)
         assert c["null_count"] == 2 and c["distinct_count"] == 4 and c["completeness_percentage"] == 97.0
         assert c["top_patterns"][0]["pattern"] == "Aaaa"       # masks hold no letters or digits
-        assert c["placeholder_values"] == [{"value": "NA", "count": 1}]   # fixed placeholder list
+        assert "placeholder_values" not in c and c["placeholder_count"] == 1   # count kept, values withheld
     assert cols["email"]["validity_percentage"] == 99.1
 
 

@@ -85,7 +85,8 @@ def synthetic_profile():
     relationship and a near key."""
     columns = [
         column("mdm_id", "Identifier", 300, top_patterns=[{"pattern": "A99999", "count": 600, "percentage": 100.0}]),
-        column("pan", "PAN", 301, validation_type="PAN", validity_percentage=100.0, valid_count=600, invalid_count=0),
+        column("pan", "PAN", 301, validation_type="PAN", validity_percentage=100.0, valid_count=600, invalid_count=0,
+               text_checked_count=600),
         column("doctor_name", "Text", 300),
         column("state", "Text", 5),
         column("city", "Text", 15),
@@ -372,3 +373,25 @@ def test_compare_with_a_counts_only_baseline_lists_ranges_as_not_compared():
     assert skipped[("fee", "Numeric range")] == "values not saved in the baseline (counts only)"
     assert skipped[("registered_on", "Latest date")] == "values not saved in the baseline (counts only)"
     assert "Not compared" in "\n".join(result["texts"])
+
+
+# --- 6. Placeholder values of withheld columns -------------------------------------------------------
+
+IDENTITY_NOTE = "withheld (identity column)"
+
+
+@pytest.mark.parametrize("mode", ["include_values", "counts_only"])
+def test_withheld_placeholder_values_are_explained(mode):
+    saved = save_with_store(synthetic_profile(), mode)
+    pan = {c["name"]: c for c in saved["profile"]["columns"]}["pan"]
+    assert "placeholder_values" not in pan and pan["placeholder_count"] == 1
+    result = open_saved(saved)
+    assert_no_errors(result)
+    assert IDENTITY_NOTE in result["inspected"]["pan"]["textQualityList"].lower()
+    comments = [c for c in result["cells"] if "placeholder value" in c]
+    assert any(f"1 placeholder value should be treated as missing; values {IDENTITY_NOTE}." in c for c in comments)
+    assert not any("()" in c for c in comments)
+    cells = result["cells"]
+    label = "Placeholder values (NA, NULL, -, ...)"
+    pan_row = [cells[i + 2] for i in range(len(cells) - 2) if cells[i] == "pan" and cells[i + 1] == label]
+    assert pan_row == [IDENTITY_NOTE]

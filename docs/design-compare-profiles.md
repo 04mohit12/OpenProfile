@@ -50,7 +50,7 @@ File name: `<file stem>_profile.json`.
     |---|---|---|---|
     | Counts and percentages (nulls, blanks, distinct, duplicates, validity, future/dummy dates, outlier and invalid counts) | kept | kept | kept |
     | Format masks (`top_patterns`), length distribution and min/max/avg length, year distribution, date format | kept | kept | kept |
-    | Placeholder values (fixed list NA, NULL, ...) | kept with Include values, removed with Counts only | kept | removed |
+    | Placeholder values (fixed list NA, NULL, ...); the placeholder count always stays | removed | kept | removed |
     | Top values, punctuation variant groups, flag other values | removed | kept | removed |
     | Numeric mean, standard deviation, IQR | mean removed; stddev and IQR kept | kept | kept |
     | Numeric min, max, median, Q1, Q3; date min/max | removed | kept | removed |

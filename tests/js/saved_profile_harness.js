@@ -177,6 +177,7 @@ function walk(node, out) {
 // Inspector cards whose text is captured per column (only while their section is shown).
 const INSPECTOR_CARDS = [
   ["dateSection", ["dateMin", "dateMax", "dateFormat", "dateChecks"]],
+  ["textQualitySection", ["textQualityList"]],
   ["numericStatsSection", ["numericMin", "numericMax", "numericMean", "numericMedian", "numericStddev",
     "numericQ1", "numericQ3", "numericIqr", "numericOutlierCount", "numericInvalidCount"]],
 ];
