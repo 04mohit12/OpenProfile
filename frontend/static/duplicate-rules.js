@@ -8,6 +8,7 @@
 // OpenProfileDuplicates.normMobile / normEmail / normPan / normPin / normSpec / normId
 // OpenProfileDuplicates.gradePair(features) -> { base, grade }; pairReason(...) -> plain words
 // OpenProfileDuplicates.buildGroups(edges, ids, options) -> { groups, large, summary, messages }
+// OpenProfileDuplicates.checkOverMerges(sizes, pairs, column) -> { flagged, over_limit, summary, messages }
 (function (root) {
   "use strict";
 
@@ -286,10 +287,82 @@
     return { groups, large, summary, messages };
   }
 
+  // ---------------------------------------------------------------- over-merges
+
+  const OVERMERGE_REASONS = [
+    ["diff_pan", "different PAN"], ["diff_mob", "different mobile"],
+    ["diff_email", "different email"], ["diff_spec", "different specialty"],
+  ];
+
+  // Rows under one ID are linked when the PANs are not different and the
+  // names are similar, initials match, or a PAN, mobile or email is shared.
+  function supportsSameRecord(f) {
+    return !f.diff_pan && (f.jw >= limit("name_similar").min || f.initials || f.same_pan || f.same_mob || f.same_email);
+  }
+
+  const contradicts = (f) => f.diff_pan || f.diff_mob || f.diff_email || f.diff_spec;
+
+  function overLimitMessage(n, column) {
+    const max = limit("overmerge_rows").max;
+    const noun = column ? (n === 1 ? column : `${column}s`) : (n === 1 ? "ID" : "IDs");
+    return `${n} ${noun} ${n === 1 ? "has" : "have"} more than ${max} rows - not compared, check by hand`;
+  }
+
+  // sizes: [{ id, rows }] for every ID on 2 or more rows (empty IDs are skipped).
+  // pairs: features of every pair of rows within the IDs in the overmerge_rows
+  // range, with { id, a, b }. An ID whose rows fall into 2 or more unlinked
+  // parts is flagged; IDs over the range are listed, not compared.
+  function checkOverMerges(sizes, pairs, column) {
+    const range = limit("overmerge_rows");
+    const inRange = new Set(), overLimit = [];
+    for (const s of sizes) {
+      if (s.id === null || s.id === undefined || s.rows < range.min) continue;
+      if (s.rows > range.max) overLimit.push({ id: s.id, rows: s.rows });
+      else inRange.add(s.id);
+    }
+    overLimit.sort((x, y) => y.rows - x.rows || String(x.id).localeCompare(String(y.id)));
+
+    const byId = new Map();
+    for (const f of pairs) {
+      if (!inRange.has(f.id)) continue;
+      if (!byId.has(f.id)) byId.set(f.id, []);
+      byId.get(f.id).push(f);
+    }
+    const summary = { checked: inRange.size, flagged: 0, strong: 0, possible: 0, rows: 0, reasons: {}, over_limit: overLimit.length };
+    const flagged = [];
+    for (const [id, list] of byId) {
+      const uf = unionFind();
+      for (const f of list) { uf.find(f.a); uf.find(f.b); if (supportsSameRecord(f)) uf.join(f.a, f.b); }
+      const members = uf.members().sort((x, y) => x - y);
+      const parts = uf.parts(members).map((p) => p.sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]);
+      if (parts.length < 2) continue;
+      const cross = list.filter((f) => uf.find(f.a) !== uf.find(f.b));
+      const strong = cross.some((f) => f.diff_pan || (contradicts(f) && !f.shared_word));
+      const keys = OVERMERGE_REASONS.filter(([k]) => cross.some((f) => f[k])).map(([k]) => k);
+      const word = (cross.find((f) => f.shared_word) || {}).shared_word || null;
+      if (word) keys.push("shared_word");
+      if (!cross.some(contradicts)) keys.push("nothing_to_compare");
+      const said = OVERMERGE_REASONS.filter(([k]) => keys.includes(k)).map(([, s]) => s);
+      let reason = said.length ? said.join(", ") : "nothing else to compare";
+      if (word) reason += `; one name word in common (${word}): may be a name change`;
+      const grade = strong ? "strong" : "possible";
+      flagged.push({ id, rows: members, parts, grade, reasons: keys, reason });
+      summary.flagged += 1;
+      summary[grade] += 1;
+      summary.rows += members.length;
+      for (const k of keys) summary.reasons[k] = (summary.reasons[k] || 0) + 1;
+    }
+    flagged.sort((x, y) => (x.grade === y.grade ? 0 : x.grade === "strong" ? -1 : 1)
+      || String(x.id).localeCompare(String(y.id)));
+    const messages = overLimit.length ? [overLimitMessage(overLimit.length, column)] : [];
+    return { flagged, over_limit: overLimit, summary, messages };
+  }
+
   const api = {
     DUPLICATE_THRESHOLDS, TITLES, EMPTY_IDS, PLACEHOLDER_EMAIL_WORDS, limit, thresholdRows,
     nameWords, normName, normMobile, normEmail, normPan, normPin, normSpec, normId,
     initialsMatch, specialtyDiffers, gradePair, groupedGrades, pairReason, unionFind, buildGroups,
+    supportsSameRecord, checkOverMerges, overLimitMessage,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileDuplicates = api;

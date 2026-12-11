@@ -393,6 +393,125 @@ def test_group_cap_follows_its_constant():
     assert groups(e, thresholds={"group_cap": {"rows": 10}})["summary"]["split_groups"] == 1
 
 
+# ---------------------------------------------------------------- over-merges
+
+def link(id_, a, b, **f):
+    base = {"id": id_, "a": a, "b": b, "jw": 0.5, "initials": False, "same_pan": False, "diff_pan": False,
+            "same_mob": False, "same_email": False, "diff_mob": False, "diff_email": False,
+            "diff_spec": False, "shared_word": None}
+    base.update(f)
+    return base
+
+
+def overmerge(sizes, pairs, column=None, thresholds=None):
+    return run("return D.checkOverMerges(p.sizes, p.pairs, p.column);",
+               {"sizes": sizes, "pairs": pairs, "column": column, "thresholds": thresholds})
+
+
+def test_overmerge_cases_p_to_t():
+    sizes = [{"id": i, "rows": 2} for i in ["F1300", "F1310", "F1320", "F1340"]] + [{"id": "F1330", "rows": 3}]
+    pairs = [
+        # P: different people, different mobile and specialty, no common word
+        link("F1300", 47, 48, jw=0.51, diff_mob=True, diff_spec=True),
+        # Q: one word in common, nothing else to compare
+        link("F1310", 49, 50, jw=0.698, shared_word="RITU"),
+        # R: same name, different PANs
+        link("F1320", 51, 52, jw=1.0, diff_pan=True),
+        # S: two Manoj Tiwari rows (same mobile) and Pooja Saxena
+        link("F1330", 53, 54, jw=1.0, same_mob=True),
+        link("F1330", 53, 55, jw=0.45, diff_mob=True, diff_spec=True),
+        link("F1330", 54, 55, jw=0.45, diff_mob=True, diff_spec=True),
+        # T: correct merge, initials and same email
+        link("F1340", 56, 57, jw=0.8, initials=True, same_email=True),
+    ]
+    got = overmerge(sizes, pairs)
+    flagged = {f["id"]: f for f in got["flagged"]}
+    assert set(flagged) == {"F1300", "F1310", "F1320", "F1330"}
+    assert {i: f["grade"] for i, f in flagged.items()} == {
+        "F1300": "strong", "F1310": "possible", "F1320": "strong", "F1330": "strong"}
+    assert flagged["F1330"]["parts"] == [[53, 54], [55]]
+    assert flagged["F1330"]["rows"] == [53, 54, 55]
+    s = got["summary"]
+    assert (s["checked"], s["flagged"], s["strong"], s["possible"], s["rows"]) == (5, 4, 3, 1, 9)
+    assert s["reasons"] == {"diff_mob": 2, "diff_spec": 2, "diff_pan": 1, "shared_word": 1, "nothing_to_compare": 1}
+    assert (s["over_limit"], got["over_limit"], got["messages"]) == (0, [], [])
+    assert [f["id"] for f in got["flagged"]] == ["F1300", "F1320", "F1330", "F1310"]   # strong first
+    assert flagged["F1310"]["reason"] == "nothing else to compare; one name word in common (RITU): may be a name change"
+    assert flagged["F1300"]["reason"] == "different mobile, different specialty"
+    assert flagged["F1320"]["reason"] == "different PAN"
+
+
+def test_overmerge_chain_makes_one_part():
+    pairs = [link("X", 1, 2, same_mob=True), link("X", 2, 3, same_email=True), link("X", 1, 3, diff_mob=True)]
+    assert overmerge([{"id": "X", "rows": 3}], pairs)["flagged"] == []
+
+
+def test_overmerge_row_with_nothing_to_compare_is_its_own_part():
+    pairs = [link("X", 1, 2, jw=1.0, same_mob=True), link("X", 1, 3, jw=0.0), link("X", 2, 3, jw=0.0)]
+    got = overmerge([{"id": "X", "rows": 3}], pairs)
+    assert [(f["parts"], f["grade"]) for f in got["flagged"]] == [([[1, 2], [3]], "possible")]
+
+
+def test_overmerge_similar_name_initials_or_contact_support_a_pair():
+    for f in [{"jw": 0.92}, {"initials": True}, {"same_pan": True}, {"same_mob": True}, {"same_email": True}]:
+        assert overmerge([{"id": "X", "rows": 2}], [link("X", 1, 2, **f)])["flagged"] == [], f
+    assert len(overmerge([{"id": "X", "rows": 2}], [link("X", 1, 2, jw=0.919)])["flagged"]) == 1
+    # a different PAN is never support, even with the same name and mobile
+    got = overmerge([{"id": "X", "rows": 2}], [link("X", 1, 2, jw=1.0, same_mob=True, diff_pan=True)])
+    assert got["flagged"][0]["grade"] == "strong"
+
+
+def test_overmerge_contradiction_with_a_shared_word_is_possible():
+    got = overmerge([{"id": "X", "rows": 2}], [link("X", 1, 2, jw=0.7, diff_mob=True, shared_word="RITU")])
+    assert got["flagged"][0]["grade"] == "possible"
+
+
+def big_id(id_, rows, start=1):
+    """An ID of `rows` rows in two unlinked halves (similar names inside each half)."""
+    members = list(range(start, start + rows))
+    half = set(members[: rows // 2])
+    return [link(id_, a, b, jw=0.95 if ((a in half) == (b in half)) else 0.3)
+            for i, a in enumerate(members) for b in members[i + 1:]]
+
+
+def test_overmerge_50_rows_compared_51_listed():
+    sizes = [{"id": "F50", "rows": 50}, {"id": "F51", "rows": 51}]
+    got = overmerge(sizes, big_id("F50", 50))
+    assert [f["id"] for f in got["flagged"]] == ["F50"]
+    assert [len(p) for p in got["flagged"][0]["parts"]] == [25, 25]
+    assert got["summary"]["checked"] == 1
+    assert got["summary"]["over_limit"] == 1
+    assert got["over_limit"] == [{"id": "F51", "rows": 51}]
+    assert got["messages"] == ["1 ID has more than 50 rows - not compared, check by hand"]
+
+
+def test_overmerge_ids_over_50_rows_largest_first_with_the_column_name():
+    sizes = [{"id": "F9001", "rows": 51}, {"id": "F9002", "rows": 64}, {"id": "F9003", "rows": 2}]
+    got = overmerge(sizes, [link("F9003", 1, 2, same_mob=True)], column="finalmdmid")
+    assert got["over_limit"] == [{"id": "F9002", "rows": 64}, {"id": "F9001", "rows": 51}]
+    assert got["messages"] == ["2 finalmdmids have more than 50 rows - not compared, check by hand"]
+    assert got["summary"]["checked"] == 1
+
+
+def test_overmerge_pairs_outside_the_range_are_ignored():
+    # The engine should not send them; if it does, they are not compared.
+    got = overmerge([{"id": "F51", "rows": 51}], [link("F51", 1, 2, jw=0.1)])
+    assert got["flagged"] == [] and got["summary"]["checked"] == 0
+
+
+def test_overmerge_empty_id_is_skipped():
+    got = overmerge([{"id": None, "rows": 60}, {"id": None, "rows": 2}], [link(None, 1, 2)])
+    assert got["summary"]["checked"] == 0 and got["over_limit"] == [] and got["flagged"] == []
+
+
+def test_overmerge_range_follows_its_constant():
+    sizes = [{"id": "F50", "rows": 50}]
+    got = overmerge(sizes, big_id("F50", 50), thresholds={"overmerge_rows": {"max": 49}})
+    assert got["flagged"] == []
+    assert got["over_limit"] == [{"id": "F50", "rows": 50}]
+    assert got["messages"] == ["1 ID has more than 49 rows - not compared, check by hand"]
+
+
 # ---------------------------------------------------------------- file hygiene
 
 def test_rules_file_is_ascii_and_crlf():
