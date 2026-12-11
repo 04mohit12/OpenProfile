@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up: duplicate candidates (synthetic data)</title>
+<!-- Static mock-up for docs/design-duplicate-candidates.md. Synthetic data only.
+     Uses the app's own stylesheet, so the tokens are the current ones. -->
+<link rel="stylesheet" href="../../frontend/static/styles.css">
+<style>
+  /* Proposed new rules: tokens only, so the dark theme follows. */
+  .mock-page { max-width: 1100px; margin: 0 auto; padding: var(--sp-6) var(--sp-5); }
+  .mock-banner { margin-bottom: var(--sp-4); padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--muted); font-size: var(--fs-sm); display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); }
+  .mock-caption { margin: var(--sp-6) 0 var(--sp-2); color: var(--muted); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; }
+  .dup-counts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+  .dup-count { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--sunken); min-width: 150px; }
+  .dup-count strong { display: block; font-size: var(--fs-xl); font-variant-numeric: tabular-nums; color: var(--text); }
+  .dup-count span { color: var(--muted); font-size: var(--fs-sm); }
+  .dup-count.is-finding { border-color: var(--warn-bar); background: var(--warn-bg); }
+  .dup-count.is-finding strong, .dup-count.is-finding span { color: var(--warn); }
+  .dup-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+  .dup-toolbar .spacer { flex: 1; }
+  .dup-filter { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius); overflow: hidden; }
+  .dup-filter button { border: 0; border-left: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2); font: inherit; font-size: var(--fs-sm); padding: 4px 10px; cursor: pointer; }
+  .dup-filter button:first-child { border-left: 0; }
+  .dup-filter button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  .dup-cluster { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+  .dup-cluster + .dup-cluster { margin-top: 6px; }
+  .dup-cluster > summary { cursor: pointer; padding: var(--sp-2) var(--sp-3); display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); }
+  .dup-cluster[open] > summary { border-bottom: 1px solid var(--border); }
+  .dup-body { padding: var(--sp-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+  .dup-body .key-repeats { display: block; overflow-x: auto; max-width: 100%; }
+  .grade { font-size: var(--fs-xs); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: var(--radius-sm); }
+  .grade-strong { background: var(--bad-bg); color: var(--bad); }
+  .grade-possible { background: var(--warn-bg); color: var(--warn); }
+  .mdm-tag { font-size: var(--fs-sm); color: var(--warn); font-weight: 600; }
+  .mdm-tag.is-merged { color: var(--ok); font-weight: 500; }
+  .dup-why { color: var(--text-2); font-size: var(--fs-sm); }
+  .dup-links { margin: 0; padding-left: var(--sp-5); color: var(--text-2); font-size: var(--fs-sm); display: grid; gap: 2px; }
+  .dup-links b { color: var(--text); font-weight: 600; }
+  .key-repeats td.match { background: var(--ok-bg); color: var(--ok); }
+  .dup-left-out { color: var(--text-2); font-size: var(--fs-sm); display: grid; gap: 2px; }
+  .dup-columns { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--sp-2) var(--sp-4); }
+  .dup-columns label { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--text-2); font-size: var(--fs-sm); }
+  .dup-columns select { min-width: 130px; }
+  .dup-privacy { color: var(--muted); font-size: var(--fs-sm); }
+  .dup-privacy.warn { color: var(--warn); font-weight: 600; }
+  .rel-note.warn { color: var(--warn); }
+  .warn-text { color: var(--warn); }
+  .grade-check { background: var(--sunken); color: var(--text-2); border: 1px solid var(--border); }
+  .dup-idpick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--sunken); font-size: var(--fs-sm); color: var(--text-2); }
+  .dup-idpick select { min-width: 150px; }
+  .dup-idpick .hint { color: var(--muted); }
+  .key-repeats td.clash { background: var(--bad-bg); color: var(--bad); }
+  .dup-sub { margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--border); display: grid; gap: var(--sp-3); }
+</style>
+</head>
+<body>
+<div class="mock-page">
+  <div class="mock-banner">
+    <span>Mock-up only, synthetic data (57 rows, 11 columns). Groups, grades and over-merges below are the prototype's real output on this file.</span>
+    <button class="button button-secondary button-small" id="themeToggle" type="button">Dark theme</button>
+  </div>
+
+  <div class="mock-caption">1. Results, below Column relationships (CSV in the browser)</div>
+  <section class="panel key-panel" aria-labelledby="dupHeadline">
+    <div class="key-panel-top">
+      <div class="section-kicker">POSSIBLE DUPLICATE RECORDS</div>
+      <span class="key-note">57 rows checked in 0.4 s &middot; name, mobile, email, PAN, PIN, specialty</span>
+    </div>
+    <h3 class="key-headline has-issue" id="dupHeadline">6 groups look like one doctor under different finalmdmids (13 rows); 4 finalmdmids may join different doctors</h3>
+    <div class="key-details">
+      <div class="dup-idpick">
+        <label for="idPick"><b>Compare against</b></label>
+        <select id="idPick"><option selected>finalmdmid</option><option>mdmid</option><option>(none)</option></select>
+        <span class="hint">suggested: finalmdmid looks like the merged ID (its name has "final"). mdmid is shown as a second column.</span>
+      </div>
+      <div class="dup-counts">
+        <div class="dup-count is-finding"><strong>6 groups</strong><span>under different finalmdmids (13 rows)</span></div>
+        <div class="dup-count is-finding"><strong>4 finalmdmids</strong><span>possible over-merges (9 rows)</span></div>
+        <div class="dup-count"><strong>3 groups</strong><span>already under one finalmdmid (6 rows)</span></div>
+        <div class="dup-count"><strong>1 PAN</strong><span>on two different names</span></div>
+        <div class="dup-count"><strong>2 pairs</strong><span>share a contact, names differ (not grouped)</span></div>
+      </div>
+
+      <table class="key-repeats" aria-label="Links by evidence">
+        <thead><tr><th>Evidence in the link</th><th class="num">Strong</th><th class="num">Possible</th></tr></thead>
+        <tbody>
+          <tr><td>Same PAN</td><td class="num">2</td><td class="num">0</td></tr>
+          <tr><td>Same mobile</td><td class="num">4</td><td class="num">3</td></tr>
+          <tr><td>Same email</td><td class="num">3</td><td class="num">0</td></tr>
+        </tbody>
+      </table>
+
+      <div class="dup-toolbar">
+        <div class="dup-filter" role="group" aria-label="Show">
+          <button type="button" aria-pressed="true">Different finalmdmids (6)</button>
+          <button type="button" aria-pressed="false">Already merged (3)</button>
+          <button type="button" aria-pressed="false">All (9)</button>
+        </div>
+        <div class="dup-filter" role="group" aria-label="Grade">
+          <button type="button" aria-pressed="true">Strong and possible</button>
+          <button type="button" aria-pressed="false">Strong only</button>
+        </div>
+        <span class="spacer"></span>
+        <button class="button button-secondary button-small" type="button" id="columnsButton" aria-expanded="false">Columns used</button>
+        <button class="button button-secondary button-small" type="button">Download duplicates sheet</button>
+      </div>
+
+      <div class="hidden" id="columnsPanel">
+        <div class="rel-section-title">Columns used (detected; change and run again)</div>
+        <div class="dup-columns">
+          <label>Name <select><option>doctor_name</option><option>(none)</option></select></label>
+          <label>Mobile <select><option>mobile</option><option>(none)</option></select></label>
+          <label>Email <select><option>email</option><option>(none)</option></select></label>
+          <label>PAN <select><option>pan</option><option>(none)</option></select></label>
+          <label>PIN / zip code <select><option>pincode</option><option>(none)</option></select></label>
+          <label>Compare against (ID) <select><option>finalmdmid (suggested)</option><option>mdmid</option><option>(none)</option></select></label>
+          <label>Specialty (lowers the grade) <select><option>speciality</option><option>(none)</option></select></label>
+          <label>City, state (shown only) <select><option>city, state</option><option>(none)</option></select></label>
+          <label>Address (optional) <select><option>(none)</option><option>address</option></select></label>
+        </div>
+        <div><button class="button button-primary button-small" type="button">Find duplicates again</button></div>
+      </div>
+
+      <div>
+        <details class="dup-cluster" open>
+          <summary><span class="grade grade-strong">Strong</span><b>3 rows</b><span class="mdm-tag">3 different finalmdmids</span>
+            <span class="dup-why">same PAN, same email, same mobile, initials match</span></summary>
+          <div class="dup-body">
+            <table class="key-repeats">
+              <thead><tr><th>Row</th><th>finalmdmid</th><th>mdmid</th><th>doctor_name</th><th>mobile</th><th>email</th><th>pan</th><th>pincode</th><th>speciality</th></tr></thead>
+              <tbody>
+                <tr><td class="num">1</td><td>F1001</td><td>M1001</td><td>Dr. Rajesh Kumar Sharma</td><td class="match">9876501234</td><td class="match">rk.sharma@clinicmail.in</td><td class="match">ABCPS1234K</td><td class="match">400053</td><td class="match">Cardiology</td></tr>
+                <tr><td class="num">2</td><td>F1014</td><td>M1014</td><td>DR R.K. SHARMA</td><td class="match">+91 98765 01234</td><td></td><td></td><td class="match">400053</td><td class="match">Cardiology</td></tr>
+                <tr><td class="num">3</td><td>F1027</td><td>M1027</td><td>Sharma Rajesh Kumar</td><td></td><td class="match">RK.Sharma@ClinicMail.in</td><td class="match">ABCPS1234K</td><td class="match">400053</td><td class="match">Cardiologist</td></tr>
+              </tbody>
+            </table>
+            <ul class="dup-links">
+              <li><b>Rows 1 and 2 (strong):</b> initials match (R K SHARMA fits RAJESH KUMAR SHARMA), same mobile once +91 and spaces are removed, same PIN.</li>
+              <li><b>Rows 1 and 3 (strong):</b> same PAN, same name in a different word order, same email (case differs), same PIN. Cardiology / Cardiologist count as the same specialty (0.93).</li>
+            </ul>
+          </div>
+        </details>
+
+        <details class="dup-cluster">
+          <summary><span class="grade grade-strong">Strong</span><b>2 rows</b><span class="mdm-tag">2 different finalmdmids</span>
+            <span class="dup-why">name similarity 0.99, same mobile, same email, same PIN</span></summary>
+        </details>
+
+        <details class="dup-cluster">
+          <summary><span class="grade grade-strong">Strong</span><b>2 rows</b><span class="mdm-tag">2 different finalmdmids</span>
+            <span class="dup-why">same PAN, name similarity 0.94 (MOHAMMED / MOHD), same PIN</span></summary>
+        </details>
+
+        <details class="dup-cluster" open>
+          <summary><span class="grade grade-possible">Possible</span><b>2 rows</b><span class="mdm-tag">2 different finalmdmids</span>
+            <span class="dup-why">name similarity 0.96 (RAJESH / RAKESH), same mobile, same PIN</span></summary>
+          <div class="dup-body">
+            <table class="key-repeats">
+              <thead><tr><th>Row</th><th>finalmdmid</th><th>doctor_name</th><th>mobile</th><th>pincode</th><th>speciality</th></tr></thead>
+              <tbody>
+                <tr><td class="num">37</td><td>F1120</td><td>Dr. Rajesh Sharma</td><td class="match">9822033441</td><td class="match">411038</td><td class="match">General Physician</td></tr>
+                <tr><td class="num">38</td><td>F1121</td><td>Dr. Rakesh Sharma</td><td class="match">9822033441</td><td class="match">411038</td><td class="match">General Physician</td></tr>
+              </tbody>
+            </table>
+            <p class="rel-note">Possible, not strong: the names are one letter apart (similarity 0.96, at least 0.92) and only one contact detail matches. This may be a typo, or two doctors sharing a clinic mobile. Check before merging.</p>
+          </div>
+        </details>
+
+        <details class="dup-cluster">
+          <summary><span class="grade grade-possible">Possible</span><b>2 rows</b><span class="mdm-tag">2 different finalmdmids</span>
+            <span class="dup-why">name similarity 0.94 (ANITHA / ANITA), same mobile, same PIN</span></summary>
+        </details>
+
+        <details class="dup-cluster" open>
+          <summary><span class="grade grade-possible">Possible</span><b>2 rows</b><span class="mdm-tag">2 different finalmdmids</span>
+            <span class="dup-why">same name, same mobile, same PIN; <b>different specialty</b> (lowered from strong)</span></summary>
+          <div class="dup-body">
+            <table class="key-repeats">
+              <thead><tr><th>Row</th><th>finalmdmid</th><th>doctor_name</th><th>mobile</th><th>pincode</th><th>speciality</th></tr></thead>
+              <tbody>
+                <tr><td class="num">43</td><td>F1150</td><td>Dr. Kiran Rao</td><td class="match">9886012777</td><td class="match">560011</td><td class="clash">Cardiology</td></tr>
+                <tr><td class="num">44</td><td>F1151</td><td>Dr. Kiran Rao</td><td class="match">9886012777</td><td class="match">560011</td><td class="clash">Dermatology</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+
+        <details class="dup-cluster">
+          <summary><span class="grade grade-strong">Strong</span><b>2 rows</b><span class="mdm-tag is-merged">already under one finalmdmid (F1002; mdmids M1002, M1015)</span>
+            <span class="dup-why">same name, same mobile (leading 0 removed), same PIN</span></summary>
+        </details>
+      </div>
+
+      <details class="rel-tendencies" open>
+        <summary>Share a contact, but the names differ: may be family or colleagues (2 pairs, not grouped)</summary>
+        <div class="dup-left-out">
+          <div>Dr. Anil Mehta / Dr. Sunita Mehta, rows 39 and 40: same email, same PIN, name similarity 0.62. Different specialty.</div>
+          <div>Dr. Suresh Nair / Dr. Ramesh Nair, rows 22 and 23: same mobile, same PIN, name similarity 0.91 (below 0.92).</div>
+          <div><label><input type="checkbox"> Include these in groups</label> (a clinic of several doctors would then become one group)</div>
+        </div>
+      </details>
+      <details class="rel-tendencies" open>
+        <summary>PAN on different names (1 PAN, not grouped)</summary>
+        <div class="dup-left-out">
+          <div>PAN <b>BXPPY5521K</b>: Dr. Vinod Kumar Yadav (row 41, F1140) and Dr. Farhan Ali (row 42, F1141), name similarity 0.54. One of the PANs is probably wrong.</div>
+        </div>
+      </details>
+      <details class="rel-tendencies">
+        <summary>Same name and PIN only, nothing else to confirm (1 pair, not grouped)</summary>
+        <div class="dup-left-out">
+          <div>Dr. Neha Singh / Smt. Neha Singh, rows 28 and 29, PIN 226010, finalmdmids F1080 and F1081.</div>
+          <div><label><input type="checkbox"> Include these in groups</label> (common names often share a PIN)</div>
+        </div>
+      </details>
+      <details class="rel-tendencies">
+        <summary>Not used as evidence (3 values)</summary>
+        <div class="dup-left-out">
+          <div>mobile <b>9820098200</b> appears on 12 rows (over 10): left out as evidence. Probably a clinic or switchboard number.</div>
+          <div>mobile <b>9999999999</b> on 2 rows: placeholder.</div>
+          <div>email <b>noemail@example.com</b> on 2 rows: placeholder.</div>
+        </div>
+      </details>
+      <details class="rel-tendencies">
+        <summary>Checked but not grouped (3 pairs)</summary>
+        <div class="dup-left-out">
+          <div>Different PANs: 1 pair with the same name and PIN (Dr. Amit Gupta, rows 26 and 27).</div>
+          <div>Different specialty: 1 pair lowered below "possible" (Dr. Ashok Bhat / Dr. Ashok Bhatt, same mobile, similarity 0.98, ENT / Oncology).</div>
+          <div>Similar name, nothing else in common: 1 pair (Dr. Rakesh Patel / Dr. Rajesh Patel, same PIN; their shared number is the switchboard above).</div>
+        </div>
+      </details>
+
+      <div class="dup-sub" aria-labelledby="omHeadline">
+        <div class="section-kicker">POSSIBLE OVER-MERGES</div>
+        <h3 class="key-headline has-issue" id="omHeadline">4 finalmdmids hold rows with nothing linking them (9 rows): 3 strong, 1 possible</h3>
+        <div class="rel-note">Checked: 6 finalmdmids on 2 or more rows. Rows under one finalmdmid are linked when they share a PAN, mobile or email, or the names are similar (0.92 or more) or initials match. A finalmdmid whose rows fall into 2 or more unlinked parts is listed. "Strong" means something also contradicts (different PAN, mobile, email or specialty).</div>
+        <table class="key-repeats" aria-label="Over-merge reasons">
+          <thead><tr><th>Reason, between unlinked parts</th><th class="num">finalmdmids</th></tr></thead>
+          <tbody>
+            <tr><td>Different mobile</td><td class="num">2</td></tr>
+            <tr><td>Different specialty</td><td class="num">2</td></tr>
+            <tr><td>Different PAN (even with the same name)</td><td class="num">1</td></tr>
+            <tr><td>Nothing to compare; names share one word (may be a name change)</td><td class="num">1</td></tr>
+          </tbody>
+        </table>
+        <div class="rel-note">This file has no finalmdmid on more than 50 rows. When there are some (test case: synthetic IDs of 51 and 64 rows), this line and list appear:</div>
+        <details class="dup-cluster">
+          <summary><span class="grade grade-possible">Not compared</span><b class="warn-text">2 finalmdmids have more than 50 rows - not compared, check by hand</b></summary>
+          <div class="dup-body">
+            <table class="key-repeats" aria-label="IDs over 50 rows">
+              <thead><tr><th>finalmdmid</th><th class="num">Rows</th></tr></thead>
+              <tbody>
+                <tr><td>F9002</td><td class="num">64</td></tr>
+                <tr><td>F9001</td><td class="num">51</td></tr>
+              </tbody>
+            </table>
+            <p class="dup-privacy">These IDs are shown only here. Saved profiles and exports keep only the number of IDs (2).</p>
+          </div>
+        </details>
+        <div>
+          <details class="dup-cluster" open>
+            <summary><span class="grade grade-strong">Strong</span><b>F1330</b><span class="mdm-tag">3 rows in 2 parts</span>
+              <span class="dup-why">Pooja Saxena has a different name, mobile and specialty from the two Manoj Tiwari rows</span></summary>
+            <div class="dup-body">
+              <table class="key-repeats">
+                <thead><tr><th>Part</th><th>Row</th><th>mdmid</th><th>doctor_name</th><th>mobile</th><th>pincode</th><th>speciality</th></tr></thead>
+                <tbody>
+                  <tr><td>1</td><td class="num">53</td><td>M1330</td><td>Dr. Manoj Tiwari</td><td class="match">9415012345</td><td>208001</td><td>General Physician</td></tr>
+                  <tr><td>1</td><td class="num">54</td><td>M1331</td><td>Dr Manoj Tiwari</td><td class="match">+91 94150 12345</td><td>208001</td><td>General Physician</td></tr>
+                  <tr><td>2</td><td class="num">55</td><td>M1332</td><td>Dr. Pooja Saxena</td><td class="clash">9415098765</td><td>208001</td><td class="clash">Paediatrics</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+          <details class="dup-cluster">
+            <summary><span class="grade grade-strong">Strong</span><b>F1320</b><span class="mdm-tag">2 rows in 2 parts</span>
+              <span class="dup-why">same name (Dr. Nitin Jain), <b>different PANs</b></span></summary>
+          </details>
+          <details class="dup-cluster">
+            <summary><span class="grade grade-strong">Strong</span><b>F1300</b><span class="mdm-tag">2 rows in 2 parts</span>
+              <span class="dup-why">Dr. Vijay Kulkarni / Dr. Seema Banerjee: name similarity 0.51, different mobile, different specialty</span></summary>
+          </details>
+          <details class="dup-cluster">
+            <summary><span class="grade grade-possible">Possible</span><b>F1310</b><span class="mdm-tag">2 rows in 2 parts</span>
+              <span class="dup-why">Dr. Ritu Malhotra / Dr. Ritu Kapoor: name similarity 0.70, nothing else to compare. One name word in common (RITU): may be a name change.</span></summary>
+          </details>
+        </div>
+      </div>
+      <details class="dup-cluster">
+        <summary><b>How matches are graded</b><span class="dup-why">the numbers used above, all from one settings object</span></summary>
+        <div class="dup-body">
+          <table class="key-repeats" aria-label="How matches are graded">
+            <thead><tr><th>Rule</th><th>Value</th></tr></thead>
+            <tbody>
+              <tr><td>Similar name (Jaro-Winkler of the cleaned, sorted names)</td><td>0.92 or more</td></tr>
+              <tr><td>Name similarity enough when the PAN is the same</td><td>0.85 or more</td></tr>
+              <tr><td>Specialties differ (both filled, neither inside the other)</td><td>below 0.85</td></tr>
+              <tr><td>A mobile, email or PAN on more rows is not evidence</td><td>10 rows</td></tr>
+              <tr><td>Name blocks (PIN + first letters) larger than this are skipped</td><td>100 rows</td></tr>
+              <tr><td>Groups larger than this are split by strong links</td><td>20 rows</td></tr>
+              <tr><td>IDs compared pair by pair for over-merges</td><td>2 to 50 rows</td></tr>
+              <tr><td>"Same name and PIN only" links grouped</td><td>off</td></tr>
+              <tr><td>"Share a contact, but the names differ" links grouped</td><td>off</td></tr>
+              <tr><td>Column offered as the ID is at least this filled</td><td>90%</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <p class="dup-privacy">Values are shown only in this browser; the file was not uploaded. A saved profile keeps the counts only.</p>
+    </div>
+  </section>
+
+  <div class="mock-caption">2. Large file: counts on the 395 MB synthetic file (15 lakh rows), and the split message</div>
+  <section class="panel key-panel">
+    <div class="key-panel-top">
+      <div class="section-kicker">POSSIBLE DUPLICATE RECORDS</div>
+      <span class="key-note" id="bigNote">15,00,000 rows, 395 MB - found in 54 s</span>
+    </div>
+    <h3 class="key-headline has-issue">34,050 groups under different finalmdmids (68,105 rows); 14,188 possible over-merges</h3>
+    <div class="key-details">
+      <div class="rel-note">No group had more than 20 rows, so nothing was split (also with "Include same name and PIN only" on).</div>
+      <div class="dup-sub">When it happens (test case: two groups of 25 rows), the line under the counts reads:</div>
+      <div class="rel-note warn"><b>2 large groups split into parts of up to 20</b> (50 rows). Parts are joined by strong links only; links between parts are listed in each part.</div>
+    </div>
+  </section>
+
+  <div class="mock-caption">3. Download duplicates sheet: confirmation</div>
+  <section class="panel key-panel">
+    <h3 class="key-headline">Download the duplicates sheet?</h3>
+    <div class="key-details">
+      <p class="dup-privacy warn">The sheet lists 26 rows (groups and over-merges) with their names, mobiles, emails and PANs. Share it only with people allowed to see this data.</p>
+      <div class="dup-toolbar"><button class="button button-primary button-small" type="button">Download</button><button class="button button-secondary button-small" type="button">Cancel</button></div>
+    </div>
+  </section>
+
+  <div class="mock-caption">4. Same panel, opened from a saved profile (both saving modes)</div>
+  <section class="panel key-panel">
+    <div class="key-panel-top">
+      <div class="section-kicker">POSSIBLE DUPLICATE RECORDS</div>
+      <span class="key-note">from the saved profile &middot; compared against finalmdmid</span>
+    </div>
+    <h3 class="key-headline has-issue">6 groups look like one doctor under different finalmdmids (13 rows); 4 finalmdmids may join different doctors</h3>
+    <div class="key-details">
+      <div class="dup-counts">
+        <div class="dup-count is-finding"><strong>6 groups</strong><span>under different finalmdmids (13 rows)</span></div>
+        <div class="dup-count is-finding"><strong>4 finalmdmids</strong><span>possible over-merges (9 rows)</span></div>
+        <div class="dup-count"><strong>3 groups</strong><span>already under one finalmdmid (6 rows)</span></div>
+      </div>
+      <p class="dup-privacy">Saved profiles keep only these counts. Profile the file again to see the groups.</p>
+    </div>
+  </section>
+
+  <div class="mock-caption">5. Before running, on a large CSV</div>
+  <section class="panel key-panel">
+    <div class="key-panel-top">
+      <div class="section-kicker">POSSIBLE DUPLICATE RECORDS</div>
+      <span class="key-note">not run yet</span>
+    </div>
+    <h3 class="key-headline">Look for rows that may be the same doctor under different IDs, and IDs that may join different doctors</h3>
+    <div class="key-details">
+      <div class="dup-idpick">
+        <label for="idPick2"><b>Compare against</b></label>
+        <select id="idPick2"><option selected>finalmdmid</option><option>mdmid</option><option>(none)</option></select>
+        <span class="hint">suggested: finalmdmid looks like the merged ID (its name has "final")</span>
+      </div>
+      <div>Detected: name <b>doctor_name</b>, mobile <b>mobile</b>, email <b>email</b>, PAN <b>pan</b>, PIN <b>pincode</b>, specialty <b>speciality</b>.</div>
+      <div class="rel-note" id="largeEstimate">Large file (395 MB, 15 lakh rows): takes about 1 minute. The profiling engine is closed first and the file is read again, so memory stays near 2.2 GB.</div>
+      <div class="dup-toolbar"><button class="button button-primary button-small" type="button">Find duplicates</button><button class="button button-secondary button-small" type="button">Columns used</button></div>
+    </div>
+  </section>
+
+  <div class="mock-caption">6. Excel file</div>
+  <section class="panel key-panel">
+    <div class="key-panel-top">
+      <div class="section-kicker">POSSIBLE DUPLICATE RECORDS</div>
+    </div>
+    <div class="key-details">
+      <div class="rel-note">Duplicate check works on CSV files. Save the sheet as CSV to use it.</div>
+    </div>
+  </section>
+</div>
+<script>
+  // Mock-up only: theme switch and the "Columns used" toggle.
+  document.getElementById("themeToggle").addEventListener("click", function () {
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+    this.textContent = dark ? "Dark theme" : "Light theme";
+  });
+  document.getElementById("columnsButton").addEventListener("click", function () {
+    var panel = document.getElementById("columnsPanel");
+    var open = panel.classList.toggle("hidden") === false;
+    this.setAttribute("aria-expanded", String(open));
+  });
+</script>
+</body>
+</html>
