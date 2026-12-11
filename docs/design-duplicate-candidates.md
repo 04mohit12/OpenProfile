@@ -273,7 +273,7 @@ Cautions are added: "different specialty", "different PIN", "different city".
   - the caps (section 2) already stop a clinic phone or placeholder from creating pairs;
   - as a second guard, a group over **20 rows** is not listed as one duplicate. It is split using strong pairs only; any part still over 20 rows is shown as "large linked group (N rows), linked mainly by <value>" and needs a manual look.
   - **The screen says when this happened**, under the counts:
-    - "**N large groups split into parts of up to 20** (M rows). Parts are joined by strong links only; links between parts are listed in each part.";
+    - "**N large groups split into parts of up to 20** (M rows); K rows left without a strong link. Parts are joined by strong links only; links between parts are listed in each part." (the K part only when K > 0: rows that end up alone after the split are not shown in any group);
     - and, if any: "K linked groups still over 20 rows after splitting: check by hand."
     - Without splits, nothing is shown.
   - **Measured on 15 lakh synthetic rows, first version** (no specialty rule), with all links, weak included: chaining made a group of 28,649 rows, and 245 groups were over 20.
@@ -470,6 +470,7 @@ The prototype gives exactly these grades and over-merges.
   - a merged duplicate is never listed.
 - **Split message:**
   - 2 groups of 25 rows split: "2 large groups split into parts of up to 20 (50 rows)";
+  - a 25-row group of 4 strong cliques of 5 plus 5 loosely linked rows: "(25 rows); 5 rows left without a strong link";
   - a part still over 20 rows adds the "check by hand" line;
   - no split: no line.
 - **Thresholds object:**

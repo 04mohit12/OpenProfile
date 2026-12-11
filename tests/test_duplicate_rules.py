@@ -317,7 +317,7 @@ def test_group_joins_strong_and_possible_links():
     s = got["summary"]
     assert (s["groups"], s["rows"], s["strong"], s["possible"]) == (2, 5, 1, 1)
     assert (s["different"], s["different_rows"], s["merged"], s["merged_rows"]) == (1, 3, 1, 2)
-    assert (s["split_groups"], s["split_rows"], s["large_linked"]) == (0, 0, 0)
+    assert (s["split_groups"], s["split_rows"], s["split_dropped"], s["large_linked"]) == (0, 0, 0, 0)
     assert got["messages"] == []
 
 
@@ -357,10 +357,24 @@ def test_two_groups_of_25_rows_are_split():
     e2, _ = cliques_chained(101, 5, 5)
     got = groups(e1 + e2)
     s = got["summary"]
-    assert (s["split_groups"], s["split_rows"], s["large_linked"]) == (2, 50, 0)
+    assert (s["split_groups"], s["split_rows"], s["split_dropped"], s["large_linked"]) == (2, 50, 0, 0)
     assert s["groups"] == 10 and all(len(g["rows"]) == 5 and g["grade"] == "strong" for g in got["groups"])
     assert got["messages"] == [
         "2 large groups split into parts of up to 20 (50 rows). "
+        "Parts are joined by strong links only; links between parts are listed in each part."
+    ]
+
+
+def test_a_split_25_row_group_counts_the_rows_left_alone():
+    # 4 strong cliques of 5, chained by possible links, plus 5 rows linked only by possible links
+    edges, _ = cliques_chained(1, 4, 5)
+    edges += [[20, r, "possible"] for r in range(21, 26)]
+    got = groups(edges)
+    s = got["summary"]
+    assert (s["split_groups"], s["split_rows"], s["split_dropped"]) == (1, 25, 5)
+    assert [len(g["rows"]) for g in got["groups"]] == [5, 5, 5, 5]
+    assert got["messages"] == [
+        "1 large group split into parts of up to 20 (25 rows); 5 rows left without a strong link. "
         "Parts are joined by strong links only; links between parts are listed in each part."
     ]
 
@@ -386,6 +400,8 @@ def test_group_cap_boundary_20_kept_21_split():
     got = groups(e21)
     assert got["summary"]["split_groups"] == 1
     assert sorted(len(g["rows"]) for g in got["groups"]) == [5, 5, 5, 5]   # row 21 alone is dropped
+    assert got["summary"]["split_dropped"] == 1
+    assert "(21 rows); 1 row left without a strong link." in got["messages"][0]
 
 
 def test_group_cap_follows_its_constant():

@@ -244,7 +244,7 @@
     }
     const summary = {
       groups: 0, rows: 0, strong: 0, possible: 0, different: 0, different_rows: 0, merged: 0, merged_rows: 0,
-      split_groups: 0, split_rows: 0, large_linked: 0, large_linked_rows: 0,
+      split_groups: 0, split_rows: 0, split_dropped: 0, large_linked: 0, large_linked_rows: 0,
     };
     const kept = [], large = [];
     for (const members of all.parts(all.members())) {
@@ -257,6 +257,7 @@
           summary.large_linked_rows += part.length;
           large.push({ rows: part.sort((x, y) => x - y) });
         } else if (part.length > 1) kept.push(part);
+        else summary.split_dropped += 1;
       }
     }
     const idOf = (r) => (ids[r] === undefined ? null : ids[r]);
@@ -278,7 +279,9 @@
     const messages = [];
     if (summary.split_groups) {
       messages.push(`${plural(summary.split_groups, "large group", "large groups")} split into parts of up to ${cap} ` +
-        `(${summary.split_rows} rows). Parts are joined by strong links only; links between parts are listed in each part.`);
+        `(${summary.split_rows} rows)` +
+        (summary.split_dropped ? `; ${plural(summary.split_dropped, "row", "rows")} left without a strong link` : "") +
+        ". Parts are joined by strong links only; links between parts are listed in each part.");
     }
     if (summary.large_linked) {
       messages.push(`${plural(summary.large_linked, "linked group", "linked groups")} still over ${cap} rows ` +
