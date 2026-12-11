@@ -262,10 +262,10 @@
           <p class="changes-scope">Compares profiles, not individual records.</p>
           <div class="changes-strip" id="changesStrip"></div>
           <p class="changes-warning hidden" id="changesWarning" role="alert"></p>
-          <fieldset class="changes-filter">
+          <fieldset class="changes-filter seg">
             <legend class="visually-hidden">Show</legend>
-            <label><input type="radio" name="changesFilter" value="significant"> Significant</label>
-            <label><input type="radio" name="changesFilter" value="all" checked> All</label>
+            <label><input type="radio" name="changesFilter" value="significant"><span>Significant (<span id="changesCountSignificant">0</span>)</span></label>
+            <label><input type="radio" name="changesFilter" value="all" checked><span>All (<span id="changesCountAll">0</span>)</span></label>
           </fieldset>
           <div class="changes-body" id="changesBody"></div>
           <details class="changes-rated" id="changesRated">

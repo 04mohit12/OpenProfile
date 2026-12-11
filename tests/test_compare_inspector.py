@@ -59,8 +59,8 @@ def test_lines_for_a_changed_column_most_severe_first():
     curr = profile([column("email", completeness_percentage=99.0, null_count=10,
                            validity_percentage=90.0, validation_type="email")])
     assert lines(base, curr, "email") == [
-        {"level": "significant", "text": "Validity dropped: 99% to 90% (-9 pp)"},
-        {"level": "notable", "text": "Completeness dropped: 100% to 99% (-1 pp)"},
+        {"level": "significant", "text": "Validity dropped: 99% \u2192 90% (-9 pp)"},
+        {"level": "notable", "text": "Filled share dropped: 100% \u2192 99% (-1 pp)"},
     ]
 
 
@@ -74,7 +74,7 @@ def test_unchanged_column_has_no_lines():
 def test_added_column_says_so():
     base = profile([column("city")])
     curr = profile([column("city"), column("pin_code")])
-    assert lines(base, curr, "pin_code") == [{"level": "notable", "text": "Column added: pin_code"}]
+    assert lines(base, curr, "pin_code") == [{"level": "notable", "text": "Column added"}]
 
 
 @needs_node
@@ -85,7 +85,7 @@ def test_relationship_changes_reach_both_columns():
     curr = json.loads(json.dumps(base))
     curr["relationships"]["same_information"] = []
     for name in ["state_code", "state"]:
-        assert lines(base, curr, name) == [{"level": "notable", "text": "Group split: same information to split"}]
+        assert lines(base, curr, name) == [{"level": "notable", "text": "No longer the same information: state, state_code"}]
 
 
 @needs_node

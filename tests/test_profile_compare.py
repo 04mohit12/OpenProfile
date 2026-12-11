@@ -155,7 +155,7 @@ def test_by_column_gives_the_highest_level():
     c = profile([column("state", completeness_percentage=98.0, null_count=20, inferred="Integer")])
     by = compare(one(), c)["by_column"]["state"]
     assert by["level"] == "significant"
-    assert [x["check"] for x in by["changes"]] == ["Type changed", "Completeness dropped"]
+    assert [x["check"] for x in by["changes"]] == ["Type changed", "Filled share dropped"]
 
 
 # ------------------------------------------------------------------ structure
@@ -238,10 +238,10 @@ def test_id_no_longer_unique():
 # ------------------------------------------------------------------ completeness
 
 @pytest.mark.parametrize("after, expected, check", [
-    (95.0, "significant", "Completeness dropped"),
-    (95.01, "notable", "Completeness dropped"),
-    (99.0, "notable", "Completeness dropped"),
-    (99.01, None, "Completeness dropped"),
+    (95.0, "significant", "Filled share dropped"),
+    (95.01, "notable", "Filled share dropped"),
+    (99.0, "notable", "Filled share dropped"),
+    (99.01, None, "Filled share dropped"),
 ])
 def test_completeness_drop(after, expected, check):
     c = one(completeness_percentage=after, null_count=round(1000 - after * 10))
@@ -250,8 +250,8 @@ def test_completeness_drop(after, expected, check):
 
 def test_completeness_rise_and_empty():
     b = one(completeness_percentage=80.0)
-    assert level(compare(b, one(completeness_percentage=85.0)), "Completeness rose") == "notable"
-    assert level(compare(b, one(completeness_percentage=84.99)), "Completeness rose") is None
+    assert level(compare(b, one(completeness_percentage=85.0)), "Filled share rose") == "notable"
+    assert level(compare(b, one(completeness_percentage=84.99)), "Filled share rose") is None
     empty = one(completeness_percentage=0.0, is_empty=True, inferred="Empty")
     result = compare(b, empty)
     assert level(result, "Became empty") == "significant"
@@ -261,9 +261,9 @@ def test_completeness_rise_and_empty():
 def test_noise_guard_needs_five_rows():
     b = profile([column("a", rows=100)], rows=100)
     c = profile([column("a", rows=100, completeness_percentage=96.0)], rows=100)   # 4 rows
-    assert level(compare(b, c), "Completeness dropped") is None
+    assert level(compare(b, c), "Filled share dropped") is None
     c = profile([column("a", rows=100, completeness_percentage=95.0)], rows=100)   # 5 rows
-    assert level(compare(b, c), "Completeness dropped") == "significant"
+    assert level(compare(b, c), "Filled share dropped") == "significant"
 
 
 # ------------------------------------------------------------------ validity
@@ -394,8 +394,8 @@ def test_rule_broken_by_group():
     b = related(rules=[("mdm_id", "master_id"), ("state_code", "state")])
     c = related(exceptions=[("mdm_id", "master_id", 98.0), ("state_code", "state", 98.0)])
     result = compare(b, c)
-    assert level(result, "Rule broken", "mdm_id -> master_id") == "significant"     # id group
-    assert level(result, "Rule broken", "state_code -> state") == "notable"
+    assert level(result, "Rule broken", "mdm_id \u2192 master_id") == "significant"     # id group
+    assert level(result, "Rule broken", "state_code \u2192 state") == "notable"
 
 
 def test_rule_no_longer_reported_and_new_rule_are_info():
@@ -416,7 +416,7 @@ def test_new_exception_copy_broken_group_split():
                      related(exceptions=[("state", "city", 99.0)]))
     assert level(result, "New exception") == "notable"
     assert level(result, "Copy broken") == "notable"
-    assert level(result, "Group split") == "notable"
+    assert level(result, "No longer the same information") == "notable"
 
 
 # ------------------------------------------------------------------ not compared and privacy
@@ -460,7 +460,7 @@ def test_threshold_table_lists_every_check_with_its_numbers():
     by_check = {r["check"]: r for r in rows}
     assert by_check["Row count"]["significant"] == "decrease of 5% or more, or increase of 20% or more"
     assert by_check["Row count"]["notable"] == "change of 1% or more"
-    assert by_check["Completeness"]["significant"] == "drop of 5 pp or more, or column became empty"
+    assert by_check["Filled share (completeness)"]["significant"] == "drop of 5 pp or more, or column became empty"
     assert by_check["Validity"]["notable"] == "drop of 0.5 pp or more"
     assert len(rows) >= 24
     assert any("5 rows" in r["significant"] + r["notable"] for r in rows if r["check"] == "Noise guard")
@@ -468,9 +468,9 @@ def test_threshold_table_lists_every_check_with_its_numbers():
 
 def test_thresholds_come_from_the_constant_table():
     c = one(completeness_percentage=97.0, null_count=30)
-    assert level(compare(one(), c), "Completeness dropped") == "notable"
+    assert level(compare(one(), c), "Filled share dropped") == "notable"
     raised = compare(one(), c, thresholds={"completeness": {"significant": 3}})
-    assert level(raised, "Completeness dropped") == "significant"
+    assert level(raised, "Filled share dropped") == "significant"
 
 
 def test_compare_is_ascii():
@@ -504,7 +504,7 @@ def test_november_december_extracts():
     dec = profile_dataframe(doctor_master("dec"))
     result = compare(nov, dec)
     assert level(result, "Row count changed") == "notable"                 # +5%
-    assert level(result, "Completeness dropped", "email") == "significant"
+    assert level(result, "Filled share dropped", "email") == "significant"
     assert level(result, "New value", "specialty_code") == "significant"
     assert result["verdict"]["matched_columns"] == 5
     assert "mdm_id" in result["unchanged"]

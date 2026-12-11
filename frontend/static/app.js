@@ -2786,25 +2786,42 @@ async function compareWithSaved(event) {
   }
 }
 
+const CHANGE_LEVEL_LABELS = { significant: "Significant", notable: "Notable", info: "Info", not_compared: "Not compared" };
+
+// One aligned row: level | column | what changed | baseline -> current, change.
 function changeNode(change) {
-  const level = document.createElement("span");
-  level.className = `change-level change-${change.level}`;
-  level.textContent = change.level;
-  const text = document.createElement("span");
-  text.className = "change-text";
-  text.textContent = OpenProfileCompare.changeLine(change);
+  const row = OpenProfileCompare.changeRow(change);
+  const cell = (className, text) => {
+    const node = document.createElement("span");
+    node.className = className;
+    node.textContent = text;
+    return node;
+  };
+  const values = cell("change-values", row.values);
+  if (row.change) {
+    const delta = document.createElement("strong");
+    delta.textContent = row.change;
+    values.append(row.values ? " " : "", delta);
+  }
+  const cells = [
+    cell(`change-level change-${row.level}`, CHANGE_LEVEL_LABELS[row.level] || row.level),
+    cell(row.column === "(file)" ? "change-col is-file" : "change-col", row.column),
+    cell("change-text", row.text),
+    values,
+  ];
 
   const target = state.columns.find((c) => change.columns.includes(c.name));
   if (!change.note && !target) {
     const line = document.createElement("div");
-    line.className = "change-line";
-    line.append(level, text);
+    line.className = "change-line change-row";
+    line.append(...cells);
     return line;
   }
   const line = document.createElement("details");
   line.className = "change-line";
   const summary = document.createElement("summary");
-  summary.append(level, text);
+  summary.className = "change-row";
+  summary.append(...cells);
   line.append(summary);
   const more = document.createElement("div");
   more.className = "change-more";
@@ -2873,6 +2890,8 @@ function renderComparison() {
   const body = $("changesBody");
   body.replaceChildren();
   const filter = panel.querySelector('input[name="changesFilter"]:checked')?.value || "all";
+  $("changesCountSignificant").textContent = formatNumber(result.verdict.significant);
+  $("changesCountAll").textContent = formatNumber(result.changes.length);
   const sections = OpenProfileCompare.sections(result, filter);
   for (const section of sections) {
     const head = document.createElement("div");
@@ -2899,12 +2918,10 @@ function renderComparison() {
     group.append(summary, ...nodes);
     body.append(group);
   };
-  collapsed("Not compared", result.not_compared.length, result.not_compared.map((item) => {
-    const line = document.createElement("div");
-    line.className = "change-line";
-    line.textContent = `${item.column || item.area} - ${item.check}: ${item.reason}`;
-    return line;
-  }));
+  collapsed("Not compared", result.not_compared.length, result.not_compared.map((item) => changeNode({
+    area: item.area, level: "not_compared", column: item.column, check: `${item.check}: ${item.reason}`,
+    baseline: "", current: "", change: "", note: "", columns: item.column ? [item.column] : [],
+  })));
   const unchanged = document.createElement("div");
   unchanged.className = "key-chips";
   for (const name of result.unchanged) {

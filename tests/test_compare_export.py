@@ -96,6 +96,8 @@ def test_rows_follow_the_panel_order_then_not_compared():
     order = ["Structure", "Identity and volume", "Completeness", "Validity", "Values", "Relationships"]
     assert [order.index(a) for a in areas] == sorted(order.index(a) for a in areas)
     assert rows[0][:4] == ("Notable", "Structure", "pin_code", "Column added")
+    assert next(r for r in rows if r[3] == "Filled share dropped")[2] == "email"
+    assert next(r for r in rows if r[3] == "Row count changed")[2] == "(file)"
     validity = next(r for r in rows if r[3] == "Validity dropped")
     assert validity == ("Significant", "Validity", "email", "Validity dropped", "99%", "90%", "-9 pp", "Validation rule: email")
 
@@ -138,3 +140,18 @@ def test_export_adds_the_changes_sheet_only_when_comparing():
     assert "OpenProfileCompare.changesSheet(state.comparison.result" in body
     assert re.search(r"state\.comparison\s*\?", body) or "if (state.comparison)" in body
     assert "OpenProfileXlsx.write(sheets)" in body
+
+
+@needs_node
+def test_relationship_rows_use_the_panel_wording():
+    base = profile([column("state_code"), column("state")])
+    base["relationships"] = {"rules": [], "exceptions": [], "copies": [],
+                             "same_information": [["state_code", "state"]]}
+    curr = json.loads(json.dumps(base))
+    curr["relationships"]["same_information"] = []
+    curr["relationships"]["rules"] = [{"determinant": "state", "dependent": "state_code",
+                                       "coverage_percentage": 100.0}]
+    ws = changes_ws(base, curr).active
+    rows = {r[3]: r for r in ws.iter_rows(min_row=3, values_only=True)}
+    assert rows["No longer the same information: state, state_code"][:3] == ("Notable", "Relationships", None)
+    assert rows["New rule: state \u2192 state_code"][:3] == ("Info", "Relationships", None)

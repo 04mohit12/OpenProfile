@@ -37,7 +37,7 @@
     { id: "near_key", area: "volume", check: "Near-key uniqueness", significant: 1,
       text: (t) => [`drop of ${t.significant} pp or more`, "-"] },
     { id: "id_unique", area: "volume", check: "ID uniqueness", text: () => ["an ID column is no longer unique", "-"] },
-    { id: "completeness", area: "completeness", check: "Completeness", significant: 5, notable: 1, rise: 5,
+    { id: "completeness", area: "completeness", check: "Filled share (completeness)", significant: 5, notable: 1, rise: 5,
       text: (t) => [`drop of ${t.significant} pp or more, or column became empty`,
         `drop of ${t.notable} pp or more; rise of ${t.rise} pp or more`] },
     { id: "validity", area: "validity", check: "Validity", significant: 2, notable: 0.5,
@@ -93,6 +93,9 @@
   }
 
   // ---------------------------------------------------------------- formatting
+
+  const ARROW = "\u2192";
+  const DASH = "\u2014";
 
   const round2 = (x) => Math.round(x * 100) / 100;
   const atLeast = (x, t) => round2(x) >= t;
@@ -217,12 +220,12 @@
         renamed.add(c.name);
         add("structure", "notable", c.name, "Column renamed (case or spaces)", b.name, c.name, "");
       } else {
-        add("structure", "significant", b.name, "Column removed", b.name, "", "",
+        add("structure", "significant", b.name, "Column removed", "", "", "",
           "not in the current file");
       }
     }
     for (const c of cCols) {
-      if (!usedCurrent.has(c.name)) add("structure", "notable", c.name, "Column added", "", c.name, "");
+      if (!usedCurrent.has(c.name)) add("structure", "notable", c.name, "Column added", "", "", "");
     }
     pairs.sort((x, y) => position.get(x[1].name) - position.get(y[1].name));
     const toCurrent = new Map(pairs.map(([b, c]) => [b.name, c.name]));
@@ -316,18 +319,18 @@
       }
 
       // Completeness
-      if (!becameEmpty && both("completeness", "Completeness", b, c, "completeness_percentage", name)) {
+      if (!becameEmpty && both("completeness", "Filled share", b, c, "completeness_percentage", name)) {
         const t = limit("completeness");
         const diff = c.completeness_percentage - b.completeness_percentage;
         if (enough(diff)) {
           if (atLeast(-diff, t.significant)) {
-            add("completeness", "significant", name, "Completeness dropped", pct(b.completeness_percentage),
+            add("completeness", "significant", name, "Filled share dropped", pct(b.completeness_percentage),
               pct(c.completeness_percentage), pp(diff));
           } else if (atLeast(-diff, t.notable)) {
-            add("completeness", "notable", name, "Completeness dropped", pct(b.completeness_percentage),
+            add("completeness", "notable", name, "Filled share dropped", pct(b.completeness_percentage),
               pct(c.completeness_percentage), pp(diff));
           } else if (atLeast(diff, t.rise)) {
-            add("completeness", "notable", name, "Completeness rose", pct(b.completeness_percentage),
+            add("completeness", "notable", name, "Filled share rose", pct(b.completeness_percentage),
               pct(c.completeness_percentage), pp(diff));
           }
         }
@@ -491,7 +494,7 @@
       const R = rules();
       const mapName = (name) => toCurrent.get(name) || name;
       const pairKey = (a, b) => `${a}\u0000${b}`;
-      const label = (a, b) => `${a} -> ${b}`;
+      const label = (a, b) => `${a} ${ARROW} ${b}`;
       const index = (list) => new Map((list || []).map((r) => [pairKey(r.determinant, r.dependent), r]));
       const cRules = index(rc.rules);
       const cExceptions = index([...(rc.exceptions || []), ...(rc.tendencies || [])]);
@@ -507,10 +510,10 @@
         if (now) {
           const group = R.relationshipGroup(column(a), column(b));
           add("relationships", group === "id" || group === "duplicates" ? "significant" : "notable", label(a, b),
-            "Rule broken", "always", `${num(now.inconsistent_values)} values with more than one ${b}`,
-            pct(now.consistency_percentage), `group: ${group}`, [a, b]);
+            "Rule broken", "100%", pct(now.consistency_percentage), pp(now.consistency_percentage - 100),
+            `${num(now.inconsistent_values)} values with more than one ${b}; group: ${group}`, [a, b]);
         } else {
-          add("relationships", "info", label(a, b), "Rule no longer reported", "rule", "", "",
+          add("relationships", "info", label(a, b), "Rule no longer reported", "", "", "",
             rc.search_complete === false ? "search did not finish" : "not in the current list (lists are capped)", [a, b]);
         }
       }
@@ -533,21 +536,22 @@
       for (const [key] of cRules) {
         if (bRules.has(key) || bExceptions.has(key)) continue;
         const [a, b] = key.split("\u0000");
-        add("relationships", "info", label(a, b), "New rule", "", "rule", "", "", [a, b]);
+        add("relationships", "info", label(a, b), "New rule", "", "", "", "", [a, b]);
       }
       const currCopies = new Set((rc.copies || []).map((x) => pairKey(x.column, x.copy_of)));
       for (const x of rb.copies || []) {
         const a = mapName(x.column);
         const b = mapName(x.copy_of);
         if (!cByName.has(a) || !cByName.has(b) || currCopies.has(pairKey(a, b))) continue;
-        add("relationships", "notable", `${a} = ${b}`, "Copy broken", "copy", "differs", "", "", [a, b]);
+        add("relationships", "notable", `${a} = ${b}`, "Copy broken", "", "", "", "", [a, b]);
       }
       const currGroups = (rc.same_information || []).map((g) => new Set(g));
       for (const group of rb.same_information || []) {
         const names = group.map(mapName);
         if (!names.every((n) => cByName.has(n))) continue;
         if (currGroups.some((g) => names.every((n) => g.has(n)))) continue;
-        add("relationships", "notable", names.join(", "), "Group split", "same information", "split", "", "", names);
+        add("relationships", "notable", names.slice().sort().join(", "), "No longer the same information",
+          "", "", "", "", names);
       }
     }
 
@@ -622,23 +626,34 @@
     return round2(after) === round2(before) ? "no change" : pp(after - before);
   }
 
-  // "Completeness dropped: 100% to 90% (-10 pp)"
-  function changeDetail(change) {
-    let text = change.check;
+  // One row per change, the same in the panel, inspector, chip and Excel sheet:
+  // level | column | what changed | baseline -> current, change. The column is
+  // never repeated in the text; relationship rows name their columns in the
+  // text instead, and file-level rows say "(file)".
+  function changeRow(change) {
+    const relationship = change.area === "relationships";
     const from = String(change.baseline);
     const to = String(change.current);
-    if (from && to) text += `: ${from} to ${to}`;
-    else if (to) text += `: ${to}`;
-    else if (from) text += `: ${from}`;
-    if (change.change) {
-      if (!from && !to) text += `: ${change.change}`;
-      else text += change.change.includes("(") ? `, ${change.change}` : ` (${change.change})`;
-    }
-    return text;
+    return {
+      level: change.level,
+      area: change.area,
+      column: relationship ? "" : change.column || "(file)",
+      text: relationship && change.column ? `${change.check}: ${change.column}` : change.check,
+      values: from || to ? `${from || DASH} ${ARROW} ${to || DASH}` : "",
+      change: change.change,
+    };
   }
 
-  function changeLine(change) {
-    return change.column ? `${change.column} - ${changeDetail(change)}` : changeDetail(change);
+  // "Filled share dropped: 100% -> 90% (-10 pp)", for the inspector and chip titles.
+  function changeDetail(change) {
+    const row = changeRow(change);
+    let text = row.text;
+    if (row.values) text += `: ${row.values}`;
+    if (row.change) {
+      if (!row.values) text += `: ${row.change}`;
+      else text += row.change.includes("(") ? `, ${row.change}` : ` (${row.change})`;
+    }
+    return text;
   }
 
   // The panel's sections, in area order, without empty ones. filter: "significant" or "all".
@@ -706,7 +721,8 @@
     ];
     for (const { title, changes } of sections(result, "all")) {
       for (const c of changes) {
-        rows.push([levelText[c.level], title, c.column || (c.columns || []).join(", "), c.check,
+        const row = changeRow(c);
+        rows.push([levelText[c.level], title, row.column || null, row.text,
           c.baseline, c.current, c.change, c.note]);
       }
     }
@@ -719,7 +735,7 @@
 
   const api = {
     COMPARE_THRESHOLDS, AREAS, LEVELS, thresholdRows, compare,
-    deltaText, pointsDeltaText, changeDetail, changeLine, sections, columnChip, columnLines, changesSheet,
+    deltaText, pointsDeltaText, changeRow, changeDetail, sections, columnChip, columnLines, changesSheet,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileCompare = api;
