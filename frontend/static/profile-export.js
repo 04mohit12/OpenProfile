@@ -172,11 +172,13 @@
       add(`${c.validation_type} format check`,
         `Valid: ${n(c.valid_count)} (${c.validity_percentage}%)\nInvalid: ${n(c.invalid_count)}`);
     }
-    if ((has(c.numeric_min) || has(c.numeric_mean)) && (NUMERIC_TYPES.has(c.inferred_type) || has(c.numeric_invalid_count))) {
+    const numbersSaved = ["numeric_min", "numeric_mean", "numeric_stddev", "numeric_iqr"].some((f) => has(c[f]))
+      || Boolean(withheldNote(String(c.name ?? ""), "numeric_mean", policy) && has(c.numeric_outlier_count));
+    if (numbersSaved && (NUMERIC_TYPES.has(c.inferred_type) || has(c.numeric_invalid_count))) {
       add("Numeric statistics", [
         `Min: ${stat("numeric_min", "-")}, max: ${stat("numeric_max", "-")}`,
-        `Mean: ${n(c.numeric_mean)}, median: ${stat("numeric_median", "-")}, standard deviation (sample): ${n(c.numeric_stddev)}`,
-        `Q1: ${stat("numeric_q1", "-")}, Q3: ${stat("numeric_q3", "-")}, IQR: ${n(c.numeric_iqr)}`,
+        `Mean: ${stat("numeric_mean", "-")}, median: ${stat("numeric_median", "-")}, standard deviation (sample): ${stat("numeric_stddev", "-")}`,
+        `Q1: ${stat("numeric_q1", "-")}, Q3: ${stat("numeric_q3", "-")}, IQR: ${stat("numeric_iqr", "-")}`,
         `Outliers (IQR rule): ${n(c.numeric_outlier_count)}`,
         `Not a number: ${n(c.numeric_invalid_count)}`,
       ].join("\n"));
@@ -189,7 +191,9 @@
         (c.century_assumed ? "\nTwo-digit years: century assumed (00-49 as 2000s, 50-99 as 1900s)" : ""));
       add("Future dates", n(c.future_date_count));
       add("Dummy dates (before 1900, 1900-01-01, 9999-12-31)", n(c.dummy_date_count));
-      add("Year-wise distribution", (c.year_distribution || []).map((y) => `${y.year} : ${n(y.count)}`).join("\n"));
+      add("Year-wise distribution", Array.isArray(c.year_distribution)
+        ? c.year_distribution.map((y) => `${y.year} : ${n(y.count)}`).join("\n")
+        : withheldNote(String(c.name ?? ""), "year_distribution", policy) || "");
     }
     if ((c.date_format_mix || []).length) {
       add("Mixed date formats", `${valueLines(c.date_format_mix, "format", 0, String)}\nNot a date : ${n(c.unparsed_date_count)}`);

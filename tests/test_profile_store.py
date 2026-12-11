@@ -354,6 +354,55 @@ def test_counts_only_keeps_no_single_record_value_in_any_column():
         assert field in saved["values_policy"]["removed_fields"], field
 
 
+TINY_AGGREGATES = ["numeric_mean", "numeric_stddev", "numeric_iqr"]
+
+
+def tiny_profile():
+    """Numeric columns filled in 1, 2 and 5 rows; one with 10 filled rows of which
+    9 are not numbers; a date column with 2 dated rows."""
+    def numbers(name, filled, invalid=0):
+        return column(name, "Integer", null_count=100 - filled, blank_count=0, filled_count=filled,
+                      numeric_mean=120.0, numeric_stddev=14.1, numeric_iqr=10.0,
+                      numeric_outlier_count=0, numeric_invalid_count=invalid)
+    dates = column("visit_date", "Date", null_count=98, blank_count=0, filled_count=2, date_format="YYYY-MM-DD",
+                   year_distribution=[{"year": 2024, "count": 1}, {"year": 2026, "count": 1}])
+    big_dates = column("joined_on", "Date", null_count=0, blank_count=0, filled_count=100, date_format="YYYY-MM-DD",
+                       year_distribution=[{"year": 2024, "count": 40}, {"year": 2026, "count": 60}])
+    columns = [numbers("fee_1", 1), numbers("fee_2", 2), numbers("fee_5", 5), numbers("fee_mixed", 10, invalid=9),
+               dates, big_dates]
+    return {"total_rows": 100, "total_columns": len(columns), "columns": columns}
+
+
+@needs_node
+def test_counts_only_removes_aggregates_of_fewer_than_five_values():
+    saved = save(tiny_profile(), mode="counts_only")
+    cols = by_name(saved)
+    for name in ("fee_1", "fee_2", "fee_mixed"):      # fee_mixed: 1 number among 10 filled rows
+        for field in TINY_AGGREGATES:
+            assert field not in cols[name], (name, field)
+        assert cols[name]["numeric_outlier_count"] == 0 and "null_count" in cols[name]
+    assert [cols["fee_5"][f] for f in TINY_AGGREGATES] == [120.0, 14.1, 10.0]
+    assert "year_distribution" not in cols["visit_date"]          # 2 dated rows: each year is a record's
+    assert cols["joined_on"]["year_distribution"][1]["count"] == 60
+    assert set(TINY_AGGREGATES + ["year_distribution"]) <= set(saved["values_policy"]["removed_fields"])
+
+
+@needs_node
+def test_include_values_keeps_aggregates_of_tiny_columns():
+    cols = by_name(save(tiny_profile(), mode="include_values"))
+    assert [cols["fee_1"][f] for f in TINY_AGGREGATES] == [120.0, 14.1, 10.0]
+    assert len(cols["visit_date"]["year_distribution"]) == 2
+
+
+@needs_node
+def test_filled_count_falls_back_to_rows_minus_missing():
+    profile = tiny_profile()
+    for c in profile["columns"]:
+        del c["filled_count"]
+    cols = by_name(save(profile, mode="counts_only"))
+    assert "numeric_mean" not in cols["fee_2"] and cols["fee_5"]["numeric_mean"] == 120.0
+
+
 @needs_node
 def test_include_values_keeps_single_values_of_other_columns():
     saved = save(statistics_profile(), mode="include_values")

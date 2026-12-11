@@ -2131,6 +2131,8 @@ function renderDates(column) {
         `year${dates.years.length === 1 ? "" : "s"} with data`,
       "info",
       dates.years.map(item => `${item.year}: ${formatNumber(item.count)}`).join(" \u00b7 "));
+  } else if (withheldText(column, "year_distribution")) {
+    appendCheckRow(el.dateChecks, "Rows per year", withheldText(column, "year_distribution"), "info");
   }
   if (dates.centuryAssumed) {
     appendCheckRow(el.dateChecks, "Century", "Assumed", "issue",
@@ -2321,10 +2323,10 @@ function renderNumericStats(column) {
     ["numericMax", column.numericMax, "numeric_max"],
     ["numericMean", column.numericMean, "numeric_mean"],
     ["numericMedian", column.numericMedian, "numeric_median"],
-    ["numericStddev", column.numericStddev],
+    ["numericStddev", column.numericStddev, "numeric_stddev"],
     ["numericQ1", column.numericQ1, "numeric_q1"],
     ["numericQ3", column.numericQ3, "numeric_q3"],
-    ["numericIqr", column.numericIqr],
+    ["numericIqr", column.numericIqr, "numeric_iqr"],
     ["numericOutlierCount", column.numericOutlierCount],
     ["numericInvalidCount", column.numericInvalidCount],
   ];

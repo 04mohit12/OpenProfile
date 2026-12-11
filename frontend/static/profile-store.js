@@ -30,6 +30,35 @@
   const SINGLE_VALUE_FIELDS = [
     "numeric_min", "numeric_max", "numeric_median", "numeric_q1", "numeric_q3", "date_min", "date_max",
   ];
+  // With "Counts only", aggregates of fewer than this many values are removed too:
+  // the mean of one or two numbers, or the year of one or two dates, is a record's value.
+  const MIN_AGGREGATE_VALUES = 5;
+  const NUMERIC_AGGREGATE_FIELDS = ["numeric_mean", "numeric_stddev", "numeric_iqr"];
+
+  const num = (value) => (value === null || value === undefined || value === "" ? null : Number(value));
+
+  // Rows holding a value: filled_count, or total rows minus missing and blank.
+  function filledCount(column) {
+    const filled = num(column.filled_count);
+    if (filled !== null && Number.isFinite(filled)) return filled;
+    const total = num(column.total_rows);
+    if (total === null || !Number.isFinite(total)) return null;
+    return total - (num(column.null_count) || 0) - (num(column.blank_count) || 0);
+  }
+
+  // Aggregates that a tiny column would turn into one record's value.
+  function tinyAggregateFields(column) {
+    const fields = [];
+    const filled = filledCount(column);
+    if (filled !== null && filled - (num(column.numeric_invalid_count) || 0) < MIN_AGGREGATE_VALUES) {
+      fields.push(...NUMERIC_AGGREGATE_FIELDS);
+    }
+    if (Array.isArray(column.year_distribution) && column.year_distribution.length) {
+      const dated = column.year_distribution.reduce((sum, y) => sum + (num(y.count) || 0), 0);
+      if (dated < MIN_AGGREGATE_VALUES) fields.push("year_distribution");
+    }
+    return fields;
+  }
   // Removed from identity and name-like columns even with "Include values".
   // placeholder_values go too (a placeholder list may hold dummy values); the count stays.
   // Format masks (top_patterns) stay: letters and digits are replaced by A, a and 9.
@@ -41,7 +70,8 @@
   const POLICY_RULE = "Identity columns (PAN, email, mobile, phone, Aadhaar; registration, licence, MRN, " +
     "passport and voter ID numbers) and name-like columns never keep " +
     "values, examples or min/max; code columns keep their values unless they are identity columns. " +
-    "Counts only also removes every value list, example, min, max, median, quartile and date range from every column.";
+    "Counts only also removes every value list, example, min, max, median, quartile and date range from every column, " +
+    "and the mean, standard deviation, IQR and year distribution of columns with fewer than 5 values.";
 
   const NAME_WORDS = ["fname", "lname", "mname", "surname"];
 
@@ -116,7 +146,9 @@
     };
     for (const column of columns) {
       if (withheld.has(column.name)) drop(column, WITHHELD_FIELDS);
-      if (mode === "counts_only") drop(column, [...VALUE_LIST_FIELDS, ...SINGLE_VALUE_FIELDS]);
+      if (mode === "counts_only") {
+        drop(column, [...VALUE_LIST_FIELDS, ...SINGLE_VALUE_FIELDS, ...tinyAggregateFields(column)]);
+      }
     }
     const near = kept.key_analysis && kept.key_analysis.near_key;
     if (near && (mode === "counts_only" || (near.columns || []).some((name) => withheld.has(name)))) {
@@ -212,7 +244,7 @@
   }
 
   const api = {
-    FORMAT, FORMAT_VERSION, MODES, PROFILE_FIELDS, VALUE_LIST_FIELDS, SINGLE_VALUE_FIELDS, WITHHELD_FIELDS, POLICY_RULE, UPGRADES,
+    FORMAT, FORMAT_VERSION, MODES, PROFILE_FIELDS, VALUE_LIST_FIELDS, SINGLE_VALUE_FIELDS, MIN_AGGREGATE_VALUES, WITHHELD_FIELDS, POLICY_RULE, UPGRADES,
     isNameLikeColumn, isIdNumberColumn, isWithheldColumn, save, serialize, load, fileName, NOT_A_SAVED_PROFILE,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

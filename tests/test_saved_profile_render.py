@@ -395,3 +395,29 @@ def test_withheld_placeholder_values_are_explained(mode):
     label = "Placeholder values (NA, NULL, -, ...)"
     pan_row = [cells[i + 2] for i in range(len(cells) - 2) if cells[i] == "pan" and cells[i + 1] == label]
     assert pan_row == [IDENTITY_NOTE]
+
+
+# --- 7. Counts only: aggregates of tiny columns ------------------------------------------------------
+
+def test_counts_only_tiny_column_aggregates_are_explained():
+    profile = synthetic_profile()
+    profile["columns"].append(column("bonus", "Integer", 2, data_type="Int64", null_count=598, filled_count=2,
+                                     numeric_min=10, numeric_max=30, numeric_mean=20, numeric_median=20,
+                                     numeric_q1=15, numeric_q3=25, numeric_stddev=14.14, numeric_iqr=10,
+                                     numeric_outlier_count=0, numeric_invalid_count=0))
+    profile["columns"].append(column("visit_date", "Date", 1, null_count=599, filled_count=1, date_format="YYYY-MM-DD",
+                                     date_min="2024-05-06", date_max="2024-05-06",
+                                     year_distribution=[{"year": 2024, "count": 1}]))
+    result = open_saved(save_with_store(profile, "counts_only"))
+    assert_no_errors(result)
+    bonus = result["inspected"]["bonus"]
+    for card in ("numericMean", "numericStddev", "numericIqr"):
+        assert bonus[card].lower() == COUNTS_ONLY_NOTE, (card, bonus[card])
+    assert result["inspected"]["fee"]["numericMean"] == "124.5"            # 600 values: mean kept
+    assert COUNTS_ONLY_NOTE in result["inspected"]["visit_date"]["dateChecks"].lower()
+    cells = result["cells"]
+    stats = [cells[i + 2] for i in range(len(cells) - 2) if cells[i] == "bonus" and cells[i + 1] == "Numeric statistics"]
+    assert stats and f"Mean: {COUNTS_ONLY_NOTE}" in stats[0] and f"IQR: {COUNTS_ONLY_NOTE}" in stats[0]
+    years = [cells[i + 2] for i in range(len(cells) - 2)
+             if cells[i] == "visit_date" and cells[i + 1] == "Year-wise distribution"]
+    assert years == [COUNTS_ONLY_NOTE]
