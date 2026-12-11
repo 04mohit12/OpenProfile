@@ -61,13 +61,25 @@
   const EMPTY_IDS = ["", "NULL", "NA", "N/A", "0", "-"];
   const PLACEHOLDER_EMAIL_WORDS = ["dummy", "test", "noemail"];
 
+  // Only these characters are stripped from the ends of a value, here and in
+  // the SQL (JS trim() and DuckDB trim() strip different sets).
+  const SPACE_CHARS = " \t\r\n\f\v\u00a0";
+
   const text = (v) => (v === null || v === undefined ? "" : String(v));
-  const lettersOnly = (v) => v.replace(/[^A-Z]/g, " ").replace(/ +/g, " ").trim();
+  function strip(v) {
+    let start = 0, end = v.length;
+    while (start < end && SPACE_CHARS.includes(v[start])) start += 1;
+    while (end > start && SPACE_CHARS.includes(v[end - 1])) end -= 1;
+    return v.slice(start, end);
+  }
+  // ASCII letters only, then upper case: upper-casing first would turn some
+  // other letters into ASCII ones (dotless i into I), which SQL does not.
+  const lettersOnly = (v) => v.replace(/[^A-Za-z]/g, " ").replace(/ +/g, " ").trim().toUpperCase();
 
   // Upper case; apostrophes removed; other non-letters become spaces;
   // titles dropped as whole words; words sorted.
   function nameWords(value) {
-    const cleaned = lettersOnly(text(value).toUpperCase().replace(/'/g, ""));
+    const cleaned = lettersOnly(text(value).replace(/'/g, ""));
     return cleaned.split(" ").filter((w) => w !== "" && !TITLES.includes(w)).sort();
   }
 
@@ -85,30 +97,36 @@
   }
 
   function normEmail(value) {
-    const email = text(value).trim().toLowerCase();
+    const email = strip(text(value)).toLowerCase();
     if (!/^[^@ ]+@[^@ ]+[.][^@ ]+$/.test(email)) return null;
     const placeholder = new RegExp(`(^|[^a-z])(${PLACEHOLDER_EMAIL_WORDS.join("|")})([^a-z]|$)`);
     return placeholder.test(email) ? null : email;
   }
 
   function normPan(value) {
-    const pan = text(value).trim().toUpperCase();
+    const pan = strip(text(value)).toUpperCase();
     return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan) ? pan : null;
   }
 
   function normPin(value) {
-    const pin = text(value).trim();
+    const pin = strip(text(value));
     return /^[1-9][0-9]{5}$/.test(pin) ? pin : null;
   }
 
   // Like names: letters only, words sorted (no titles to drop).
   function normSpec(value) {
-    const cleaned = lettersOnly(text(value).toUpperCase());
+    const cleaned = lettersOnly(text(value));
     return cleaned === "" ? "" : cleaned.split(" ").sort().join(" ");
   }
 
+  // Letters and digits in their order, upper case; null when nothing is left.
+  function normAddress(value) {
+    const cleaned = text(value).replace(/[^A-Za-z0-9]/g, " ").replace(/ +/g, " ").trim().toUpperCase();
+    return cleaned === "" ? null : cleaned;
+  }
+
   function normId(value) {
-    const id = text(value).trim();
+    const id = strip(text(value));
     return EMPTY_IDS.includes(id.toUpperCase()) ? null : id;
   }
 
@@ -162,6 +180,45 @@
     if (f.diff_spec && base === "strong") grade = "possible";
     else if (f.diff_spec && (base === "possible" || base === "weak")) grade = "spec_lowered";
     return { base, grade };
+  }
+
+  // Features of a pair of cleaned rows, for gradePair() and checkOverMerges().
+  // a, b: { words, spec, mobile, email, pan, pin, address, mobile_rows,
+  //         email_rows, pan_rows }: cleaned values (null when empty or invalid)
+  //         and the number of rows in the file holding each value.
+  // scores: { jw, spec_jw, address_jw }: Jaro-Winkler from the engine.
+  // same_* only say the values are equal; forGrading() and the over-merge
+  // check decide whether a shared value counts (see sharedValueStatus()).
+  function pairFeatures(a, b, scores, options = {}) {
+    const both = (k) => a[k] !== null && a[k] !== undefined && b[k] !== null && b[k] !== undefined;
+    const same = (k) => both(k) && a[k] === b[k];
+    const differ = (k) => both(k) && a[k] !== b[k];
+    const jw = Number(scores.jw) || 0;
+    const wordsA = a.words || [], wordsB = b.words || [];
+    const f = {
+      jw,
+      initials: initialsMatch(wordsA, wordsB),
+      same_pan: same("pan"), diff_pan: differ("pan"),
+      same_mob: same("mobile"), diff_mob: differ("mobile"),
+      same_email: same("email"), diff_email: differ("email"),
+      same_pin: same("pin"), diff_pin: differ("pin"),
+      similar_address: Boolean(options.address_on) && both("address")
+        && Number(scores.address_jw) >= limit("address_similar").min,
+      diff_spec: specialtyDiffers(a.spec || "", b.spec || "", Number(scores.spec_jw) || 0),
+      shared_word: wordsA.find((w) => w.length > 2 && wordsB.includes(w)) || null,
+    };
+    for (const { flag, kind } of SHARED_VALUES) {
+      f[kind] = f[flag] ? a[kind] : null;
+      f[`${kind}_rows`] = f[flag] ? a[`${kind}_rows`] : null;
+    }
+    return f;
+  }
+
+  // The features grading sees: a shared value counts only when it is usable.
+  function forGrading(f) {
+    const out = { ...f };
+    for (const { flag, kind } of SHARED_VALUES) out[flag] = sharedOk(f, kind);
+    return out;
   }
 
   // Grades that join groups: strong and possible, plus the switched-on tiers.
@@ -560,8 +617,9 @@
   }
 
   const api = {
-    DUPLICATE_THRESHOLDS, TITLES, EMPTY_IDS, PLACEHOLDER_EMAIL_WORDS, limit, thresholdRows,
-    nameWords, normName, normMobile, normEmail, normPan, normPin, normSpec, normId,
+    DUPLICATE_THRESHOLDS, TITLES, EMPTY_IDS, PLACEHOLDER_EMAIL_WORDS, SPACE_CHARS, limit, thresholdRows,
+    nameWords, normName, normMobile, normEmail, normPan, normPin, normSpec, normAddress, normId,
+    pairFeatures, forGrading,
     initialsMatch, specialtyDiffers, gradePair, groupedGrades, pairReason, unionFind, buildGroups,
     supportsSameRecord, sharedValueStatus, checkOverMerges,
     columnTokens, detectColumns, suggestId, overLimitMessage,

@@ -733,3 +733,95 @@ def test_rules_file_is_ascii_and_crlf():
     data = RULES.read_bytes()
     data.decode("ascii")
     assert data.count(b"\r\n") == data.count(b"\n") == data.count(b"\r")
+
+
+# ---------------------------------------------------------------- engine inputs
+# browser-duplicates.js cleans values in SQL and builds pair features with
+# pairFeatures(); the SQL cleaners are checked against these on the same
+# inputs by tools/check_duplicates.py.
+
+def test_cleaners_strip_the_same_spaces_as_the_sql():
+    # Only these characters are stripped at the ends, in JS and in SQL.
+    assert run("return D.SPACE_CHARS.split('').map((c) => c.charCodeAt(0));") == [32, 9, 13, 10, 12, 11, 160]
+    assert apply("normPan", ["\u00a0abcps1234k\t", "\u2003ABCPS1234K"]) == ["ABCPS1234K", None]
+    assert apply("normId", ["\u00a0 NA \t", " F1001\u00a0"]) == [None, "F1001"]
+    assert apply("normPin", ["\t400053\u00a0"]) == ["400053"]
+
+
+def test_names_keep_only_ascii_letters_before_upper_case():
+    # Upper-casing first would turn some non-ASCII letters into ASCII ones
+    # (dotless i becomes I); SQL keeps A-Z only, so JS does too.
+    assert apply("normName", ["Dr. Ay\u0131e Khan", "Jos\u00e9 D'Souza", "stra\u00dfe"]) == [
+        "AY E KHAN", "DSOUZA JOS", "E STRA",
+    ]
+    assert apply("normSpec", ["\u0131ENT", "Cardiology"]) == ["ENT", "CARDIOLOGY"]
+
+
+def test_address_normalisation_keeps_letters_digits_and_word_order():
+    assert apply("normAddress", ["12, Linking Rd.", "  flat 4-B   MG road ", "", None, "---"]) == [
+        "12 LINKING RD", "FLAT 4 B MG ROAD", None, None, None,
+    ]
+
+
+ROW_A = {"words": ["KUMAR", "RAJESH", "SHARMA"], "spec": "CARDIOLOGY", "mobile": "9876501234",
+         "email": "rk@x.in", "pan": "ABCPS1234K", "pin": "400053", "address": "12 LINKING ROAD",
+         "mobile_rows": 3, "email_rows": 2, "pan_rows": 2}
+
+
+def features(a, b, scores, options=None):
+    return run("return D.pairFeatures(p.a, p.b, p.scores, p.options);",
+               {"a": a, "b": b, "scores": scores, "options": options or {}})
+
+
+def test_pair_features_compare_cleaned_values():
+    b = {**ROW_A, "words": ["K", "R", "SHARMA"], "spec": "CARDIOLOGIST", "mobile": "9876501234",
+         "email": None, "pan": "ABCPS1234K", "pin": "400053"}
+    f = features(ROW_A, b, {"jw": 0.7, "spec_jw": 0.93})
+    assert f["initials"] is True
+    assert (f["same_mob"], f["diff_mob"], f["same_email"], f["diff_email"]) == (True, False, False, False)
+    assert (f["same_pan"], f["diff_pan"], f["same_pin"], f["diff_pin"]) == (True, False, True, False)
+    assert f["diff_spec"] is False and f["similar_address"] is False
+    assert (f["mobile"], f["mobile_rows"], f["pan"], f["pan_rows"]) == ("9876501234", 3, "ABCPS1234K", 2)
+    assert f["email"] is None and f["email_rows"] is None
+
+
+def test_pair_features_differences_and_specialty():
+    b = {**ROW_A, "words": ["KAPOOR", "RAJESH"], "spec": "DERMATOLOGY", "mobile": "9830044556",
+         "email": "other@x.in", "pan": "CDWPG9022H", "pin": "110024", "mobile_rows": 1}
+    f = features(ROW_A, b, {"jw": 0.6, "spec_jw": 0.5})
+    assert (f["diff_mob"], f["diff_email"], f["diff_pan"], f["diff_pin"]) == (True, True, True, True)
+    assert (f["same_mob"], f["same_email"], f["same_pan"], f["same_pin"]) == (False, False, False, False)
+    assert f["diff_spec"] is True
+    # A word of 3+ letters in both names (a possible name change).
+    assert f["shared_word"] == "RAJESH"
+    assert f["mobile"] is None   # values are carried only when shared
+
+
+def test_pair_features_shared_word_needs_three_letters():
+    a = {**ROW_A, "words": ["AL", "RITU"]}
+    assert features(a, {**ROW_A, "words": ["AL", "RITU", "X"]}, {"jw": 0.8})["shared_word"] == "RITU"
+    assert features(a, {**ROW_A, "words": ["AL", "BO"]}, {"jw": 0.5})["shared_word"] is None
+
+
+def test_pair_features_address_counts_only_when_switched_on():
+    b = {**ROW_A, "address": "12 LINKING RD"}
+    assert features(ROW_A, b, {"jw": 1, "address_jw": 0.9})["similar_address"] is False
+    assert features(ROW_A, b, {"jw": 1, "address_jw": 0.9}, {"address_on": True})["similar_address"] is True
+    assert features(ROW_A, b, {"jw": 1, "address_jw": 0.84}, {"address_on": True})["similar_address"] is False
+    no_address = {**ROW_A, "address": None}
+    assert features(ROW_A, no_address, {"jw": 1, "address_jw": 0.99}, {"address_on": True})["similar_address"] is False
+
+
+def test_grading_counts_a_shared_value_only_within_the_cap():
+    # The over-merge check reads the raw equality and the row counts;
+    # grading sees a shared value only when it is usable.
+    over = {**ROW_A, "mobile_rows": 12, "pan": None, "email": None}
+    f = features(over, {**over, "words": ["KUMAR", "RAJESH", "SHARMA"]}, {"jw": 1})
+    assert f["same_mob"] is True and f["mobile_rows"] == 12
+    graded = run("const g = D.forGrading(D.pairFeatures(p.a, p.b, p.s)); return [g.same_mob, D.gradePair(g).grade];",
+                 {"a": over, "b": over, "s": {"jw": 1}})
+    assert graded == [False, "weak"]
+    within = {**over, "mobile_rows": 10}
+    graded = run("const g = D.forGrading(D.pairFeatures(p.a, p.b, p.s)); return [g.same_mob, D.gradePair(g).grade];",
+                 {"a": within, "b": within, "s": {"jw": 1}})
+    assert graded == [True, "strong"]
