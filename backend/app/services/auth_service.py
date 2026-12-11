@@ -185,13 +185,11 @@ def request_otp(email: str, client_ip: str = "unknown") -> None:
     if not normalized or len(normalized) > 254 or "@" not in normalized:
         raise ValueError("Enter a valid email address.")
 
-    if normalized not in _approved_emails():
-        return
-
     now = time.time()
     request_id = secrets.token_urlsafe(16)
 
-    # Enforce persistent cooldown and rate limits.
+    # Enforce persistent cooldown and rate limits for every address, approved
+    # or not, so the reply never shows whether an address is approved.
     auth_db.reserve_otp_request(
         email=normalized,
         client_ip=client_ip,
@@ -201,6 +199,10 @@ def request_otp(email: str, client_ip: str = "unknown") -> None:
         email_hourly_limit=EMAIL_OTP_HOURLY_LIMIT,
         ip_hourly_limit=IP_OTP_HOURLY_LIMIT,
     )
+
+    # No code is made or sent for an address that is not approved.
+    if normalized not in _approved_emails():
+        return
 
     # Register this request before sending the email.
     try:

@@ -312,6 +312,77 @@ def test_unapproved_email_does_not_send_otp(store, sent):
     assert sent == []
 
 
+UNAPPROVED = "other@example.com"
+
+
+def _raised(email, client_ip=CLIENT_IP):
+    """The (type, message) request_otp raises for this email, or None."""
+    try:
+        auth_service.request_otp(email, client_ip)
+    except Exception as exc:  # noqa: BLE001 - the test compares whatever is raised
+        return type(exc).__name__, str(exc)
+    return None
+
+
+def test_unapproved_email_gets_the_same_cooldown(store, sent):
+    """A second request within 60 seconds is refused the same way for any email."""
+    approved = [_raised(EMAIL), _raised(EMAIL)]
+    unapproved = [_raised(UNAPPROVED, "10.0.0.2"), _raised(UNAPPROVED, "10.0.0.2")]
+
+    assert approved[0] is None and approved[1][0] == "ValueError"
+    assert unapproved == approved
+    assert sent == [EMAIL]
+
+
+def test_unapproved_email_gets_the_same_hourly_limit(store, sent):
+    """The per-email hourly limit is reached the same way for any email."""
+    now = time.time()
+    earlier = [now - 100, now - 200, now - 300, now - 400, now - 500]
+    store.add_rate_records(EMAIL, "10.0.0.3", earlier)
+    store.add_rate_records(UNAPPROVED, "10.0.0.4", earlier)
+
+    approved = _raised(EMAIL, "10.0.0.5")
+    unapproved = _raised(UNAPPROVED, "10.0.0.6")
+
+    assert approved[0] == "ValueError" and "email" in approved[1]
+    assert unapproved == approved
+    assert sent == []
+
+
+def test_unapproved_requests_count_towards_the_address_limit(store, sent, monkeypatch):
+    """Requests for unapproved emails use up the per-address hourly limit too."""
+    monkeypatch.setattr(auth_service, "EMAIL_OTP_HOURLY_LIMIT", 20)
+    store.add_rate_records(EMAIL, CLIENT_IP, [time.time() - 100] * 9)
+
+    assert _raised(UNAPPROVED) is None
+    refused = _raised(EMAIL)
+
+    assert refused[0] == "ValueError" and "address" in refused[1]
+    assert sent == []
+
+
+def test_unapproved_email_gets_the_same_api_replies(store, sent):
+    """Status codes and messages never show whether an email is approved."""
+    from fastapi.testclient import TestClient
+    from backend.app import main
+
+    client = TestClient(main.app)
+
+    def replies(email):
+        out = []
+        for _ in range(2):
+            response = client.post("/api/v1/auth/request-otp", json={"email": email})
+            out.append((response.status_code, response.json()))
+        return out
+
+    approved = replies(EMAIL)
+    unapproved = replies(UNAPPROVED)  # four requests stay under the address limit
+
+    assert [status for status, _ in approved] == [200, 429]
+    assert unapproved == approved
+    assert sent == [EMAIL]
+
+
 def test_failed_email_does_not_use_up_the_cooldown(store, monkeypatch):
     """If sending fails, the reservation is cancelled so the user can retry."""
     def fail(email, otp):
