@@ -1,0 +1,339 @@
+"""Saved profiles (frontend/static/profile-store.js): format, values policy, loading.
+
+The store runs in the browser; these tests run the same file with Node.js.
+"""
+import copy
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from backend.app.core.profiler import profile_dataframe
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "frontend" / "static"
+STORE = STATIC / "profile-store.js"
+FIXTURE_V1 = ROOT / "tests" / "fixtures" / "saved_profile_v1.json"
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+
+SAVED_AT = "2026-11-10T09:15:00+05:30"
+SOURCE = {"file_name": "doctor_master_2026-11.csv", "file_type": "csv", "delimiter": "Comma (,)", "engine": "server"}
+
+
+def run_store(calls):
+    """Runs [method, *args] calls on OpenProfileStore in one Node process.
+    Each result is {"ok": value} or {"error": message}."""
+    script = (
+        "const S = require(process.argv[1]);"
+        "const calls = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        "const out = calls.map(([name, ...args]) => {"
+        "  try { const v = S[name](...args); return { ok: v === undefined ? null : v }; }"
+        "  catch (e) { return { error: String(e.message || e) }; }"
+        "});"
+        "process.stdout.write(JSON.stringify(out));"
+    )
+    result = subprocess.run(
+        [NODE, "-e", script, str(STORE)],
+        input=json.dumps(calls), capture_output=True, text=True, encoding="utf-8", check=True,
+    )
+    return json.loads(result.stdout)
+
+
+def store(name, *args):
+    (result,) = run_store([[name, *args]])
+    assert "ok" in result, result
+    return result["ok"]
+
+
+def store_error(name, *args):
+    (result,) = run_store([[name, *args]])
+    assert "error" in result, result
+    return result["error"]
+
+
+def column(name, inferred="Text", **extra):
+    base = {
+        "name": name, "inferred_type": inferred, "data_type": "String", "total_rows": 100,
+        "null_count": 2, "blank_count": 1, "completeness_percentage": 97.0, "distinct_count": 4,
+        "validation_type": None, "validity_percentage": None,
+        "top_values": [{"value": f"{name}-v1", "count": 60, "percentage": 60.0}],
+        "all_values_listed": True,
+        "placeholder_count": 1, "placeholder_values": [{"value": "NA", "count": 1}],
+        "punctuation_variant_count": 1,
+        "punctuation_variant_groups": [{"values": [{"value": "A.B", "count": 1}, {"value": "AB", "count": 2}]}],
+        "flag_other_count": 0, "flag_other_values": [],
+        "top_patterns": [{"pattern": "Aaaa", "count": 60, "percentage": 60.0}],
+        "date_min": None, "date_max": None,
+        "numeric_min": None, "numeric_max": None, "numeric_mean": None, "numeric_median": None,
+        "numeric_q1": None, "numeric_q3": None, "numeric_stddev": None,
+    }
+    base.update(extra)
+    return base
+
+
+def mdm_profile():
+    """A hand-built profile of a doctor master with identity, name and code columns."""
+    columns = [
+        column("mdm_id", "Identifier"),
+        column("doctor_name"),
+        column("FirstName"),
+        column("email", "Email", validation_type="Email", validity_percentage=99.1),
+        column("mobile", "Phone Number", validation_type="Phone Number", validity_percentage=98.9,
+               numeric_min=9000000000.0, numeric_max=9999999999.0),
+        column("pan_no", "Code"),
+        column("name_code", "Code"),
+        column("specialty_code", "Code"),
+        column("state"),
+        column("dob", "Date", date_min="1950-01-01", date_max="1999-12-31"),
+        column("fees", "Integer", numeric_min=100.0, numeric_max=900.0, numeric_mean=450.0),
+    ]
+    example = lambda a, b: {"value": f"{a}-x", "rows": 3,
+                            "dependents": [{"value": f"{b}-1", "rows": 2}, {"value": f"{b}-2", "rows": 1}]}
+    exception = lambda a, b: {"determinant": a, "dependent": b, "tested_values": 50, "inconsistent_values": 1,
+                              "consistency_percentage": 98.0, "examples": [example(a, b)]}
+    return {
+        "total_rows": 100, "total_columns": len(columns), "distinct_row_count": 100,
+        "duplicate_row_count": 0, "duplicate_row_percentage": 0.0,
+        "delimiter": "Comma (,)", "delimiter_character": ",",
+        "seconds_total": 1.5,
+        "rejected_examples": [{"line": 3, "error": "x", "text": "a raw row"}],
+        "key_analysis": {
+            "rows_checked": 100, "keys": [], "key_size": None, "search_complete": True,
+            "near_key": {"columns": ["mdm_id", "email"], "uniqueness_percentage": 99.0,
+                         "repeated_combination_count": 1,
+                         "repeated_combinations": [{"values": ["M1", "a@b.c"], "rows": 2}]},
+        },
+        "relationships": {
+            "rows_checked": 100, "rules": [], "copies": [],
+            "exceptions": [exception("pan_no", "mdm_id"), exception("specialty_code", "state")],
+            "tendencies": [exception("mdm_id", "state")],
+        },
+        "columns": columns,
+    }
+
+
+def save(profile, mode="include_values", **options):
+    return store("save", profile, {"mode": mode, "label": "Doctor master - November",
+                                   "source": SOURCE, "savedAt": SAVED_AT, **options})
+
+
+def by_name(saved):
+    return {c["name"]: c for c in saved["profile"]["columns"]}
+
+
+# ------------------------------------------------------------------ format
+
+@needs_node
+def test_save_wraps_the_profile_in_a_versioned_envelope():
+    saved = save(mdm_profile())
+    assert saved["format"] == "openprofile.profile"
+    assert saved["format_version"] == 1
+    assert saved["saved_at"] == SAVED_AT
+    assert saved["label"] == "Doctor master - November"
+    assert saved["source"] == SOURCE
+    assert saved["values_policy"]["mode"] == "include_values"
+    assert saved["profile"]["total_rows"] == 100
+
+
+@needs_node
+def test_save_drops_timings_and_rejected_rows():
+    saved = save(mdm_profile())["profile"]
+    assert "seconds_total" not in saved
+    assert "rejected_examples" not in saved
+    assert saved["delimiter"] == "Comma (,)"
+
+
+@needs_node
+def test_every_field_the_profiler_writes_is_saved():
+    profile = profile_dataframe(pl.DataFrame({"id": ["1", "2", "3"], "city": ["A", "B", "A"]}))
+    saved = store("save", profile, {"mode": "include_values", "savedAt": SAVED_AT})["profile"]
+    assert set(profile) <= set(saved)
+    assert saved["columns"][0].keys() == profile["columns"][0].keys()
+
+
+@needs_node
+def test_save_does_not_change_the_profile_on_screen():
+    profile = mdm_profile()
+    (result, again) = run_store([["save", profile, {"mode": "counts_only"}], ["save", profile, {"mode": "include_values"}]])
+    assert "top_values" in again["ok"]["profile"]["columns"][0]   # the first call worked on a copy
+
+
+@needs_node
+def test_mode_is_required():
+    assert "Include values" in store_error("save", mdm_profile(), {"mode": "everything"})
+
+
+@needs_node
+def test_file_name():
+    assert store("fileName", "doctor_master_2026-11.csv") == "doctor_master_2026-11_profile.json"
+    assert store("fileName", "Book1.xlsx - Sheet 1") == "Book1_Sheet_1_profile.json"
+
+
+# ------------------------------------------------------------------ values policy
+
+@needs_node
+def test_identity_and_name_like_columns_are_withheld():
+    saved = save(mdm_profile())
+    assert saved["values_policy"]["withheld_columns"] == ["doctor_name", "FirstName", "email", "mobile", "pan_no"]
+
+
+@needs_node
+def test_withheld_columns_lose_values_but_keep_counts():
+    cols = by_name(save(mdm_profile()))
+    for name in ["doctor_name", "FirstName", "email", "mobile", "pan_no"]:
+        c = cols[name]
+        for field in ["top_values", "punctuation_variant_groups", "flag_other_values",
+                      "date_min", "date_max", "numeric_min", "numeric_max", "numeric_mean", "numeric_median",
+                      "numeric_q1", "numeric_q3"]:
+            assert field not in c, (name, field)
+        assert c["null_count"] == 2 and c["distinct_count"] == 4 and c["completeness_percentage"] == 97.0
+        assert c["top_patterns"][0]["pattern"] == "Aaaa"       # masks hold no letters or digits
+        assert c["placeholder_values"] == [{"value": "NA", "count": 1}]   # fixed placeholder list
+    assert cols["email"]["validity_percentage"] == 99.1
+
+
+@needs_node
+def test_other_columns_keep_values_when_values_are_included():
+    cols = by_name(save(mdm_profile()))
+    for name in ["mdm_id", "name_code", "specialty_code", "state"]:
+        assert cols[name]["top_values"][0]["value"] == f"{name}-v1", name
+    assert cols["dob"]["date_min"] == "1950-01-01"
+    assert cols["fees"]["numeric_max"] == 900.0
+
+
+@needs_node
+def test_code_columns_keep_values_but_identity_wins():
+    withheld = save(mdm_profile())["values_policy"]["withheld_columns"]
+    assert "name_code" not in withheld and "specialty_code" not in withheld
+    assert "pan_no" in withheld
+
+
+@needs_node
+def test_examples_and_repeated_combinations_of_withheld_columns_are_removed():
+    saved = save(mdm_profile())["profile"]
+    pan, specialty = saved["relationships"]["exceptions"]
+    assert "examples" not in pan
+    assert pan["inconsistent_values"] == 1
+    assert specialty["examples"][0]["value"] == "specialty_code-x"
+    assert saved["relationships"]["tendencies"][0]["examples"]          # mdm_id -> state
+    assert "repeated_combinations" not in saved["key_analysis"]["near_key"]   # mdm_id + email
+    assert saved["key_analysis"]["near_key"]["repeated_combination_count"] == 1
+
+
+@needs_node
+def test_near_key_examples_kept_without_withheld_columns():
+    profile = mdm_profile()
+    profile["key_analysis"]["near_key"]["columns"] = ["mdm_id", "state"]
+    assert save(profile)["profile"]["key_analysis"]["near_key"]["repeated_combinations"]
+
+
+@needs_node
+def test_counts_only_removes_every_value_list():
+    saved = save(mdm_profile(), mode="counts_only")
+    assert saved["values_policy"]["mode"] == "counts_only"
+    profile = saved["profile"]
+    for c in profile["columns"]:
+        for field in ["top_values", "placeholder_values", "punctuation_variant_groups", "flag_other_values"]:
+            assert field not in c, (c["name"], field)
+        assert "null_count" in c and "top_patterns" in c
+    for e in profile["relationships"]["exceptions"] + profile["relationships"]["tendencies"]:
+        assert "examples" not in e
+    assert "repeated_combinations" not in profile["key_analysis"]["near_key"]
+    cols = {c["name"]: c for c in profile["columns"]}
+    assert cols["fees"]["numeric_max"] == 900.0 and cols["dob"]["date_max"] == "1999-12-31"   # statistics kept
+    assert "numeric_max" not in cols["mobile"]                                                 # identity: still withheld
+
+
+@needs_node
+def test_policy_lists_what_was_removed():
+    policy = save(mdm_profile(), mode="counts_only")["values_policy"]
+    assert "top_values" in policy["removed_fields"]
+    assert "examples" in policy["removed_fields"]
+    assert policy["rule"]
+
+
+# ------------------------------------------------------------------ loading
+
+@needs_node
+def test_round_trip():
+    saved = save(mdm_profile())
+    text = store("serialize", saved)
+    assert store("load", text) == saved
+
+
+@needs_node
+def test_newer_format_is_refused():
+    saved = save(mdm_profile())
+    saved["format_version"] = 2
+    message = store_error("load", json.dumps(saved))
+    assert "newer" in message and "reload" in message.lower()
+
+
+@needs_node
+@pytest.mark.parametrize("text, words", [
+    ("not json", "not a JSON file"),
+    (json.dumps({"hello": 1}), "not an OpenProfile profile"),
+    (json.dumps([1, 2]), "not an OpenProfile profile"),
+    (json.dumps({"format": "openprofile.profile", "format_version": "1", "profile": {}}), "format version"),
+    (json.dumps({"format": "openprofile.profile", "format_version": 1, "profile": {"columns": "x"}}), "no profile"),
+])
+def test_bad_files_are_refused(text, words):
+    assert words in store_error("load", text)
+
+
+@needs_node
+def test_a_bare_profile_is_upgraded_from_version_0():
+    profile = mdm_profile()
+    loaded = store("load", json.dumps(profile))
+    assert loaded["format_version"] == 1
+    assert loaded["values_policy"]["mode"] == "unknown"
+    assert loaded["saved_at"] is None
+    assert loaded["profile"] == profile
+
+
+@needs_node
+def test_missing_fields_stay_missing():
+    saved = save(mdm_profile())
+    del saved["profile"]["relationships"]["copies"]
+    del saved["profile"]["columns"][0]["top_patterns"]
+    loaded = store("load", json.dumps(saved))
+    assert "copies" not in loaded["profile"]["relationships"]
+    assert "top_patterns" not in loaded["profile"]["columns"][0]
+
+
+@needs_node
+def test_frozen_version_1_file_still_loads():
+    loaded = store("load", FIXTURE_V1.read_text(encoding="utf-8"))
+    assert loaded["format_version"] == 1
+    assert loaded["source"]["file_name"] == "doctor_master_2026-11.csv"
+    assert len(loaded["profile"]["columns"]) == 11
+
+
+# ------------------------------------------------------------------ page wiring
+
+def _text(path):
+    return path.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+def test_store_is_ascii():
+    _text(STORE).encode("ascii")
+
+
+def test_page_loads_the_store_before_the_app():
+    html = _text(STATIC / "index.html")
+    assert html.index('src="/static/lab/profile-rules.js"') < html.index('src="/static/profile-store.js"') \
+        < html.index('src="/static/app.js"')
+
+
+def test_save_choice_and_warning_on_the_page():
+    html = _text(STATIC / "index.html")
+    for needle in ['id="saveProfileButton"', 'id="savePanel"', 'value="include_values"', 'value="counts_only"',
+                   "Include values", "Counts only", "may contain personal data", 'id="saveProfileConfirm"',
+                   'id="openSavedInput"']:
+        assert needle in html, needle
+    app = _text(STATIC / "app.js")
+    assert "OpenProfileStore.save(" in app and "OpenProfileStore.load(" in app

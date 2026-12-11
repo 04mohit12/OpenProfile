@@ -175,6 +175,7 @@ const state = {
   uploadLimits: null,
   // CSV/TXT above the upload limit: profiled in this browser, never uploaded.
   profileInBrowser: false,
+  savedProfile: null,       // set while a saved profile file is shown
 };
 
 // Load the server's upload limits so oversized files are refused in the
@@ -734,6 +735,7 @@ function setFile(file) {
   state.file = file;
   state.fileType = extension;
   state.profileInBrowser = inBrowser;
+  state.savedProfile = null;
   state.detection = null;
   state.excelSourceId = null;
   state.excelFilename = null;
@@ -2603,6 +2605,81 @@ function renderTopValues(column) {
 }
 
 // ------------------------------------------------------------
+// Saved profiles (built and read in this browser: nothing is sent anywhere)
+// ------------------------------------------------------------
+
+function downloadText(text, fileName, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function toggleSavePanel(open) {
+  const panel = $("savePanel");
+  const show = open === undefined ? panel.classList.contains("hidden") : open;
+  panel.classList.toggle("hidden", !show);
+  $("saveProfileButton").setAttribute("aria-expanded", String(show));
+  showMessage($("saveMessage"), "");
+  if (show) panel.querySelector('input[name="saveMode"]:checked')?.focus();
+}
+
+function saveProfileFile(event) {
+  event.preventDefault();
+  if (!state.profile) return;
+  try {
+    const mode = $("savePanel").querySelector('input[name="saveMode"]:checked')?.value;
+    const source = state.savedProfile?.source || {
+      file_name: state.profileFileName,
+      file_type: state.fileType || null,
+      delimiter: state.profile.delimiter || null,
+      engine: state.profile.profiled_in_browser ? "browser" : "server",
+    };
+    const saved = OpenProfileStore.save(state.profile, {
+      mode,
+      label: $("saveLabelInput").value.trim(),
+      source,
+    });
+    const fileName = OpenProfileStore.fileName(state.profileFileName);
+    downloadText(OpenProfileStore.serialize(saved), fileName, "application/json");
+    const withheld = saved.values_policy.withheld_columns.length;
+    toggleSavePanel(false);
+    showMessage(el.resultsMessage,
+      `Profile saved: ${fileName}` +
+      (withheld ? ` (no values kept for ${formatNumber(withheld)} identity or name-like column(s))` : ""),
+      "success");
+  } catch (error) {
+    showMessage($("saveMessage"), `Could not save the profile: ${error.message || error}`, "error");
+  }
+}
+
+async function openSavedProfile(event) {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+  const message = $("openSavedMessage");
+  try {
+    const saved = OpenProfileStore.load(await file.text());
+    state.savedProfile = saved;
+    state.fileType = saved.source?.file_type || null;
+    state.profileInBrowser = false;
+    const name = saved.label || saved.source?.file_name || file.name;
+    renderResults(saved.profile, name);
+    el.resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+    showMessage(message, "");
+    const when = saved.saved_at ? `saved ${saved.saved_at.slice(0, 10)}` : "saved earlier";
+    showMessage(el.resultsMessage, `Showing a saved profile (${when}) from ${file.name}.`, "success");
+  } catch (error) {
+    showMessage(message, error.message || String(error), "error");
+  }
+}
+
+// ------------------------------------------------------------
 // Excel export (built in this browser: nothing is sent anywhere)
 // ------------------------------------------------------------
 
@@ -2647,6 +2724,8 @@ function resetWorkspace() {
   state.excelSourceId = null;
   state.excelFilename = null;
   state.profile = null;
+  state.savedProfile = null;
+  $("savePanel").classList.add("hidden");
   state.columns = [];
 
   el.fileInput.value = "";
@@ -2719,6 +2798,10 @@ document.addEventListener("DOMContentLoaded", () => {
   $("headerUploadButton").addEventListener("click", () => navigateTo("upload"));
   $("newFileButton").addEventListener("click", resetWorkspace);
   $("exportExcelButton").addEventListener("click", exportProfileToExcel);
+  $("saveProfileButton").addEventListener("click", () => toggleSavePanel());
+  $("saveProfileCancel").addEventListener("click", () => toggleSavePanel(false));
+  $("savePanel").addEventListener("submit", saveProfileFile);
+  $("openSavedInput").addEventListener("change", openSavedProfile);
   setupPaneDivider();
   makeColumnsResizable($("columnsTable").closest("table"));
   $("expandInspector").addEventListener("click", () => {

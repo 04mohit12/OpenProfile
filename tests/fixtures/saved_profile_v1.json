@@ -1,0 +1,635 @@
+{
+ "format": "openprofile.profile",
+ "format_version": 1,
+ "saved_at": "2026-11-10T09:15:00+05:30",
+ "label": "Doctor master - November",
+ "source": {
+  "file_name": "doctor_master_2026-11.csv",
+  "file_type": "csv",
+  "delimiter": "Comma (,)",
+  "engine": "server"
+ },
+ "values_policy": {
+  "mode": "include_values",
+  "withheld_columns": [
+   "doctor_name",
+   "FirstName",
+   "email",
+   "mobile",
+   "pan_no"
+  ],
+  "removed_fields": [
+   "date_max",
+   "date_min",
+   "examples",
+   "flag_other_values",
+   "numeric_max",
+   "numeric_mean",
+   "numeric_median",
+   "numeric_min",
+   "numeric_q1",
+   "numeric_q3",
+   "punctuation_variant_groups",
+   "repeated_combinations",
+   "top_values"
+  ],
+  "rule": "Identity columns (PAN, email, mobile, phone, Aadhaar) and name-like columns never keep values, examples or min/max; code columns keep their values unless they are identity columns."
+ },
+ "profile": {
+  "total_rows": 100,
+  "total_columns": 11,
+  "distinct_row_count": 100,
+  "duplicate_row_count": 0,
+  "duplicate_row_percentage": 0,
+  "key_analysis": {
+   "rows_checked": 100,
+   "keys": [],
+   "key_size": null,
+   "search_complete": true,
+   "near_key": {
+    "columns": [
+     "mdm_id",
+     "email"
+    ],
+    "uniqueness_percentage": 99,
+    "repeated_combination_count": 1
+   }
+  },
+  "relationships": {
+   "rows_checked": 100,
+   "rules": [],
+   "copies": [],
+   "exceptions": [
+    {
+     "determinant": "pan_no",
+     "dependent": "mdm_id",
+     "tested_values": 50,
+     "inconsistent_values": 1,
+     "consistency_percentage": 98
+    },
+    {
+     "determinant": "specialty_code",
+     "dependent": "state",
+     "tested_values": 50,
+     "inconsistent_values": 1,
+     "consistency_percentage": 98,
+     "examples": [
+      {
+       "value": "specialty_code-x",
+       "rows": 3,
+       "dependents": [
+        {
+         "value": "state-1",
+         "rows": 2
+        },
+        {
+         "value": "state-2",
+         "rows": 1
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "tendencies": [
+    {
+     "determinant": "mdm_id",
+     "dependent": "state",
+     "tested_values": 50,
+     "inconsistent_values": 1,
+     "consistency_percentage": 98,
+     "examples": [
+      {
+       "value": "mdm_id-x",
+       "rows": 3,
+       "dependents": [
+        {
+         "value": "state-1",
+         "rows": 2
+        },
+        {
+         "value": "state-2",
+         "rows": 1
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "columns": [
+   {
+    "name": "mdm_id",
+    "inferred_type": "Identifier",
+    "data_type": "String",
+    "total_rows": 100,
+    "null_count": 2,
+    "blank_count": 1,
+    "completeness_percentage": 97,
+    "distinct_count": 4,
+    "validation_type": null,
+    "validity_percentage": null,
+    "top_values": [
+     {
+      "value": "mdm_id-v1",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "all_values_listed": true,
+    "placeholder_count": 1,
+    "placeholder_values": [
+     {
+      "value": "NA",
+      "count": 1
+     }
+    ],
+    "punctuation_variant_count": 1,
+    "punctuation_variant_groups": [
+     {
+      "values": [
+       {
+        "value": "A.B",
+        "count": 1
+       },
+       {
+        "value": "AB",
+        "count": 2
+       }
+      ]
+     }
+    ],
+    "flag_other_count": 0,
+    "flag_other_values": [],
+    "top_patterns": [
+     {
+      "pattern": "Aaaa",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "date_min": null,
+    "date_max": null,
+    "numeric_min": null,
+    "numeric_max": null,
+    "numeric_mean": null,
+    "numeric_median": null,
+    "numeric_q1": null,
+    "numeric_q3": null,
+    "numeric_stddev": null
+   },
+   {
+    "name": "doctor_name",
+    "inferred_type": "Text",
+    "data_type": "String",
+    "total_rows": 100,
+    "null_count": 2,
+    "blank_count": 1,
+    "completeness_percentage": 97,
+    "distinct_count": 4,
+    "validation_type": null,
+    "validity_percentage": null,
+    "all_values_listed": true,
+    "placeholder_count": 1,
+    "placeholder_values": [
+     {
+      "value": "NA",
+      "count": 1
+     }
+    ],
+    "punctuation_variant_count": 1,
+    "flag_other_count": 0,
+    "top_patterns": [
+     {
+      "pattern": "Aaaa",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "numeric_stddev": null
+   },
+   {
+    "name": "FirstName",
+    "inferred_type": "Text",
+    "data_type": "String",
+    "total_rows": 100,
+    "null_count": 2,
+    "blank_count": 1,
+    "completeness_percentage": 97,
+    "distinct_count": 4,
+    "validation_type": null,
+    "validity_percentage": null,
+    "all_values_listed": true,
+    "placeholder_count": 1,
+    "placeholder_values": [
+     {
+      "value": "NA",
+      "count": 1
+     }
+    ],
+    "punctuation_variant_count": 1,
+    "flag_other_count": 0,
+    "top_patterns": [
+     {
+      "pattern": "Aaaa",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "numeric_stddev": null
+   },
+   {
+    "name": "email",
+    "inferred_type": "Email",
+    "data_type": "String",
+    "total_rows": 100,
+    "null_count": 2,
+    "blank_count": 1,
+    "completeness_percentage": 97,
+    "distinct_count": 4,
+    "validation_type": "Email",
+    "validity_percentage": 99.1,
+    "all_values_listed": true,
+    "placeholder_count": 1,
+    "placeholder_values": [
+     {
+      "value": "NA",
+      "count": 1
+     }
+    ],
+    "punctuation_variant_count": 1,
+    "flag_other_count": 0,
+    "top_patterns": [
+     {
+      "pattern": "Aaaa",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "numeric_stddev": null
+   },
+   {
+    "name": "mobile",
+    "inferred_type": "Phone Number",
+    "data_type": "String",
+    "total_rows": 100,
+    "null_count": 2,
+    "blank_count": 1,
+    "completeness_percentage": 97,
+    "distinct_count": 4,
+    "validation_type": "Phone Number",
+    "validity_percentage": 98.9,
+    "all_values_listed": true,
+    "placeholder_count": 1,
+    "placeholder_values": [
+     {
+      "value": "NA",
+      "count": 1
+     }
+    ],
+    "punctuation_variant_count": 1,
+    "flag_other_count": 0,
+    "top_patterns": [
+     {
+      "pattern": "Aaaa",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "numeric_stddev": null
+   },
+   {
+    "name": "pan_no",
+    "inferred_type": "Code",
+    "data_type": "String",
+    "total_rows": 100,
+    "null_count": 2,
+    "blank_count": 1,
+    "completeness_percentage": 97,
+    "distinct_count": 4,
+    "validation_type": null,
+    "validity_percentage": null,
+    "all_values_listed": true,
+    "placeholder_count": 1,
+    "placeholder_values": [
+     {
+      "value": "NA",
+      "count": 1
+     }
+    ],
+    "punctuation_variant_count": 1,
+    "flag_other_count": 0,
+    "top_patterns": [
+     {
+      "pattern": "Aaaa",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "numeric_stddev": null
+   },
+   {
+    "name": "name_code",
+    "inferred_type": "Code",
+    "data_type": "String",
+    "total_rows": 100,
+    "null_count": 2,
+    "blank_count": 1,
+    "completeness_percentage": 97,
+    "distinct_count": 4,
+    "validation_type": null,
+    "validity_percentage": null,
+    "top_values": [
+     {
+      "value": "name_code-v1",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "all_values_listed": true,
+    "placeholder_count": 1,
+    "placeholder_values": [
+     {
+      "value": "NA",
+      "count": 1
+     }
+    ],
+    "punctuation_variant_count": 1,
+    "punctuation_variant_groups": [
+     {
+      "values": [
+       {
+        "value": "A.B",
+        "count": 1
+       },
+       {
+        "value": "AB",
+        "count": 2
+       }
+      ]
+     }
+    ],
+    "flag_other_count": 0,
+    "flag_other_values": [],
+    "top_patterns": [
+     {
+      "pattern": "Aaaa",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "date_min": null,
+    "date_max": null,
+    "numeric_min": null,
+    "numeric_max": null,
+    "numeric_mean": null,
+    "numeric_median": null,
+    "numeric_q1": null,
+    "numeric_q3": null,
+    "numeric_stddev": null
+   },
+   {
+    "name": "specialty_code",
+    "inferred_type": "Code",
+    "data_type": "String",
+    "total_rows": 100,
+    "null_count": 2,
+    "blank_count": 1,
+    "completeness_percentage": 97,
+    "distinct_count": 4,
+    "validation_type": null,
+    "validity_percentage": null,
+    "top_values": [
+     {
+      "value": "specialty_code-v1",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "all_values_listed": true,
+    "placeholder_count": 1,
+    "placeholder_values": [
+     {
+      "value": "NA",
+      "count": 1
+     }
+    ],
+    "punctuation_variant_count": 1,
+    "punctuation_variant_groups": [
+     {
+      "values": [
+       {
+        "value": "A.B",
+        "count": 1
+       },
+       {
+        "value": "AB",
+        "count": 2
+       }
+      ]
+     }
+    ],
+    "flag_other_count": 0,
+    "flag_other_values": [],
+    "top_patterns": [
+     {
+      "pattern": "Aaaa",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "date_min": null,
+    "date_max": null,
+    "numeric_min": null,
+    "numeric_max": null,
+    "numeric_mean": null,
+    "numeric_median": null,
+    "numeric_q1": null,
+    "numeric_q3": null,
+    "numeric_stddev": null
+   },
+   {
+    "name": "state",
+    "inferred_type": "Text",
+    "data_type": "String",
+    "total_rows": 100,
+    "null_count": 2,
+    "blank_count": 1,
+    "completeness_percentage": 97,
+    "distinct_count": 4,
+    "validation_type": null,
+    "validity_percentage": null,
+    "top_values": [
+     {
+      "value": "state-v1",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "all_values_listed": true,
+    "placeholder_count": 1,
+    "placeholder_values": [
+     {
+      "value": "NA",
+      "count": 1
+     }
+    ],
+    "punctuation_variant_count": 1,
+    "punctuation_variant_groups": [
+     {
+      "values": [
+       {
+        "value": "A.B",
+        "count": 1
+       },
+       {
+        "value": "AB",
+        "count": 2
+       }
+      ]
+     }
+    ],
+    "flag_other_count": 0,
+    "flag_other_values": [],
+    "top_patterns": [
+     {
+      "pattern": "Aaaa",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "date_min": null,
+    "date_max": null,
+    "numeric_min": null,
+    "numeric_max": null,
+    "numeric_mean": null,
+    "numeric_median": null,
+    "numeric_q1": null,
+    "numeric_q3": null,
+    "numeric_stddev": null
+   },
+   {
+    "name": "dob",
+    "inferred_type": "Date",
+    "data_type": "String",
+    "total_rows": 100,
+    "null_count": 2,
+    "blank_count": 1,
+    "completeness_percentage": 97,
+    "distinct_count": 4,
+    "validation_type": null,
+    "validity_percentage": null,
+    "top_values": [
+     {
+      "value": "dob-v1",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "all_values_listed": true,
+    "placeholder_count": 1,
+    "placeholder_values": [
+     {
+      "value": "NA",
+      "count": 1
+     }
+    ],
+    "punctuation_variant_count": 1,
+    "punctuation_variant_groups": [
+     {
+      "values": [
+       {
+        "value": "A.B",
+        "count": 1
+       },
+       {
+        "value": "AB",
+        "count": 2
+       }
+      ]
+     }
+    ],
+    "flag_other_count": 0,
+    "flag_other_values": [],
+    "top_patterns": [
+     {
+      "pattern": "Aaaa",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "date_min": "1950-01-01",
+    "date_max": "1999-12-31",
+    "numeric_min": null,
+    "numeric_max": null,
+    "numeric_mean": null,
+    "numeric_median": null,
+    "numeric_q1": null,
+    "numeric_q3": null,
+    "numeric_stddev": null
+   },
+   {
+    "name": "fees",
+    "inferred_type": "Integer",
+    "data_type": "String",
+    "total_rows": 100,
+    "null_count": 2,
+    "blank_count": 1,
+    "completeness_percentage": 97,
+    "distinct_count": 4,
+    "validation_type": null,
+    "validity_percentage": null,
+    "top_values": [
+     {
+      "value": "fees-v1",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "all_values_listed": true,
+    "placeholder_count": 1,
+    "placeholder_values": [
+     {
+      "value": "NA",
+      "count": 1
+     }
+    ],
+    "punctuation_variant_count": 1,
+    "punctuation_variant_groups": [
+     {
+      "values": [
+       {
+        "value": "A.B",
+        "count": 1
+       },
+       {
+        "value": "AB",
+        "count": 2
+       }
+      ]
+     }
+    ],
+    "flag_other_count": 0,
+    "flag_other_values": [],
+    "top_patterns": [
+     {
+      "pattern": "Aaaa",
+      "count": 60,
+      "percentage": 60
+     }
+    ],
+    "date_min": null,
+    "date_max": null,
+    "numeric_min": 100,
+    "numeric_max": 900,
+    "numeric_mean": 450,
+    "numeric_median": null,
+    "numeric_q1": null,
+    "numeric_q3": null,
+    "numeric_stddev": null
+   }
+  ],
+  "delimiter": "Comma (,)",
+  "delimiter_character": ","
+ }
+}

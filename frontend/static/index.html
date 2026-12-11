@@ -10,6 +10,7 @@
   <script src="/static/xlsx-writer.js" defer></script>
   <script src="/static/profile-export.js" defer></script>
   <script src="/static/lab/profile-rules.js" defer></script>
+  <script src="/static/profile-store.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 
@@ -151,6 +152,11 @@
           <button class="button button-secondary hidden" id="cancelBrowserButton" type="button">Cancel</button>
           <button class="button button-primary" id="detectButton" type="button" disabled>Analyze dataset <span>→</span></button>
         </div>
+        <div class="open-saved">
+          <label class="text-button" for="openSavedInput">Open saved profile</label>
+          <input id="openSavedInput" class="visually-hidden" type="file" accept=".json,application/json">
+          <span class="helper-text" id="openSavedMessage" role="status"></span>
+        </div>
         <progress class="browser-progress hidden" id="browserProgress" max="1" value="0" aria-label="In-browser profiling progress"></progress>
 
         <section class="workflow-panel hidden" id="detectionPanel">
@@ -202,10 +208,28 @@
           </div>
           <div class="dataset-actions">
             <span class="status-tag status-success"><span class="status-dot"></span> Profile complete</span>
+            <button class="button button-secondary button-small" id="saveProfileButton" type="button" aria-expanded="false" aria-controls="savePanel">Save profile</button>
             <button class="button button-secondary button-small" id="exportExcelButton" type="button">Export to Excel</button>
             <button class="button button-secondary button-small" id="newFileButton" type="button">＋ New dataset</button>
           </div>
         </div>
+
+        <form class="panel save-panel hidden" id="savePanel" aria-labelledby="saveHeadline">
+          <h3 id="saveHeadline">Save this profile</h3>
+          <p class="save-note">Saves the profile as a JSON file, to compare a later extract with it. No rows are saved.</p>
+          <fieldset class="save-choice">
+            <legend>What to save</legend>
+            <label><input type="radio" name="saveMode" value="include_values"> <strong>Include values</strong> - top values, examples and min/max, so value changes can be compared</label>
+            <label><input type="radio" name="saveMode" value="counts_only" checked> <strong>Counts only</strong> - counts, percentages, statistics and formats; no value lists or examples</label>
+          </fieldset>
+          <p class="save-warning" role="note">Values may contain personal data. Identity columns (PAN, email, mobile, phone, Aadhaar) and name-like columns never keep values, even with "Include values". Store the file as you would the data itself.</p>
+          <label class="save-label">Label (optional) <input id="saveLabelInput" type="text" maxlength="120" placeholder="e.g. Doctor master - November"></label>
+          <div class="save-actions">
+            <button class="button button-primary button-small" id="saveProfileConfirm" type="submit">Save</button>
+            <button class="button button-secondary button-small" id="saveProfileCancel" type="button">Cancel</button>
+            <span class="helper-text" id="saveMessage" role="status"></span>
+          </div>
+        </form>
 
         <div class="metrics-grid">
           <article class="metric-card">

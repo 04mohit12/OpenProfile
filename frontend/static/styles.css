@@ -362,6 +362,21 @@ select { padding: 0 28px 0 var(--sp-2); }
 /* Row key and relationships */
 .key-panel { margin-bottom: var(--sp-4); padding: var(--sp-4) var(--sp-5); }
 .key-panel-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+.save-panel { margin-bottom: var(--sp-4); padding: var(--sp-4) var(--sp-5); display: grid; gap: var(--sp-3); }
+.save-panel h3 { margin: 0; font-size: var(--fs-lg); }
+.save-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.save-choice { margin: 0; padding: 0; border: 0; display: grid; gap: var(--sp-2); font-size: var(--fs-md); }
+.save-choice legend { margin-bottom: var(--sp-2); font-weight: 600; }
+.save-choice label { display: flex; gap: var(--sp-2); align-items: baseline; }
+.save-warning { margin: 0; padding: var(--sp-3); border: 1px solid var(--warn-bar); border-radius: var(--radius); background: var(--warn-bg); color: var(--warn); font-size: var(--fs-sm); }
+.save-label { display: grid; gap: var(--sp-1); max-width: 420px; font-size: var(--fs-sm); color: var(--muted); }
+.save-label input { padding: var(--sp-2); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-md); }
+.save-actions { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.open-saved { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-3); font-size: var(--fs-sm); }
+.text-button { color: var(--accent); font-weight: 600; white-space: nowrap; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.text-button:hover { color: var(--accent-hover); }
+.open-saved:focus-within .text-button { outline: 2px solid var(--focus); outline-offset: 2px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .key-note { color: var(--muted); font-size: var(--fs-sm); }
 .key-headline { margin: var(--sp-2) 0 0; font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; }
 .key-headline.has-issue { color: var(--warn); }

@@ -1,0 +1,183 @@
+// Saved profiles: the file format, the values policy and loading.
+// Used by the main app and the browser engine alike: both give the same profile.
+//
+// OpenProfileStore.save(profile, { mode, label, source, savedAt }) -> saved object
+// OpenProfileStore.serialize(saved) -> JSON text
+// OpenProfileStore.load(textOrObject) -> saved object at FORMAT_VERSION (throws with a clear message)
+// OpenProfileStore.fileName(displayName) -> "<stem>_profile.json"
+(function (root) {
+  "use strict";
+
+  const FORMAT = "openprofile.profile";
+  const FORMAT_VERSION = 1;
+  const MODES = ["include_values", "counts_only"];
+
+  // Top-level fields of a profile that are saved. Anything else (timings,
+  // rejected rows with their raw text) is left out.
+  const PROFILE_FIELDS = [
+    "total_rows", "total_columns", "distinct_row_count", "duplicate_row_count", "duplicate_row_percentage",
+    "key_analysis", "relationships", "columns", "delimiter", "delimiter_character", "profiled_in_browser",
+  ];
+
+  // Lists of values: removed from every column with "Counts only".
+  const VALUE_LIST_FIELDS = ["top_values", "placeholder_values", "punctuation_variant_groups", "flag_other_values"];
+  // Removed from identity and name-like columns even with "Include values".
+  // placeholder_values stay: they come from the fixed placeholder list (NA, NULL, ...).
+  // Format masks (top_patterns) stay: letters and digits are replaced by A, a and 9.
+  const WITHHELD_FIELDS = [
+    "top_values", "punctuation_variant_groups", "flag_other_values",
+    "date_min", "date_max",
+    "numeric_min", "numeric_max", "numeric_mean", "numeric_median", "numeric_q1", "numeric_q3",
+  ];
+  const POLICY_RULE = "Identity columns (PAN, email, mobile, phone, Aadhaar) and name-like columns never keep " +
+    "values, examples or min/max; code columns keep their values unless they are identity columns.";
+
+  const NAME_WORDS = ["fname", "lname", "mname", "surname"];
+
+  function rules() {
+    if (typeof module !== "undefined" && module.exports) return require("./lab/profile-rules.js");
+    return root.OpenProfileRules;
+  }
+
+  // doctor_name, FirstName, fullname, docname, surname, fname.
+  function isNameLikeColumn(column) {
+    return rules().nameTokens(column.name).some((t) => t === "name" || t.endsWith("name") || NAME_WORDS.includes(t));
+  }
+
+  function isCodeColumn(column) {
+    return column.inferred_type === "Code" || rules().isCodeName(column.name);
+  }
+
+  // Columns whose values are never saved: identity columns always; name-like
+  // columns unless they hold codes.
+  function isWithheldColumn(column) {
+    if (rules().isIdentityColumn(column)) return true;
+    return isNameLikeColumn(column) && !isCodeColumn(column);
+  }
+
+  function omit(object, fields) {
+    for (const field of fields) delete object[field];
+  }
+
+  function save(profile, options = {}) {
+    const mode = options.mode;
+    if (!MODES.includes(mode)) throw new Error('Choose "Include values" or "Counts only" to save a profile.');
+    const source = JSON.parse(JSON.stringify(profile || {}));
+    const kept = {};
+    for (const field of PROFILE_FIELDS) if (source[field] !== undefined) kept[field] = source[field];
+
+    const columns = Array.isArray(kept.columns) ? kept.columns : [];
+    const withheld = new Set(columns.filter(isWithheldColumn).map((c) => c.name));
+    const removed = new Set();
+    const drop = (object, fields) => {
+      for (const field of fields) {
+        if (object && object[field] !== undefined) {
+          delete object[field];
+          removed.add(field);
+        }
+      }
+    };
+    for (const column of columns) {
+      if (withheld.has(column.name)) drop(column, WITHHELD_FIELDS);
+      if (mode === "counts_only") drop(column, VALUE_LIST_FIELDS);
+    }
+    const near = kept.key_analysis && kept.key_analysis.near_key;
+    if (near && (mode === "counts_only" || (near.columns || []).some((name) => withheld.has(name)))) {
+      drop(near, ["repeated_combinations"]);
+    }
+    const rel = kept.relationships || {};
+    for (const list of [rel.exceptions, rel.tendencies]) {
+      for (const item of list || []) {
+        if (mode === "counts_only" || withheld.has(item.determinant) || withheld.has(item.dependent)) {
+          drop(item, ["examples"]);
+        }
+      }
+    }
+
+    return {
+      format: FORMAT,
+      format_version: FORMAT_VERSION,
+      saved_at: options.savedAt || new Date().toISOString(),
+      label: options.label || "",
+      source: options.source || {},
+      values_policy: {
+        mode,
+        withheld_columns: columns.filter((c) => withheld.has(c.name)).map((c) => c.name),
+        removed_fields: [...removed].sort(),
+        rule: POLICY_RULE,
+      },
+      profile: kept,
+    };
+  }
+
+  function serialize(saved) {
+    return JSON.stringify(saved, null, 1);
+  }
+
+  function looksLikeProfile(object) {
+    return object && typeof object === "object" && !Array.isArray(object)
+      && Array.isArray(object.columns) && typeof object.total_rows === "number";
+  }
+
+  // Each step turns version n into version n + 1. Version 0 is a bare
+  // profile object (the engine's result written out as it is).
+  const UPGRADES = {
+    0: (profile) => ({
+      format: FORMAT,
+      format_version: 1,
+      saved_at: null,
+      label: "",
+      source: { engine: profile.profiled_in_browser ? "browser" : "server" },
+      values_policy: { mode: "unknown", withheld_columns: [], removed_fields: [], rule: "" },
+      profile,
+    }),
+  };
+
+  function load(input) {
+    let data = input;
+    if (typeof input === "string") {
+      try {
+        data = JSON.parse(input.replace(/^\uFEFF/, ""));
+      } catch (error) {
+        throw new Error("This is not a JSON file, so it is not a saved OpenProfile profile.");
+      }
+    }
+    let version;
+    if (data && typeof data === "object" && !Array.isArray(data) && data.format === FORMAT) {
+      version = data.format_version;
+      if (!Number.isInteger(version) || version < 1) {
+        throw new Error(`This profile has an unknown format version (${JSON.stringify(version)}).`);
+      }
+      if (version > FORMAT_VERSION) {
+        throw new Error(`This profile was saved by a newer OpenProfile (format version ${version}; ` +
+          `this page reads up to ${FORMAT_VERSION}). Reload the page to get the latest version.`);
+      }
+    } else if (looksLikeProfile(data)) {
+      version = 0;
+    } else {
+      throw new Error("This file is not an OpenProfile profile.");
+    }
+    while (version < FORMAT_VERSION) {
+      data = UPGRADES[version](data);
+      version = data.format_version;
+    }
+    if (!looksLikeProfile(data.profile)) throw new Error("This file has no profile in it (no columns or row count).");
+    return data;
+  }
+
+  function fileName(displayName) {
+    const stem = String(displayName || "Dataset")
+      .replace(/\.(csv|txt|tsv|xlsx|xls)(?= - |$)/i, "")
+      .replace(/ - /g, " ")
+      .replace(/[^A-Za-z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    return `${stem || "Dataset"}_profile.json`;
+  }
+
+  const api = {
+    FORMAT, FORMAT_VERSION, MODES, PROFILE_FIELDS, VALUE_LIST_FIELDS, WITHHELD_FIELDS, POLICY_RULE, UPGRADES,
+    isNameLikeColumn, isWithheldColumn, save, serialize, load, fileName,
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.OpenProfileStore = api;
+})(typeof window !== "undefined" ? window : this);

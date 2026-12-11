@@ -711,7 +711,7 @@
     REL_MIN_GROUP_TESTED_VALUES, REL_LOW_COVERAGE_PERCENTAGE, REL_COPY_MIN_ROWS, REL_COPY_MIN_VALUES,
     REL_DUMMY_WORDS, REL_REPEATED_DIGIT_MIN, REL_DUMMY_PATTERN, REL_REPEATED_DIGIT_PATTERN, isRelationshipPlaceholder,
     copyTypeFamily, copyTypesCompatible,
-    canBeDependent, canBeDeterminant, hasEvidence, findRelationships,
+    canBeDependent, canBeDeterminant, hasEvidence, findRelationships, nameTokens, isIdentityColumn,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileRules = api;
