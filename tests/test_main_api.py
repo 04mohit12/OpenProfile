@@ -394,31 +394,111 @@ def test_text_source_is_kept_after_failed_profile(monkeypatch, tmp_path):
     assert len(stored_files(tmp_path)) == 2
 
 
-def test_excel_source_is_kept_for_profiling_other_sheets(monkeypatch, tmp_path):
+def two_sheet_workbook():
     import io
     import openpyxl
 
-    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
     workbook = openpyxl.Workbook()
     workbook.active.title = "First"
     workbook.active.append(["a"]); workbook.active.append([1])
     second = workbook.create_sheet("Second")
     second.append(["b"]); second.append([2])
     buffer = io.BytesIO(); workbook.save(buffer)
+    return buffer.getvalue()
 
-    uploaded = client.post(
+
+def upload_two_sheet_workbook(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
+    response = client.post(
         "/api/v1/excel/upload",
-        files={"file": ("book.xlsx", buffer.getvalue(), "application/octet-stream")},
-    ).json()
+        files={"file": ("book.xlsx", two_sheet_workbook(), "application/octet-stream")},
+    )
+    assert response.status_code == 200, response.text
+    assert len(stored_files(tmp_path)) == 2   # the workbook and its metadata
+    return response.json()
 
-    for sheet in ("First", "Second"):
-        response = client.post(
-            "/api/v1/excel/profile",
-            json={"source_id": uploaded["source_id"], "sheet_name": sheet},
-        )
-        assert response.status_code == 200, response.text
 
-    assert len(stored_files(tmp_path)) == 2
+def test_excel_source_is_deleted_right_after_profiling(monkeypatch, tmp_path):
+    uploaded = upload_two_sheet_workbook(monkeypatch, tmp_path)
+
+    response = client.post(
+        "/api/v1/excel/profile",
+        json={"source_id": uploaded["source_id"], "sheet_name": "First"},
+    )
+    assert response.status_code == 200, response.text
+    assert stored_files(tmp_path) == []
+
+    # Another sheet needs a new upload.
+    again = client.post(
+        "/api/v1/excel/profile",
+        json={"source_id": uploaded["source_id"], "sheet_name": "Second"},
+    )
+    assert again.status_code == 404
+    assert "upload it again" in again.json()["detail"]
+
+
+def test_excel_source_is_deleted_when_profiling_fails(monkeypatch, tmp_path):
+    uploaded = upload_two_sheet_workbook(monkeypatch, tmp_path)
+
+    def broken(*args, **kwargs):
+        raise ValueError("synthetic failure")
+
+    monkeypatch.setattr(main, "profile_excel", broken)
+    response = client.post(
+        "/api/v1/excel/profile",
+        json={"source_id": uploaded["source_id"], "sheet_name": "First"},
+    )
+    assert response.status_code == 400
+    assert stored_files(tmp_path) == []
+
+
+def test_excel_source_is_deleted_when_the_sheet_is_missing(monkeypatch, tmp_path):
+    uploaded = upload_two_sheet_workbook(monkeypatch, tmp_path)
+
+    response = client.post(
+        "/api/v1/excel/profile",
+        json={"source_id": uploaded["source_id"], "sheet_name": "Nope"},
+    )
+    assert response.status_code == 400
+    assert stored_files(tmp_path) == []
+
+
+def test_excel_upload_reads_sheet_names_without_blocking_the_server(monkeypatch, tmp_path):
+    """While the workbook is read, other requests are still answered."""
+    import asyncio
+    import threading
+
+    import httpx
+    import pandas as pd
+
+    monkeypatch.setattr(main, "STORAGE_DIR", tmp_path.resolve())
+    entered, release = threading.Event(), threading.Event()
+    timed_out = []
+    real_excel_file = pd.ExcelFile
+
+    def slow_excel_file(*args, **kwargs):
+        entered.set()
+        # Waits for the test to answer /health; if the server is blocked, it never can.
+        timed_out.append(not release.wait(3))
+        return real_excel_file(*args, **kwargs)
+
+    monkeypatch.setattr(pd, "ExcelFile", slow_excel_file)
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            upload = asyncio.create_task(http.post(
+                "/api/v1/excel/upload",
+                files={"file": ("book.xlsx", two_sheet_workbook(), "application/octet-stream")},
+            ))
+            while not entered.is_set():
+                await asyncio.sleep(0.01)
+            health = await http.get("/health")
+            release.set()
+            return health.status_code, (await upload).status_code
+
+    assert asyncio.run(scenario()) == (200, 200)
+    assert timed_out == [False]
 
 
 def test_old_uploads_are_removed_on_next_upload(monkeypatch, tmp_path):
@@ -493,6 +573,12 @@ def test_excel_limit_never_exceeds_general_limit(monkeypatch):
     monkeypatch.setattr(main, "MAX_EXCEL_UPLOAD_BYTES", 10_000)
 
     assert main.excel_upload_limit() == 1024
+
+
+def test_excel_default_limit_is_5_mb():
+    # Measured: a 4 MB .xlsx peaked at about 310 MB and 8 MB at about 440 MB;
+    # Render's free tier has 512 MB.
+    assert main.DEFAULT_MAX_EXCEL_UPLOAD_MB == 5
 
 
 def test_excel_limit_is_read_from_environment(monkeypatch):

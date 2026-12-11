@@ -28,9 +28,9 @@ TOO_LARGE = (
     "Split it, or run OpenProfile locally."
 )
 
-# Server limits as /upload-limits reports them on Render (25 MB, Excel 10 MB).
+# Server limits as /upload-limits reports them on Render (25 MB, Excel 5 MB).
 SETUP = """
-state.uploadLimits = { max_upload_bytes: 25 * 1048576, max_excel_upload_bytes: 10 * 1048576 };
+state.uploadLimits = { max_upload_bytes: 25 * 1048576, max_excel_upload_bytes: 5 * 1048576 };
 const calls = [];
 const realProfileTextFileInBrowser = profileTextFileInBrowser;
 profileTextFileInBrowser = async () => { calls.push("browser"); };

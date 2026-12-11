@@ -69,7 +69,9 @@ MAX_UPLOAD_BYTES = read_max_upload_bytes()
 
 # Excel needs far more memory than CSV for the same data (measured: about
 # 140 MB plus 20x the .xlsx size), so it has its own, smaller limit.
-DEFAULT_MAX_EXCEL_UPLOAD_MB = 10
+# Measured: a 4 MB .xlsx peaked at about 310 MB and an 8 MB one at about
+# 440 MB, against 512 MB on Render's free tier.
+DEFAULT_MAX_EXCEL_UPLOAD_MB = 5
 
 
 def read_max_excel_upload_bytes() -> int:
@@ -547,6 +549,16 @@ async def profile_uploaded_csv(
 
 
 
+def read_sheet_names(source_path: Path, extension: str) -> list:
+    """Return the worksheet names of a stored workbook."""
+    import pandas as pd
+
+    engine = "openpyxl" if extension == ".xlsx" else "xlrd"
+
+    with pd.ExcelFile(source_path, engine=engine) as workbook:
+        return workbook.sheet_names
+
+
 @app.post("/api/v1/excel/upload")
 async def upload_excel(
     file: UploadFile = File(...),
@@ -594,12 +606,11 @@ async def upload_excel(
                 ),
             )
 
-        import pandas as pd
-
-        engine = "openpyxl" if extension == ".xlsx" else "xlrd"
-
-        with pd.ExcelFile(source_path, engine=engine) as workbook:
-            sheet_names = workbook.sheet_names
+        # Reading a workbook takes seconds; run it off the event loop so
+        # other requests are still answered meanwhile.
+        sheet_names = await run_in_threadpool(
+            read_sheet_names, source_path, extension
+        )
 
         if not sheet_names:
             raise HTTPException(
@@ -650,7 +661,11 @@ def profile_excel_worksheet(
     request: ExcelProfileRequest,
     email: str = Depends(get_authenticated_email),
 ):
-    """Profile the selected worksheet from an uploaded workbook."""
+    """Profile the selected worksheet from an uploaded workbook.
+
+    The workbook is deleted afterwards, whether profiling succeeded or not:
+    profiling another sheet needs a new upload.
+    """
 
     try:
         safe_id = str(uuid.UUID(request.source_id))
@@ -665,7 +680,10 @@ def profile_excel_worksheet(
     if not metadata_path.is_file():
         raise HTTPException(
             status_code=404,
-            detail="Uploaded workbook not found. Please upload it again.",
+            detail=(
+                "The workbook is no longer on the server (it is deleted after "
+                "profiling). Please upload it again."
+            ),
         )
 
     try:
@@ -735,6 +753,9 @@ def profile_excel_worksheet(
             status_code=400,
             detail=f"Unable to profile Excel worksheet: {exc}",
         ) from exc
+
+    finally:
+        delete_stored_source(safe_id)
 
 
 # --------------------------------------------------

@@ -1082,6 +1082,15 @@ async function applyDelimiter() {
 // Excel upload and worksheet profiling
 // ------------------------------------------------------------
 
+// The server deletes the workbook right after a sheet is profiled.
+const EXCEL_UPLOAD_AGAIN =
+  "To profile another sheet, click Analyze dataset to upload the workbook again.";
+
+function setSheetChoiceEnabled(enabled) {
+  el.sheetSelect.disabled = !enabled;
+  el.excelProfileButton.disabled = !enabled;
+}
+
 async function uploadExcel() {
   setBusy(el.detectButton, true, "Uploading...");
   showMessage(el.uploadMessage, "Uploading Excel workbook...");
@@ -1121,10 +1130,13 @@ async function uploadExcel() {
     }
 
     el.excelPanel.classList.remove("hidden");
+    setSheetChoiceEnabled(true);
 
     showMessage(
       el.excelMessage,
-      `Workbook uploaded. Select a worksheet from ${sheets.length} available worksheet(s).`,
+      `Workbook uploaded. Select a worksheet from ${sheets.length} available worksheet(s). ` +
+        "The workbook is deleted from the server right after profiling, " +
+        "so another sheet needs a new upload.",
       "success"
     );
 
@@ -1144,11 +1156,7 @@ async function uploadExcel() {
 
 async function profileExcel() {
   if (!state.excelSourceId) {
-    showMessage(
-      el.excelMessage,
-      "Please upload the Excel workbook again.",
-      "error"
-    );
+    showMessage(el.excelMessage, EXCEL_UPLOAD_AGAIN, "error");
     return;
   }
 
@@ -1177,16 +1185,23 @@ async function profileExcel() {
       `${data.filename || state.excelFilename} - ${data.sheet_name || sheetName}`
     );
 
-    showMessage(el.excelMessage, "Excel worksheet profiling completed.", "success");
+    showMessage(
+      el.excelMessage,
+      `Excel worksheet profiling completed. ${EXCEL_UPLOAD_AGAIN}`,
+      "success"
+    );
     navigateTo("overview");
   } catch (error) {
     showMessage(
       el.excelMessage,
-      `Excel profiling failed: ${error.message}`,
+      `Excel profiling failed: ${error.message} ${EXCEL_UPLOAD_AGAIN}`,
       "error"
     );
   } finally {
     setBusy(el.excelProfileButton, false);
+    // The server has deleted the workbook, whether profiling worked or not.
+    state.excelSourceId = null;
+    setSheetChoiceEnabled(false);
   }
 }
 
