@@ -37,7 +37,7 @@ const state = {
   columns: [],
   selectedColumnName: null,
   uploadLimits: null,
-  // CSV/TXT above the upload limit: profiled in this browser, never uploaded.
+  // CSV/TXT: profiled in this browser, never uploaded.
   profileInBrowser: false,
   savedProfile: null,       // set while a saved profile file is shown
   savedProfileFile: null,   // the name of that .json file
@@ -60,22 +60,49 @@ function isExcelType(fileType) {
   return fileType === "xlsx" || fileType === "xls";
 }
 
-// Measured: the browser needs about 5x the file size in memory (a 419 MB file
-// peaked at 2.2 GB) and a tab can use about 4 GB, so warn from 700 MB.
-const LARGE_BROWSER_FILE_BYTES = 700 * 1024 * 1024;
+// Every CSV and TXT file is profiled in this browser (DuckDB-WASM,
+// /static/browser-profiler.js) and never uploaded. Excel goes to the server.
+function isTextType(fileType) {
+  return fileType === "csv" || fileType === "txt";
+}
 
-// CSV and TXT files above the upload limit are profiled in the browser
-// (DuckDB-WASM, /static/browser-profiler.js) instead of being refused.
-function textFileOverLimit(file, fileType) {
-  const limit = Number(state.uploadLimits?.max_upload_bytes);
-  return Boolean(file) && (fileType === "csv" || fileType === "txt") &&
-    Number.isFinite(limit) && file.size > limit;
+// Measured in Edge on a synthetic 26-column file: 375 MB passed and 450 MB ran
+// out of memory (the engine is capped at about 3.1 GiB, whatever the RAM). A
+// real 390 MB file passed, so files up to 500 MB may be tried, with a warning.
+const BROWSER_LARGE_FILE_BYTES = 300 * 1024 * 1024;
+const BROWSER_MAX_FILE_BYTES = 500 * 1024 * 1024;
+const BROWSER_MEMORY_NOTE = "about 400 MB is the usual limit, depending on the data";
+const BROWSER_LARGE_FILE_WARNING =
+  `Large file: it may run out of browser memory (${BROWSER_MEMORY_NOTE}). ` +
+  "If it fails, split the file or run OpenProfile locally.";
+const BROWSER_TOO_LARGE_MESSAGE =
+  "This file is too large to profile in the browser " +
+  `(limit ${BROWSER_MAX_FILE_BYTES / (1024 * 1024)} MB). Split it, or run OpenProfile locally.`;
+
+// "ok", "large" (allowed, with a warning) or "too-large" (refused).
+function browserFileSize(file) {
+  if (file.size > BROWSER_MAX_FILE_BYTES) return "too-large";
+  return file.size > BROWSER_LARGE_FILE_BYTES ? "large" : "ok";
+}
+
+// The message shown when profiling in the browser fails.
+function browserFailureMessage(text) {
+  const outOfMemory = /out of memory|memory access out of bounds|allocation|Array buffer/i.test(text);
+  return outOfMemory
+    ? `The browser ran out of memory for this file (${BROWSER_MEMORY_NOTE}). ` +
+      "To profile it, split the file or run OpenProfile locally."
+    : `${textFileLabel()} profiling in the browser failed: ${text}`;
 }
 
 // Returns a message when the file is over the limit for its type, else "".
 function uploadSizeProblem(file, fileType) {
+  if (!file) return "";
+  if (isTextType(fileType)) {
+    return browserFileSize(file) === "too-large" ? BROWSER_TOO_LARGE_MESSAGE : "";
+  }
+
   const limits = state.uploadLimits;
-  if (!file || !limits) return "";
+  if (!limits) return "";
 
   const toMb = (bytes) => Math.max(1, Math.floor(bytes / (1024 * 1024)));
   const general = Number(limits.max_upload_bytes);
@@ -88,12 +115,6 @@ function uploadSizeProblem(file, fileType) {
         `than CSV: save the sheet as CSV (up to ${toMb(general)} MB) or ` +
         "choose a smaller workbook.";
     }
-    return "";
-  }
-
-  if (Number.isFinite(general) && file.size > general) {
-    return `The file is ${formatBytes(file.size)}, larger than the ` +
-      `${toMb(general)} MB upload limit. Please choose a smaller file.`;
   }
   return "";
 }
@@ -584,8 +605,8 @@ function setFile(file) {
     return;
   }
 
-  const inBrowser = textFileOverLimit(file, extension);
-  const sizeProblem = inBrowser ? "" : uploadSizeProblem(file, extension);
+  const inBrowser = isTextType(extension);
+  const sizeProblem = uploadSizeProblem(file, extension);
 
   if (sizeProblem) {
     state.file = null;
@@ -613,18 +634,16 @@ function setFile(file) {
   el.detectionPanel.classList.add("hidden");
   el.excelPanel.classList.add("hidden");
 
+  const large = inBrowser && browserFileSize(file) === "large";
   showMessage(
     el.uploadMessage,
-    inBrowser
-      ? `${file.name} is ${formatBytes(file.size)}, above the upload limit, so it ` +
-        "will be profiled in this browser: the file is not uploaded. " +
-        (file.size > LARGE_BROWSER_FILE_BYTES
-          ? "It is very large: the browser may run out of memory (it needs about " +
-            "5 times the file size, and a tab can use about 4 GB). Close other tabs first. "
-          : "") +
-        "Click Analyze dataset to continue."
-      : "File selected. Click Analyze dataset to continue.",
-    inBrowser && file.size > LARGE_BROWSER_FILE_BYTES ? "error" : "success"
+    large
+      ? `${BROWSER_LARGE_FILE_WARNING} Close other tabs first, then click Analyze dataset.`
+      : inBrowser
+        ? "File selected. It will be profiled in this browser and not uploaded. " +
+          "Click Analyze dataset to continue."
+        : "File selected. Click Analyze dataset to continue.",
+    large ? "error" : "success"
   );
 
   showMessage(el.profileMessage, "");
@@ -642,11 +661,6 @@ async function analyzeSelectedFile() {
   // Limits may not have loaded yet if the file was chosen very quickly.
   if (!state.uploadLimits) await loadUploadLimits();
 
-  if (state.profileInBrowser || textFileOverLimit(state.file, state.fileType)) {
-    await profileTextFileInBrowser();
-    return;
-  }
-
   const sizeProblem = uploadSizeProblem(state.file, state.fileType);
   if (sizeProblem) {
     showMessage(el.uploadMessage, sizeProblem, "error");
@@ -654,44 +668,13 @@ async function analyzeSelectedFile() {
     return;
   }
 
-  if (state.fileType === "csv" || state.fileType === "txt") {
-    await detectTextDelimiter();
+  if (isTextType(state.fileType)) {
+    await profileTextFileInBrowser();
   } else {
     await uploadExcel();
   }
 }
 
-
-
-async function profileCsv() {
-  setBusy(el.detectButton, true, "Profiling...");
-  showMessage(el.uploadMessage, "Profiling CSV file...");
-
-  try {
-    const data = await apiRequest("/profile/csv", {
-      method: "POST",
-      body: fileFormData(state.file),
-    });
-
-    renderResults(data, state.file.name);
-
-    showMessage(
-      el.uploadMessage,
-      "CSV profiling completed.",
-      "success"
-    );
-
-    navigateTo("overview");
-  } catch (error) {
-    showMessage(
-      el.uploadMessage,
-      `CSV profiling failed: ${error.message}`,
-      "error"
-    );
-  } finally {
-    setBusy(el.detectButton, false);
-  }
-}
 
 
 // Profiles a CSV/TXT file with DuckDB-WASM in this browser. Same rules and
@@ -773,11 +756,7 @@ async function profileTextFileInBrowser() {
     navigateTo("overview");
   } catch (error) {
     const text = String(error && error.message || error);
-    const outOfMemory = /out of memory|memory access out of bounds|allocation|Array buffer/i.test(text);
-    showMessage(el.uploadMessage, outOfMemory
-      ? "The browser ran out of memory for this file. Close other tabs and try again, " +
-        "or split the file into smaller parts."
-      : `${textFileLabel()} profiling in the browser failed: ${text}`, "error");
+    showMessage(el.uploadMessage, browserFailureMessage(text), "error");
   } finally {
     clearInterval(timer);
     el.cancelBrowserButton.removeEventListener("click", onCancel);

@@ -5,6 +5,7 @@
 // node saved_profile_harness.js <static dir>
 //   stdin: {"text": <file text>, "name": <file name>, "steps": ["open", "inspect", "export"],
 //           "fresh": true to show input.text as a profile just run instead of opening a saved file}
+//   or stdin: {"script": <body of an async function run in the page>} -> stdout: {"value": ..., "errors": [...]}
 // stdout: {"messages": {...}, "errors": [...], "texts": [...], "cells": [...],
 //          "inspected": {column: {card id: text}}, "not_compared": [...] (with the "compare" step)}
 "use strict";
@@ -192,6 +193,18 @@ const INSPECTOR_CARDS = [
       return undefined;
     }
   };
+  // Script mode: run input.script (the body of an async function) in the page and
+  // report what it returns, with the errors. Nothing is opened.
+  if (input.script) {
+    let value = null;
+    try {
+      value = await vm.runInContext(`(async () => {\n${input.script}\n})()`, context);
+    } catch (error) {
+      errors.push(`script: ${error && error.stack ? error.stack.split("\n").slice(0, 3).join(" | ") : error}`);
+    }
+    process.stdout.write(JSON.stringify({ value: value === undefined ? null : value, errors }));
+    return;
+  }
   context.__file = { name: input.name, text: async () => input.text };
   try {
     if (input.fresh) {

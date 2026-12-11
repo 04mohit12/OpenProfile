@@ -1,4 +1,4 @@
-"""The main app profiles CSV/TXT files above the upload limit in the browser.
+"""The main app profiles every CSV/TXT file in the browser.
 
 The profiling itself is checked against the Python profiler outside this
 suite (it needs a real browser); these tests cover the wiring the main app
@@ -29,12 +29,12 @@ def test_main_page_loads_the_rules_before_the_app():
     assert rules < app
 
 
-def test_only_csv_and_txt_above_the_limit_go_to_the_browser():
+def test_only_csv_and_txt_go_to_the_browser():
+    # Routing and size limits are run in Node in test_csv_routing.py.
     js = (STATIC / "app.js").read_text(encoding="utf-8")
-    start = js.index("function textFileOverLimit(")
+    start = js.index("function isTextType(")
     body = js[start:js.index("\n}\n", start)]
-    assert '(fileType === "csv" || fileType === "txt")' in body
-    assert "max_upload_bytes" in body and "max_excel_upload_bytes" not in body
+    assert 'return fileType === "csv" || fileType === "txt";' in body
     assert 'await import("/static/browser-profiler.js")' in js
 
 
@@ -63,8 +63,9 @@ def test_engine_can_be_cancelled_and_reports_progress_per_column():
 
 def test_very_large_files_get_a_memory_warning_and_a_clear_error():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "const LARGE_BROWSER_FILE_BYTES = 700 * 1024 * 1024;" in js
-    assert "The browser ran out of memory for this file." in js
+    assert "const BROWSER_LARGE_FILE_BYTES = 300 * 1024 * 1024;" in js
+    assert "const BROWSER_MAX_FILE_BYTES = 500 * 1024 * 1024;" in js
+    assert "The browser ran out of memory for this file" in js
     # The app does not wait for a cancelled run: it races the run against Cancel.
     assert "Promise.race([" in js
 
