@@ -4,8 +4,8 @@
 
 ## Latest
 - **Pushed:** everything up to `cbfa8b3` (save and compare, its fixes, the counts-only policy, the saved-profile badge, `.gitattributes`, the sign-in redesign and the login rate-limit fix).
-- **Not pushed:** the four CSV/Excel commits of 2026-12-11 below, plus this docs commit.
-- **Tests:** 1174 passed, 24 skipped.
+- **Not pushed:** the commits of 2026-12-11 below (CSV/Excel, docs, warning style, cleanup).
+- **Tests:** 1181 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
@@ -76,6 +76,8 @@ Design: `docs/design-compare-profiles.md` (approved with changes). No engine log
 - `32604ee` Excel: default limit 5 MB; sheet names read in a worker thread; the workbook is deleted right after profiling (success or error) and the page says another sheet needs a new upload.
 - `1295bc9` Wording: sign-in panel, upload hint, results message, too-large workbook message.
 - Measurements are in `profiling-engine.md`.
+- `fbeb94c` The 300-500 MB "Large file" message uses the amber warning style (contrast tested, light and dark).
+- Cleanup: the page's unused server delimiter flow (`detectTextDelimiter`, `profileTextWithDelimiter`, `applyDelimiter`, the "Confirm text delimiter" panel and its CSS) is removed. The backend routes (`/delimiters/*`, `/profile/csv`) stay, with their tests.
 
 ## Next (suggested order)
 1. **Compare on two real extracts** (when paths are given; masked, names and counts only).
@@ -88,10 +90,9 @@ Design: `docs/design-compare-profiles.md` (approved with changes). No engine log
    - verify a Resend domain;
    - split `main.py` into routers;
    - the dark-theme "+ New dataset" contrast check;
-   - UI cleanup (single-step delimiter flow, duplicate navigation);
+   - UI cleanup (duplicate navigation);
    - CSV/JSON export.
 
 ## Other open items
 - **`.env.example` and Render:** set `MAX_EXCEL_UPLOAD_MB=5` (or remove it on Render to use the default); `.env.example` still says 10.
-- **Unused server CSV code in the page:** `detectTextDelimiter`, `profileTextWithDelimiter`, `applyDelimiter` and the server delimiter panel in `app.js`/`index.html` are no longer reached; remove them in a cleanup.
 - **Home laptop:** `git pull`, then `pip install -r requirements.txt`, then run the tests; update its `.env` with the rotated secrets if it's still used.

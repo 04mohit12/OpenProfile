@@ -34,7 +34,6 @@ state.uploadLimits = { max_upload_bytes: 25 * 1048576, max_excel_upload_bytes: 5
 const calls = [];
 const realProfileTextFileInBrowser = profileTextFileInBrowser;
 profileTextFileInBrowser = async () => { calls.push("browser"); };
-detectTextDelimiter = async () => { calls.push("server-csv"); };
 uploadExcel = async () => { calls.push("excel"); };
 const msg = () => ({ text: el.uploadMessage.textContent, cls: el.uploadMessage.className,
                      disabled: el.detectButton.disabled });
@@ -196,11 +195,15 @@ def options(html, select_id):
 
 
 def test_browser_delimiter_choice_has_auto_and_the_server_options():
+    import html as html_lib
+    from backend.app.services.delimiter_detector import SUPPORTED_DELIMITERS
+
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     browser = options(html, "browserDelimiterSelect")
     assert browser[0] == ("auto", "Detect automatically")
-    assert browser[1:] == options(html, "delimiterSelect")
     assert [v for v, _ in browser[1:]] == [",", ";", "|", "&#9;", " "]
+    # Every delimiter the server routes accept, and no other.
+    assert {html_lib.unescape(v) for v, _ in browser[1:]} == set(SUPPORTED_DELIMITERS)
     assert 'id="browserDelimiterRow"' in html
 
 
@@ -246,3 +249,31 @@ def test_single_column_file_with_a_chosen_delimiter_says_it_did_not_split():
 def test_multi_column_file_has_no_single_column_message():
     out = run_browser_profile(engine_result(4, ","))
     assert "Single-column" not in out["results"] + out["upload"]
+
+
+# ------------------------------------------------------------
+# The server delimiter flow is no longer used by the page
+# ------------------------------------------------------------
+
+def test_unused_server_delimiter_ui_is_removed():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    css = (STATIC / "styles.css").read_text(encoding="utf-8")
+    for name in ("detectTextDelimiter", "profileTextWithDelimiter", "applyDelimiter",
+                 "formatPreview", "isSingleColumnFile", "state.detection", "/delimiters/"):
+        assert name not in js, name
+    for element_id in ("detectionPanel", "delimiterSelect", "overrideButton", "profileButton",
+                       "profileMessage", "warningPanel", "warningMessage", "sampleRows",
+                       "delimiterValue", "detectedDelimiter", "confidence"):
+        assert f'id="{element_id}"' not in html, element_id
+        assert f'$("{element_id}")' not in js, element_id
+    for css_class in ("detection-grid", "mini-stat", "sample-wrap", "warning-panel"):
+        assert css_class not in html and css_class not in css, css_class
+
+
+def test_server_csv_routes_are_kept():
+    from backend.app import main
+
+    paths = {route.path for route in main.app.routes}
+    assert {"/api/v1/delimiters/detect", "/api/v1/delimiters/confirm-and-profile",
+            "/api/v1/profile/csv"} <= paths

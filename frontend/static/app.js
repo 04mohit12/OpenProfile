@@ -30,7 +30,6 @@ logoutButton.addEventListener("click", async () => {
 const state = {
   file: null,
   fileType: null,
-  detection: null,
   excelSourceId: null,
   excelFilename: null,
   profile: null,
@@ -253,18 +252,6 @@ const el = {
   detectButton: $("detectButton"),
   dropzone: $("dropzone"),
 
-  detectionPanel: $("detectionPanel"),
-  detectedDelimiter: $("detectedDelimiter"),
-  delimiterValue: $("delimiterValue"),
-  confidence: $("confidence"),
-  delimiterSelect: $("delimiterSelect"),
-  sampleRows: $("sampleRows"),
-  warningPanel: $("warningPanel"),
-  warningMessage: $("warningMessage"),
-  overrideButton: $("overrideButton"),
-  profileButton: $("profileButton"),
-  profileMessage: $("profileMessage"),
-
   excelPanel: $("excelPanel"),
   sheetSelect: $("sheetSelect"),
   excelProfileButton: $("excelProfileButton"),
@@ -430,37 +417,11 @@ function formatDelimiter(delimiter) {
 }
 
 
-function isSingleColumnFile(profile) {
-  const columns = firstDefined(profile, [
-    "total_columns",
-    "column_count",
-    "columns_count",
-    "field_count",
-  ]);
-
-  return columns !== undefined && Number(columns) === 1;
-}
-
 function getDelimiterDisplay(profile) {
   if (!profile) return "Delimiter: -";
 
   const delimiter = profile.delimiter;
   const character = profile.delimiter_character;
-
-  // A single-column file with no delimiter detected does not
-  // need a delimiter to separate its fields.
-  if (
-    isSingleColumnFile(profile) &&
-    state.detection &&
-    !firstDefined(state.detection, [
-      "delimiter",
-      "detected_delimiter",
-      "best_delimiter",
-      "detectedDelimiter",
-    ])
-  ) {
-    return "Single-column file | No delimiter detected";
-  }
 
   if (delimiter) {
     return `Delimiter: ${delimiter}`;
@@ -612,7 +573,6 @@ function setFile(file) {
     state.fileType = null;
     el.fileLabel.textContent = `${file.name} | ${formatBytes(file.size)}`;
     el.detectButton.disabled = true;
-    el.detectionPanel.classList.add("hidden");
     el.excelPanel.classList.add("hidden");
     el.browserDelimiterRow.classList.add("hidden");
     showMessage(el.uploadMessage, sizeProblem, "error");
@@ -624,7 +584,6 @@ function setFile(file) {
   state.profileInBrowser = inBrowser;
   state.savedProfile = null;
   state.savedProfileFile = null;
-  state.detection = null;
   state.excelSourceId = null;
   state.excelFilename = null;
 
@@ -635,7 +594,6 @@ function setFile(file) {
   el.browserDelimiterSelect.value = "auto";
   el.browserDelimiterRow.classList.toggle("hidden", !inBrowser);
 
-  el.detectionPanel.classList.add("hidden");
   el.excelPanel.classList.add("hidden");
 
   const large = inBrowser && browserFileSize(file) === "large";
@@ -650,7 +608,6 @@ function setFile(file) {
     large ? "warning" : "success"
   );
 
-  showMessage(el.profileMessage, "");
   showMessage(el.excelMessage, "");
   showMessage(el.resultsMessage, "");
 }
@@ -792,287 +749,6 @@ async function profileTextFileInBrowser() {
 // "CSV" or "TXT", from the selected file, for messages.
 function textFileLabel() {
   return (state.fileType || "file").toUpperCase();
-}
-
-// TXT and CSV: upload, save source_id, then show delimiter detection.
-async function detectTextDelimiter() {
-  setBusy(el.detectButton, true, "Detecting...");
-  showMessage(el.uploadMessage, `Uploading ${state.fileType.toUpperCase()} and detecting delimiter...`);
-
-  try {
-    const data = await apiRequest("/delimiters/detect", {
-      method: "POST",
-      body: fileFormData(state.file),
-    });
-
-    const sourceId = firstDefined(data, ["source_id", "sourceId"]);
-
-    if (!sourceId) {
-      throw new Error("The detection response did not contain source_id.");
-    }
-
-    state.detection = { ...data, source_id: sourceId };
-
-    const delimiter = firstDefined(data, [
-      "delimiter",
-      "detected_delimiter",
-      "best_delimiter",
-      "detectedDelimiter",
-    ]);
-
-    el.detectionPanel.classList.remove("hidden");
-
-    el.detectedDelimiter.textContent = delimiter
-      ? "Detection complete"
-      : "Review required";
-
-    el.delimiterValue.textContent = formatDelimiter(delimiter);
-
-    const confidence = firstDefined(data, [
-      "confidence",
-      "confidence_score",
-      "score",
-    ]);
-
-    if (confidence === undefined) {
-      el.confidence.textContent = "Not provided";
-    } else {
-      const value = Number(confidence);
-      el.confidence.textContent = Number.isFinite(value)
-        ? `${(value <= 1 ? value * 100 : value).toFixed(1)}%`
-        : String(confidence);
-    }
-
-    if (delimiter !== undefined) {
-      const option = [...el.delimiterSelect.options].find(
-        (item) => item.value === delimiter
-      );
-
-      if (option) el.delimiterSelect.value = delimiter;
-    }
-
-    const preview = firstDefined(data, [
-      "preview_rows",
-      "sample",
-      "preview",
-      "sample_data",
-    ]);
-
-    el.sampleRows.textContent = formatPreview(preview);
-
-    const warning = firstDefined(data, ["warning", "warnings", "recommendation"]);
-
-    if (warning) {
-      el.warningPanel.classList.remove("hidden");
-      el.warningMessage.textContent =
-        typeof warning === "string" ? warning : JSON.stringify(warning);
-    } else {
-      el.warningPanel.classList.add("hidden");
-    }
-
-    showMessage(
-      el.profileMessage,
-      "Review the delimiter, then click Profile with this delimiter."
-    );
-
-    showMessage(el.uploadMessage, "Delimiter detection completed.", "success");
-
-    el.detectionPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  } catch (error) {
-    showMessage(
-      el.uploadMessage,
-      `Could not read the ${textFileLabel()} file: ${error.message}`,
-      "error"
-    );
-  } finally {
-    setBusy(el.detectButton, false);
-  }
-}
-
-function formatPreview(preview) {
-  if (preview === null || preview === undefined) {
-    return "No preview was returned by the API.";
-  }
-
-  if (typeof preview === "string") return preview;
-
-  if (Array.isArray(preview)) {
-    if (preview.length === 0) return "No rows to preview.";
-
-    return preview
-      .map((row) => {
-        if (typeof row === "string") return row;
-        if (Array.isArray(row)) return row.join(" | ");
-        return JSON.stringify(row);
-      })
-      .join("\n");
-  }
-
-  // A number, such as a row count, is not a preview.
-  return "No preview was returned by the API.";
-}
-
-// ------------------------------------------------------------
-// TXT and CSV profiling: matches ConfirmDelimiterRequest in main.py
-// ------------------------------------------------------------
-
-
-
-
-async function profileTextWithDelimiter(confirmMismatch = false) {
-  if (!state.detection?.source_id) {
-    showMessage(
-      el.profileMessage,
-      `Missing source ID. Please upload the ${textFileLabel()} file and detect its delimiter again.`,
-      "error"
-    );
-    return;
-  }
-
-  setBusy(el.profileButton, true, "Profiling...");
-  showMessage(
-    el.profileMessage,
-    `Profiling ${textFileLabel()} using the selected delimiter...`
-  );
-
-  try {
-    const response = await apiRequest(
-      "/delimiters/confirm-and-profile",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          source_id: state.detection.source_id,
-          delimiter: el.delimiterSelect.value,
-          confirm_mismatch: confirmMismatch,
-        }),
-      }
-    );
-
-    if (response.requires_confirmation) {
-      state.pendingDelimiterConfirmation = true;
-
-      el.warningPanel.classList.remove("hidden");
-      el.warningMessage.textContent =
-        response.warning ||
-        "The selected delimiter differs from the detected delimiter. Click Apply delimiter to confirm.";
-
-      showMessage(
-        el.profileMessage,
-        "Please confirm the selected delimiter by clicking Apply delimiter.",
-        "error"
-      );
-      return;
-    }
-
-    state.pendingDelimiterConfirmation = false;
-
-    const profiling = response.profiling || response;
-
-    renderResults(
-      profiling,
-      response.filename || state.file.name
-    );
-
-    const detectedDelimiter = firstDefined(state.detection, [
-      "delimiter",
-      "detected_delimiter",
-      "best_delimiter",
-      "detectedDelimiter",
-    ]);
-
-    const totalColumns = extractTotalColumns(
-      profiling,
-      extractColumnProfiles(profiling)
-    );
-
-    if (
-      totalColumns === 1 &&
-      (detectedDelimiter === undefined ||
-        detectedDelimiter === null ||
-        detectedDelimiter === "")
-    ) {
-      showMessage(
-        el.profileMessage,
-        "Single-column file detected. No delimiter was detected automatically; the selected delimiter does not change the one-column structure.",
-        "success"
-      );
-    } else {
-      showMessage(
-        el.profileMessage,
-        `${textFileLabel()} profiling completed.`,
-        "success"
-      );
-    }
-
-    navigateTo("overview");
-  } catch (error) {
-    el.resultsPanel.classList.add("hidden");
-    state.profile = null;
-    state.columns = [];
-
-    clearColumnDetails();
-
-    showMessage(
-      el.profileMessage,
-      `${textFileLabel()} profiling failed: ${error.message}`,
-      "error"
-    );
-  } finally {
-    setBusy(el.profileButton, false);
-  }
-}
-
-
-
-// Apply delimiter: if it differs from the detected delimiter,
-// ask the backend to confirm it and profile using that delimiter.
-async function applyDelimiter() {
-  if (!state.detection?.source_id) {
-    showMessage(
-      el.profileMessage,
-      "Run delimiter detection before applying a delimiter.",
-      "error"
-    );
-    return;
-  }
-
-  const selected = el.delimiterSelect.value;
-  const detected = firstDefined(state.detection, [
-    "delimiter",
-    "detected_delimiter",
-    "best_delimiter",
-    "detectedDelimiter",
-  ]);
-
-  el.delimiterValue.textContent = formatDelimiter(selected);
-
-  const mismatch =
-    detected !== undefined &&
-    detected !== null &&
-    detected !== "" &&
-    selected !== detected;
-
-  if (mismatch) {
-    el.warningPanel.classList.remove("hidden");
-    el.warningMessage.textContent =
-      `You selected ${formatDelimiter(selected)} instead of ` +
-      `${formatDelimiter(detected)}. Click "Profile with this delimiter" ` +
-      "to confirm and continue.";
-    showMessage(
-      el.profileMessage,
-      "The delimiter differs from the detected value. Click Profile with this delimiter to confirm.",
-      "error"
-    );
-    return;
-  }
-
-  el.warningPanel.classList.add("hidden");
-  showMessage(
-    el.profileMessage,
-    "Delimiter selected. Click Profile with this delimiter to generate the profile.",
-    "success"
-  );
 }
 
 // ------------------------------------------------------------
@@ -2961,7 +2637,6 @@ function resetWorkspace() {
   state.file = null;
   state.fileType = null;
   state.profileInBrowser = false;
-  state.detection = null;
   state.excelSourceId = null;
   state.excelFilename = null;
   state.profile = null;
@@ -2975,17 +2650,14 @@ function resetWorkspace() {
   el.fileLabel.textContent = "No file selected";
   el.detectButton.disabled = true;
 
-  el.detectionPanel.classList.add("hidden");
   el.excelPanel.classList.add("hidden");
   el.resultsPanel.classList.add("hidden");
-  el.warningPanel.classList.add("hidden");
 
   el.columnSearch.value = "";
   el.typeFilter.value = "all";
   el.columnSort.value = "name";
 
   showMessage(el.uploadMessage, "Choose a file to start profiling.");
-  showMessage(el.profileMessage, "");
   showMessage(el.excelMessage, "");
   showMessage(el.resultsMessage, "");
 
@@ -3074,14 +2746,6 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   el.detectButton.addEventListener("click", analyzeSelectedFile);
-
-  // Applying a delimiter asks for confirmation when it differs.
-  el.overrideButton.addEventListener("click", applyDelimiter);
-
-  // Profile button retries with confirm_mismatch=true.
-  el.profileButton.addEventListener("click", () =>
-    profileTextWithDelimiter(true)
-  );
 
   el.excelProfileButton.addEventListener("click", profileExcel);
 

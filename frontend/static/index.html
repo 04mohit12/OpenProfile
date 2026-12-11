@@ -192,32 +192,6 @@
         </div>
         <progress class="browser-progress hidden" id="browserProgress" max="1" value="0" aria-label="In-browser profiling progress"></progress>
 
-        <section class="workflow-panel hidden" id="detectionPanel">
-          <div class="workflow-title">
-            <div><span class="step-chip">STEP 02</span><h3>Confirm text delimiter</h3></div>
-            <span class="status-tag" id="detectedDelimiter">Pending</span>
-          </div>
-          <div class="detection-grid">
-            <div class="mini-stat"><span>Detected delimiter</span><strong id="delimiterValue">—</strong></div>
-            <div class="mini-stat"><span>Detection confidence</span><strong id="confidence">—</strong></div>
-          </div>
-          <div class="field-row">
-            <label for="delimiterSelect">Delimiter</label>
-            <select id="delimiterSelect">
-              <option value=",">Comma (,)</option>
-              <option value=";">Semicolon (;)</option>
-              <option value="|">Pipe (|)</option>
-              <option value="&#9;">Tab</option>
-              <option value=" ">Space</option>
-            </select>
-            <button class="button button-secondary" id="overrideButton" type="button">Apply delimiter</button>
-          </div>
-          <div class="warning-panel hidden" id="warningPanel"><strong>Check required</strong><span id="warningMessage"></span></div>
-          <div class="sample-wrap"><h4>Sample rows</h4><pre id="sampleRows">No preview available.</pre></div>
-          <div class="inline-message" id="profileMessage" role="status"></div>
-          <button class="button button-primary" id="profileButton" type="button">Profile with this delimiter →</button>
-        </section>
-
         <section class="workflow-panel hidden" id="excelPanel">
           <div class="workflow-title">
             <div><span class="step-chip">STEP 02</span><h3>Select a worksheet</h3></div>
