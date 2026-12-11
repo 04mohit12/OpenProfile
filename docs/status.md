@@ -3,12 +3,9 @@
 **As of 2026-12-11.**
 
 ## Latest
-- **Save and compare profiles: built, not yet pushed:** `eaeedbe`, `21e3510`, `75a3906`, `a8b7676`, `d9c4024` and the docs commit for this update. Tests: 940 passed, 20 skipped.
-- **Pushed:** `4e46eac`, `abdff0e`, `89d9f0e`, `b54fd13`.
-- **Not yet pushed:** `7db68c8` (compare_engines masking) and the docs commit for this update.
-- **Row key:** checked on the live site with the 6-lakh file ("Key: id (also unique: memrecno, memidnum, Vacci_Opti_id)").
-- **Column relationships:** checked on the live site with the 6-lakh file: "5 groups of columns with the same information, 6 rules".
-- **Tests:** 640 passed, 20 skipped.
+- **Pushed:** everything up to `cbfa8b3` (save and compare, its fixes, the counts-only policy, the saved-profile badge, `.gitattributes`, the sign-in redesign and the login rate-limit fix).
+- **Tests:** 1131 passed, 24 skipped.
+- **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
 - Python 3.11.9 pinned on Render; login tests no longer touch Neon; unused mail imports removed.
@@ -52,6 +49,25 @@ Design: `docs/design-compare-profiles.md` (approved with changes). No engine log
 - `a8b7676` Inspector "Since baseline"; fix: "values withheld" only for fields the policy removed.
 - `d9c4024` Excel "Changes" sheet.
 - Checked on synthetic doctor-master November (2,000 rows) vs December (2,100 rows): 3 significant, 4 notable changes. Not yet tried on two real extracts (needs the paths; names and counts only).
+
+## Done on 2026-12-11: fixes, privacy, sign-in
+- **Save and compare fixes:**
+  - `ec04bf1` Changes rows aligned, clearer wording, segmented filter.
+  - `26a778d`, `c8e522a`, `24851d7` A saved profile without values (relationships without examples, every withheld field) opens, inspects and exports without errors.
+  - `3ee382d`, `01f6594` Picking a CSV or Excel file in "Open saved profile" gives a clear message; the `.json` check ignores case.
+- **Counts-only policy** (`docs/` states exactly what each mode keeps, `90030e3`):
+  - `133c340` No single record value is kept in any column.
+  - `d127e42` Registration and licence numbers are withheld.
+  - `1753195` Withheld columns keep no placeholder values.
+  - `b267980` Aggregates of columns with fewer than 5 values are removed.
+  - `bbf5222` ID-number columns withhold examples in rules too.
+- **Saved-profile badge:** `86f94fd` The top of the page says when a saved profile is open.
+- **Line endings:** `49f0adf` `.gitattributes` normalises text files and keeps binaries as they are.
+- **Sign-in redesign** (approved mock-up, 13 states):
+  - `fddbe8e` A list of validation errors from the server shows "Enter a full email address, like name@company.com." instead of "[object Object]".
+  - `b0935db` New page in `signin.js`: email step, then a 6-digit code step with masked address, resend countdown, pasted codes with spaces or dashes accepted, wrong code selected for retyping, errors under their field. Constants and the "8 hours" text are tested against `auth_service.py`; contrast, focus rings, labels and 360px width tested in light and dark.
+- **Login rate-limit fix:** `cbfa8b3` Unapproved emails go through the same cooldown and hourly limits and get the same replies (status codes and messages), so a reply never shows whether an email is approved. No code is made or sent for them; TTL, cooldown and limits unchanged.
+- **Known gaps (login):** if Resend is down, approved emails get a 503 while unapproved ones get 200; approved requests take longer because an email is sent.
 
 ## Next (suggested order)
 1. **Compare on two real extracts** (when paths are given; masked, names and counts only).
