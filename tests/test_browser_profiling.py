@@ -54,11 +54,11 @@ def test_upload_card_has_progress_and_cancel_hidden_by_default():
 
 def test_engine_can_be_cancelled_and_reports_progress_per_column():
     engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
-    assert "export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile };" in engine
+    assert "export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile, withCsv };" in engine
     # Progress after every column, with counts the page can show as a bar.
     assert '{ step: "columns", done: i + 1, total: columns.length }' in engine
     # After a cancel the stopped engine is not used again for clean-up.
-    assert "if (!cancelled) {" in engine
+    assert "if (!cancelled) await closeCsv({ engine, conn });" in engine
 
 
 def test_very_large_files_get_a_memory_warning_and_a_clear_error():
@@ -133,3 +133,16 @@ def test_engine_can_be_restarted_to_give_memory_back():
     assert body.rstrip().endswith("return startEngine();")
     # A restart is not a cancel: a profile that follows is not treated as stopped.
     assert "cancelled" not in body
+
+
+def test_duplicate_check_reads_the_file_as_profiling_does():
+    # One opener for both: the same delimiter, header and read_csv() options.
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    assert engine.count("read_csv('input.csv',") == 1
+    assert engine.count("registerFileHandle(") == 1
+    assert "const { engine, conn, delimiter, columns, readCsv } = await openCsv(file, chosenDelimiter);" in engine
+    body = engine.split("async function withCsv(file, chosenDelimiter, work) {", 1)[1].split("\n}", 1)[0]
+    assert "cancelled = false;" in body
+    assert 'if (cancelled) throw new Error("Cancelled.");' in body
+    assert "if (opened && !cancelled) await closeCsv(opened);" in body
+

@@ -944,8 +944,10 @@ async function profile(file, chosenDelimiter = "auto", onStatus = () => {}) {
   }
 }
 
-async function profileOnce(file, chosenDelimiter, onStatus) {
-  const started = performance.now();
+// Opens the file as profile() reads it: delimiter and header decided here,
+// every column VARCHAR. readCsv(names, strict, extra) is the read_csv() call.
+// The caller closes conn and drops input.csv (closeCsv).
+async function openCsv(file, chosenDelimiter) {
   const head = (await file.slice(0, 64 * 1024).text()).replace(/^\ufeff/, "");
   const records = firstRecords(head);
   if (!records.length) throw new Error("The file is empty.");
@@ -960,15 +962,43 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
   await engine.dropFile("input.csv").catch(() => {});
   await engine.registerFileHandle("input.csv", file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);
   const conn = await engine.connect();
+  const columnSpec = (names) => "{" + names.map((c) => `${sqlString(c)}: 'VARCHAR'`).join(", ") + "}";
+  const readCsv = (names, strict, extra = "") => `read_csv('input.csv',
+      delim = ${sqlString(delimiter)}, header = true, auto_detect = false,
+      skip = ${skipLines}, allow_quoted_nulls = false,
+      quote = '"', escape = '"', columns = ${columnSpec(names)},
+      strict_mode = ${strict}, store_rejects = true${extra})`;
+  return { engine, conn, delimiter, columns, readCsv };
+}
+
+async function closeCsv({ engine, conn }) {
+  await conn.close();
+  await engine.dropFile("input.csv").catch(() => {});
+}
+
+// Runs work({ conn, columns, readCsv }) on the file opened as profile() opens
+// it, then closes it. Used by the duplicate check (browser-duplicates.js);
+// cancel() stops it as it stops a profile.
+async function withCsv(file, chosenDelimiter, work) {
+  cancelled = false;
+  let opened = null;
+  try {
+    opened = await openCsv(file, chosenDelimiter);
+    return await work(opened);
+  } catch (error) {
+    if (cancelled) throw new Error("Cancelled.");
+    throw error;
+  } finally {
+    // After cancel() the engine is gone: there is nothing to clean up.
+    if (opened && !cancelled) await closeCsv(opened);
+  }
+}
+
+async function profileOnce(file, chosenDelimiter, onStatus) {
+  const started = performance.now();
+  const { engine, conn, delimiter, columns, readCsv } = await openCsv(file, chosenDelimiter);
 
   try {
-    const columnSpec = (names) => "{" + names.map((c) => `${sqlString(c)}: 'VARCHAR'`).join(", ") + "}";
-    const readCsv = (names, strict, extra = "") => `read_csv('input.csv',
-        delim = ${sqlString(delimiter)}, header = true, auto_detect = false,
-        skip = ${skipLines}, allow_quoted_nulls = false,
-        quote = '"', escape = '"', columns = ${columnSpec(names)},
-        strict_mode = ${strict}, store_rejects = true${extra})`;
-
     onStatus("Reading the file\u2026", { step: "read", done: 0, total: columns.length });
     await conn.query("DROP TABLE IF EXISTS data");
 
@@ -1130,11 +1160,8 @@ async function profileOnce(file, chosenDelimiter, onStatus) {
     return result;
   } finally {
     // After cancel() the engine is gone: there is nothing to clean up.
-    if (!cancelled) {
-      await conn.close();
-      await engine.dropFile("input.csv").catch(() => {});
-    }
+    if (!cancelled) await closeCsv({ engine, conn });
   }
 }
 
-export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile };
+export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile, withCsv };
