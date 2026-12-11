@@ -302,6 +302,7 @@ The reverse check: rows that share the chosen ID but have **no supporting eviden
   - similar name (>= 0.92) or initials match;
   - same PAN;
   - same mobile or same email, within the cap.
+- **A shared PAN, mobile or email counts only when it is usable:** not a placeholder (the value cleaners give nothing for it) and on no more than `contact_cap` (10) rows in the file, the same limit grouping uses. The engine sends each shared value with its row count; without a count it is not counted. So two different doctors under one ID who share only a clinic mobile used by 12 rows are still listed, with "mobile on 12 rows: not counted" in the reason.
 
 **How it is decided:**
 - Union-find over the supported pairs, within the ID.
@@ -466,6 +467,7 @@ The prototype gives exactly these grades and over-merges.
   - an empty ID is skipped;
   - one row with nothing to compare joins no part (listed as possible);
   - a chain A-B by mobile and B-C by email makes one part (not listed);
+  - a shared clinic mobile on 12 rows does not link two doctors (listed); on 10 rows it does; placeholder values, and a shared email or PAN over the cap, do not link;
   - the same name with different PANs is listed as strong;
   - a merged duplicate is never listed.
 - **Split message:**

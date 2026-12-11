@@ -412,9 +412,16 @@ def test_group_cap_follows_its_constant():
 # ---------------------------------------------------------------- over-merges
 
 def link(id_, a, b, **f):
+    """One pair of rows under an ID. A shared mobile, email or PAN comes with its
+    value and the number of rows in the file that hold it (2 unless given)."""
     base = {"id": id_, "a": a, "b": b, "jw": 0.5, "initials": False, "same_pan": False, "diff_pan": False,
             "same_mob": False, "same_email": False, "diff_mob": False, "diff_email": False,
             "diff_spec": False, "shared_word": None}
+    shared = {"same_mob": ("mobile", "9812345678"), "same_email": ("email", "a.doctor@example.com"),
+              "same_pan": ("pan", "ABCPK1234L")}
+    for flag, (kind, value) in shared.items():
+        if f.get(flag) and kind not in f and f"{kind}_rows" not in f:
+            base[kind], base[f"{kind}_rows"] = value, 2
     base.update(f)
     return base
 
@@ -480,6 +487,46 @@ def test_overmerge_similar_name_initials_or_contact_support_a_pair():
 def test_overmerge_contradiction_with_a_shared_word_is_possible():
     got = overmerge([{"id": "X", "rows": 2}], [link("X", 1, 2, jw=0.7, diff_mob=True, shared_word="RITU")])
     assert got["flagged"][0]["grade"] == "possible"
+
+
+CLINIC = "9876543210"
+
+
+def test_overmerge_clinic_mobile_on_12_rows_does_not_link():
+    pair = link("X", 1, 2, jw=0.42, same_mob=True, mobile=CLINIC, mobile_rows=12)
+    got = overmerge([{"id": "X", "rows": 2}], [pair])
+    assert [(f["parts"], f["grade"]) for f in got["flagged"]] == [([[1], [2]], "possible")]
+    assert got["flagged"][0]["reason"] == "nothing else to compare; mobile on 12 rows: not counted"
+    assert got["summary"]["reasons"] == {"nothing_to_compare": 1, "shared_over_cap": 1}
+
+
+def test_overmerge_shared_value_at_the_cap_still_links():
+    pair = link("X", 1, 2, jw=0.42, same_mob=True, mobile=CLINIC, mobile_rows=10)
+    assert overmerge([{"id": "X", "rows": 2}], [pair])["flagged"] == []
+    got = overmerge([{"id": "X", "rows": 2}], [pair], thresholds={"contact_cap": {"rows": 9}})
+    assert len(got["flagged"]) == 1
+
+
+def test_overmerge_shared_email_or_pan_over_the_cap_does_not_link():
+    for f in [{"same_email": True, "email": "clinic@example.com", "email_rows": 11},
+              {"same_pan": True, "pan": "ABCPE1234F", "pan_rows": 11}]:
+        got = overmerge([{"id": "X", "rows": 2}], [link("X", 1, 2, jw=0.42, **f)])
+        assert len(got["flagged"]) == 1, f
+
+
+def test_overmerge_placeholder_values_do_not_link():
+    for f in [{"same_mob": True, "mobile": "9999999999", "mobile_rows": 2},
+              {"same_email": True, "email": "dummy@example.com", "email_rows": 2},
+              {"same_pan": True, "pan": "NA", "pan_rows": 2}]:
+        got = overmerge([{"id": "X", "rows": 2}], [link("X", 1, 2, jw=0.42, **f)])
+        assert len(got["flagged"]) == 1, f
+        assert "placeholder" in got["flagged"][0]["reason"], f
+
+
+def test_overmerge_shared_value_without_a_row_count_does_not_link():
+    # The engine always sends the count; without it the value is not trusted.
+    got = overmerge([{"id": "X", "rows": 2}], [link("X", 1, 2, jw=0.42, same_mob=True, mobile=CLINIC)])
+    assert len(got["flagged"]) == 1
 
 
 def big_id(id_, rows, start=1):

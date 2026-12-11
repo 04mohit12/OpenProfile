@@ -297,10 +297,55 @@
     ["diff_email", "different email"], ["diff_spec", "different specialty"],
   ];
 
+  const SHARED_VALUES = [
+    { flag: "same_mob", kind: "mobile", clean: (v) => normMobile(v) },
+    { flag: "same_email", kind: "email", clean: (v) => normEmail(v) },
+    { flag: "same_pan", kind: "pan", clean: (v) => normPan(v) },
+  ];
+
+  // Whether a shared mobile, email or PAN counts as evidence: the pair carries
+  // the value and the number of rows in the file holding it (as grouping does,
+  // a placeholder or a value on more than contact_cap rows is not a person).
+  // Returns null (not shared), "ok", "placeholder", "over_cap" or "unknown".
+  function sharedValueStatus(f, kind) {
+    const spec = SHARED_VALUES.find((s) => s.kind === kind);
+    if (!f[spec.flag]) return null;
+    const value = f[kind];
+    if (value !== undefined && value !== null && spec.clean(value) === null) return "placeholder";
+    const rows = f[`${kind}_rows`];
+    if (typeof rows !== "number") return "unknown";
+    return rows > limit("contact_cap").rows ? "over_cap" : "ok";
+  }
+
+  const sharedOk = (f, kind) => sharedValueStatus(f, kind) === "ok";
+
   // Rows under one ID are linked when the PANs are not different and the
-  // names are similar, initials match, or a PAN, mobile or email is shared.
+  // names are similar, initials match, or a usable PAN, mobile or email is shared.
   function supportsSameRecord(f) {
-    return !f.diff_pan && (f.jw >= limit("name_similar").min || f.initials || f.same_pan || f.same_mob || f.same_email);
+    return !f.diff_pan && (f.jw >= limit("name_similar").min || f.initials
+      || sharedOk(f, "pan") || sharedOk(f, "mobile") || sharedOk(f, "email"));
+  }
+
+  // Shared values between the parts that were not counted, in plain words.
+  function ignoredShared(cross) {
+    const notes = [], keys = new Set();
+    for (const { kind } of SHARED_VALUES) {
+      const statuses = cross.map((f) => [f, sharedValueStatus(f, kind)]).filter(([, s]) => s && s !== "ok");
+      const over = statuses.filter(([, s]) => s === "over_cap");
+      if (over.length) {
+        notes.push(`${kind} on ${Math.max(...over.map(([f]) => f[`${kind}_rows`]))} rows: not counted`);
+        keys.add("shared_over_cap");
+      }
+      if (statuses.some(([, s]) => s === "placeholder")) {
+        notes.push(`placeholder ${kind}: not counted`);
+        keys.add("shared_placeholder");
+      }
+      if (statuses.some(([, s]) => s === "unknown")) {
+        notes.push(`${kind} with no row count: not counted`);
+        keys.add("shared_unknown");
+      }
+    }
+    return { notes, keys: [...keys] };
   }
 
   const contradicts = (f) => f.diff_pan || f.diff_mob || f.diff_email || f.diff_spec;
@@ -348,6 +393,9 @@
       const said = OVERMERGE_REASONS.filter(([k]) => keys.includes(k)).map(([, s]) => s);
       let reason = said.length ? said.join(", ") : "nothing else to compare";
       if (word) reason += `; one name word in common (${word}): may be a name change`;
+      const ignored = ignoredShared(cross);
+      for (const note of ignored.notes) reason += `; ${note}`;
+      keys.push(...ignored.keys);
       const grade = strong ? "strong" : "possible";
       flagged.push({ id, rows: members, parts, grade, reasons: keys, reason });
       summary.flagged += 1;
@@ -365,7 +413,7 @@
     DUPLICATE_THRESHOLDS, TITLES, EMPTY_IDS, PLACEHOLDER_EMAIL_WORDS, limit, thresholdRows,
     nameWords, normName, normMobile, normEmail, normPan, normPin, normSpec, normId,
     initialsMatch, specialtyDiffers, gradePair, groupedGrades, pairReason, unionFind, buildGroups,
-    supportsSameRecord, checkOverMerges, overLimitMessage,
+    supportsSameRecord, sharedValueStatus, checkOverMerges, overLimitMessage,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileDuplicates = api;
