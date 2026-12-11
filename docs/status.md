@@ -1,8 +1,9 @@
 # Status
 
-**As of 2026-12-10.**
+**As of 2026-12-11.**
 
 ## Latest
+- **Save and compare profiles: built, not yet pushed:** `eaeedbe`, `21e3510`, `75a3906`, `a8b7676`, `d9c4024` and the docs commit for this update. Tests: 940 passed, 20 skipped.
 - **Pushed:** `4e46eac`, `abdff0e`, `89d9f0e`, `b54fd13`.
 - **Not yet pushed:** `7db68c8` (compare_engines masking) and the docs commit for this update.
 - **Row key:** checked on the live site with the 6-lakh file ("Key: id (also unique: memrecno, memidnum, Vacci_Opti_id)").
@@ -43,8 +44,17 @@
   - Fixed-location entities (branch, sol, store...) to geography stay exceptions, not tendencies.
   - **compare_engines** on the 15-lakh file after the location rule: 0 of 4,532 fields differ (run without values); the panel is unchanged. Tests: 725 passed, 20 skipped.
 
+## Done on 2026-12-11: save and compare profiles
+Design: `docs/design-compare-profiles.md` (approved with changes). No engine logic changed.
+- `eaeedbe` Save profile / Open saved profile: format `openprofile.profile` v1 (v0 upgraded, newer refused). "Include values" or "Counts only", with a personal-data warning; identity and name-like columns never keep values (`values_policy`).
+- `21e3510` `profile-compare.js`: the one comparison (Node tests), all thresholds in `COMPARE_THRESHOLDS`.
+- `75a3906` Changes since baseline panel, metric deltas, explorer Change chip.
+- `a8b7676` Inspector "Since baseline"; fix: "values withheld" only for fields the policy removed.
+- `d9c4024` Excel "Changes" sheet.
+- Checked on synthetic doctor-master November (2,000 rows) vs December (2,100 rows): 3 significant, 4 notable changes. Not yet tried on two real extracts (needs the paths; names and counts only).
+
 ## Next (suggested order)
-1. **Compare two profiles** (item 4): drift between extracts. Design first, then tests, then build.
+1. **Compare on two real extracts** (when paths are given; masked, names and counts only).
 2. **Excel files above 10 MB in the browser.**
 3. **Configurable rules** (allowed code sets, declared lengths, PAN/IFSC/PIN/Aadhaar).
 4. **Later:**

@@ -121,3 +121,11 @@ Three levels: **Significant** (red), **Notable** (amber), **Info** (grey). All i
 7. Try it on two realistic synthetic extracts and on the real file against a modified copy of its own profile (counts and column names only), then docs.
 
 No engine logic changes are planned; if one turns out to be needed (for example a full distinct-value fingerprint for "new values" in large columns), it goes into both engines with a Node cross-check and its own design note.
+
+## 6. As built (2026-12-11)
+- Approved with changes: the save choice "Include values" / "Counts only" with a personal-data warning; identity and name-like columns never keep values (`values_policy` in the file); code columns keep theirs.
+- One comparison in JS, `frontend/static/profile-compare.js`, used by the panel, explorer, inspector and Excel export. No Python copy.
+- All thresholds in `COMPARE_THRESHOLDS`; "How changes are rated" is built from it (`thresholdRows()`).
+- The panel says "Compares profiles, not individual records."; so does the Changes sheet summary.
+- "Values withheld in the baseline" applies only to the fields in `values_policy.removed_fields` (all missing fields if a file has no such list).
+- Tests: `test_profile_store.py`, `test_profile_compare.py`, `test_compare_panel.py`, `test_compare_inspector.py`, `test_compare_export.py`.
