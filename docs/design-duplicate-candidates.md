@@ -40,7 +40,7 @@ Relationships already shows "Possible duplicates (one identity, several IDs)" wh
 ## 1. Columns used
 Columns are found from their names, using the same word lists as Relationships (`REL_IDENTITY_WORDS`, `REL_GEOGRAPHY_WORDS`). A column is only used if most of its values have the right shape.
 
-| Role | Name words | Shape check (at least 50% of non-empty values) | Use |
+| Role | Name words | Shape check (at least 50% of non-empty values, `column_shape`) | Use |
 |---|---|---|---|
 | Name | `name` (not `file_name` or similar); or first/middle/last name columns, joined | letters | matching |
 | Mobile | mobile, mob, phone, contact_no, cell | 10 digits after normalising | blocking + evidence |
@@ -56,7 +56,7 @@ Columns are found from their names, using the same word lists as Relationships (
 - **Candidates:**
   - a column whose name has an ID word (`id`, `code`, `no`, `number`), or the key the Keys panel found;
   - non-empty for 90% or more of rows;
-  - not used for another role (mobile, email, PAN).
+  - not used for another role (mobile, email, PAN, PIN, a name part and so on).
 - **Suggested:** the candidate whose name has a merge word: `final`, `golden`, `gold`, `master`, `survivor`, `surviving`, `merged`, `winner`, `parent`.
   - "mdm" alone is not a merge word, because both IDs in an MDM extract usually have it.
   - With no merge word, the Keys panel's key is suggested; failing that, the first candidate.
@@ -229,6 +229,7 @@ Each candidate pair gets one grade. The first matching rule wins:
 | `weak_default` | "Same name and PIN only" links are grouped | off |
 | `shared_contact_default` | "Share a contact, but the names differ" links are grouped | off |
 | `id_filled` | a column offered as the ID is at least this filled | 90% |
+| `column_shape` | a column is used for a role when this share of its filled values has the right shape (section 1) | 50% |
 
 **On screen:** a "How matches are graded" table in the panel (behind a "How matches are graded" link, like "How changes are rated" in Compare), built from the object by `thresholdRows()`: one row per entry with the rule and the value. Tests check that the table and the grading use the same numbers: a test changes one entry and sees the grade and the table change together.
 

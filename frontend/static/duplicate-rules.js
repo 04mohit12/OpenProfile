@@ -9,6 +9,8 @@
 // OpenProfileDuplicates.gradePair(features) -> { base, grade }; pairReason(...) -> plain words
 // OpenProfileDuplicates.buildGroups(edges, ids, options) -> { groups, large, summary, messages }
 // OpenProfileDuplicates.checkOverMerges(sizes, pairs, column) -> { flagged, over_limit, summary, messages }
+// OpenProfileDuplicates.detectColumns(columns) -> { roles, address_on, pin_india, ready, message }
+// OpenProfileDuplicates.suggestId(columns, roles, keyColumn) -> { candidates, suggested, why }
 (function (root) {
   "use strict";
 
@@ -37,6 +39,8 @@
       on: false, text: (t) => (t.on ? "on" : "off") },
     { id: "id_filled", rule: "Column offered as the ID is at least this filled",
       min: 0.9, text: (t) => `${Math.round(t.min * 100)}%` },
+    { id: "column_shape", rule: "Column used for a role when this share of its filled values has the right shape",
+      min: 0.5, text: (t) => `${Math.round(t.min * 100)}%` },
   ];
 
   function limit(id) {
@@ -409,11 +413,158 @@
     return { flagged, over_limit: overLimit, summary, messages };
   }
 
+  // ---------------------------------------------------------------- columns
+
+  // Column-name words, like Relationships: lower case, split at separators
+  // and camelCase ("HCPName" -> hcp, name).
+  function columnTokens(name) {
+    return text(name).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+      .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  }
+
+  const NUMBER_SUFFIXES = ["", "no", "num", "number", "nbr"];
+  // Contact words also match inside a joined name ("vcmob", "emailaddr").
+  const JOINED_WORDS = ["mobile", "mob", "phone", "email", "mail"];
+
+  function hasWord(name, words) {
+    return columnTokens(name).some((t) => words.some((w) =>
+      NUMBER_SUFFIXES.some((s) => t === w + s) || (JOINED_WORDS.includes(w) && (t.endsWith(w) || t.startsWith(w)))));
+  }
+
+  const filledValues = (values) => (values || []).filter((v) => text(v).trim() !== "");
+
+  function hasShape(values, test) {
+    const filled = filledValues(values);
+    if (!filled.length) return false;
+    return filled.filter((v) => test(text(v).trim())).length >= limit("column_shape").min * filled.length;
+  }
+
+  const INDIA_PIN = /^[1-9][0-9]{5}$/;
+  const anything = () => true;
+
+  // Roles in the order they are claimed; a column is used for one role only.
+  const ROLES = [
+    { role: "pan", words: ["pan", "pancard"], shape: (v) => normPan(v) !== null },
+    { role: "email", words: ["email", "mail"], shape: (v) => /^[^@ ]+@[^@ ]+[.][^@ ]+$/.test(v) },
+    { role: "mobile", words: ["mobile", "mob", "phone", "cell", "contact"], shape: (v) => normMobile(v) !== null },
+    { role: "pin", words: ["pin", "pincode", "zip", "zipcode", "postal", "postcode"],
+      shape: (v) => INDIA_PIN.test(v) || /^(?=.*[0-9])[A-Za-z0-9][A-Za-z0-9 -]{2,9}$/.test(v) },
+    { role: "specialty", words: ["speciality", "specialty", "spec", "specialisation", "specialization"], shape: anything },
+    { role: "state", words: ["state"], shape: anything },
+    { role: "city", words: ["city", "town"], shape: anything },
+    { role: "address", words: ["address", "addr", "address1", "addr1", "line1", "add1"], shape: anything },
+  ];
+
+  // A "name" column that is not a person's name.
+  const NOT_PERSON_WORDS = ["file", "sheet", "user", "city", "state", "district", "country", "region", "zone",
+    "area", "town", "village", "street", "building", "hospital", "clinic", "company", "firm", "branch", "father",
+    "mother", "spouse", "husband", "institute", "college", "product", "brand", "bank", "org", "organisation",
+    "organization", "account", "table", "column", "field", "group", "territory", "hq", "division", "chemist",
+    "pharmacy", "store", "shop", "scheme", "plan", "campaign"];
+  const NAME_PARTS = {
+    first: { joined: ["firstname", "fname", "givenname"], with_name: ["first", "given"] },
+    middle: { joined: ["middlename", "mname"], with_name: ["middle"] },
+    last: { joined: ["lastname", "lname", "surname", "familyname"], with_name: ["last", "family", "sur"] },
+  };
+
+  function namePart(name) {
+    const tokens = columnTokens(name);
+    for (const [part, words] of Object.entries(NAME_PARTS)) {
+      if (tokens.some((t) => words.joined.includes(t))) return part;
+      if (tokens.includes("name") && tokens.some((t) => words.with_name.includes(t))) return part;
+    }
+    return null;
+  }
+
+  function isFullNameColumn(name) {
+    if (namePart(name)) return false;
+    const tokens = columnTokens(name);
+    const nameToken = tokens.find((t) => t.endsWith("name"));
+    if (!nameToken) return false;
+    const joinedPrefix = nameToken.slice(0, nameToken.length - "name".length);
+    return !tokens.concat(joinedPrefix).some((t) => NOT_PERSON_WORDS.includes(t));
+  }
+
+  const nameShape = (v) => /[A-Za-z]/.test(v) && !/[0-9]/.test(v);
+
+  // columns: [{ name, values }] in file order, values a sample of the column.
+  // Address is offered but used only when switched on.
+  function detectColumns(columns) {
+    const roles = { name: null, name_parts: null };
+    const taken = new Set();
+    for (const { role, words, shape } of ROLES) {
+      const found = columns.find((c) => !taken.has(c.name) && hasWord(c.name, words) && hasShape(c.values, shape));
+      roles[role] = found ? found.name : null;
+      if (found) taken.add(found.name);
+    }
+    const free = columns.filter((c) => !taken.has(c.name) && hasShape(c.values, nameShape));
+    const full = free.find((c) => isFullNameColumn(c.name));
+    if (full) roles.name = full.name;
+    else {
+      const parts = {};
+      for (const part of Object.keys(NAME_PARTS)) {
+        const found = free.find((c) => namePart(c.name) === part);
+        parts[part] = found ? found.name : null;
+      }
+      if (parts.first || parts.last) roles.name_parts = parts;
+    }
+    const ordered = ["name", "name_parts", "mobile", "email", "pan", "pin", "specialty", "city", "state", "address"];
+    const out = Object.fromEntries(ordered.map((k) => [k, roles[k]]));
+    const pinColumn = columns.find((c) => c.name === out.pin);
+    const ready = Boolean((out.name || out.name_parts) && (out.mobile || out.email || out.pan || out.pin));
+    return {
+      roles: out,
+      address_on: false,
+      pin_india: Boolean(pinColumn && hasShape(pinColumn.values, (v) => INDIA_PIN.test(v))),
+      ready,
+      message: ready ? null : "Duplicate check needs a name column and at least one of mobile, email, PAN or PIN. "
+        + "Pick them under Columns used.",
+    };
+  }
+
+  // ---------------------------------------------------------------- the ID
+
+  const ID_WORDS = ["id", "code", "no", "number"];
+  // "mdm" alone is not a merge word: both IDs in an MDM extract usually have it.
+  const MERGE_WORDS = ["surviving", "survivor", "golden", "merged", "winner", "parent", "master", "final", "gold"];
+
+  function hasIdWord(name) {
+    return columnTokens(name).some((t) => ID_WORDS.some((w) => t === w || (w.length > 2 && t.endsWith(w)))
+      || t.endsWith("id"));
+  }
+
+  function mergeWord(name) {
+    const tokens = columnTokens(name);
+    return MERGE_WORDS.find((w) => tokens.some((t) => t.startsWith(w))) || null;
+  }
+
+  // columns: [{ name, filled }] with filled the share of non-empty rows.
+  function suggestId(columns, roles, keyColumn) {
+    // A column used for a role (mobile, PIN, a name part...) is never the ID.
+    const used = new Set(Object.values(roles).flatMap((v) => (v && typeof v === "object" ? Object.values(v) : [v]))
+      .filter(Boolean));
+    const candidates = columns.filter((c) => (hasIdWord(c.name) || c.name === keyColumn)
+      && c.filled >= limit("id_filled").min && !used.has(c.name)).map((c) => c.name);
+    const merged = candidates.find((c) => mergeWord(c));
+    if (merged) {
+      return { candidates, suggested: merged, why: `${merged} looks like the merged ID (its name has "${mergeWord(merged)}")` };
+    }
+    if (keyColumn && candidates.includes(keyColumn)) {
+      return { candidates, suggested: keyColumn, why: `${keyColumn} is the key found in the Keys panel` };
+    }
+    if (candidates.length) {
+      return { candidates, suggested: candidates[0], why: `${candidates[0]} is the first ID-like column` };
+    }
+    return { candidates, suggested: null,
+      why: "No ID column found: groups are listed without the merged / different split, and the over-merge check does not run." };
+  }
+
   const api = {
     DUPLICATE_THRESHOLDS, TITLES, EMPTY_IDS, PLACEHOLDER_EMAIL_WORDS, limit, thresholdRows,
     nameWords, normName, normMobile, normEmail, normPan, normPin, normSpec, normId,
     initialsMatch, specialtyDiffers, gradePair, groupedGrades, pairReason, unionFind, buildGroups,
-    supportsSameRecord, sharedValueStatus, checkOverMerges, overLimitMessage,
+    supportsSameRecord, sharedValueStatus, checkOverMerges,
+    columnTokens, detectColumns, suggestId, overLimitMessage,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileDuplicates = api;

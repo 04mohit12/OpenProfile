@@ -3,6 +3,7 @@
 All values are synthetic and written here. Nothing comes from real files.
 """
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -51,13 +52,14 @@ def test_thresholds_live_in_one_object_with_the_approved_values():
     assert t["weak_default"]["on"] is False
     assert t["shared_contact_default"]["on"] is False
     assert t["id_filled"]["min"] == 0.9
+    assert t["column_shape"]["min"] == 0.5
 
 
 def test_how_matches_are_graded_table():
     rows = run("return D.thresholdRows();")
     assert [r["value"] for r in rows] == [
         "0.92 or more", "0.85 or more", "below 0.85", "0.85 or more", "10 rows", "100 rows",
-        "20 rows", "2 to 50 rows", "off", "off", "90%",
+        "20 rows", "2 to 50 rows", "off", "off", "90%", "50%",
     ]
     assert all(r["rule"] and isinstance(r["rule"], str) for r in rows)
     assert rows[0]["rule"].startswith("Similar name")
@@ -71,6 +73,15 @@ def test_table_follows_a_changed_constant():
     assert values[0] == "0.95 or more"
     assert values[7] == "2 to 49 rows"
     assert values[8] == "on"
+
+
+def test_no_threshold_number_outside_the_object():
+    source = RULES.read_text(encoding="utf-8")
+    start = source.index("const DUPLICATE_THRESHOLDS = [")
+    end = source.index("];", start)
+    rest = source[:start] + source[end:]
+    for literal in ["0.92", "0.85", "0.9", "0.5", "50", "20", "10", "100"]:
+        assert not re.search(rf"(?<![0-9.]){re.escape(literal)}(?![0-9])", rest), literal
 
 
 def test_limit_finds_an_entry_and_refuses_an_unknown_id():
@@ -573,6 +584,147 @@ def test_overmerge_range_follows_its_constant():
     assert got["flagged"] == []
     assert got["over_limit"] == [{"id": "F50", "rows": 50}]
     assert got["messages"] == ["1 ID has more than 49 rows - not compared, check by hand"]
+
+
+# ---------------------------------------------------------------- columns and the ID
+
+NAMES = ["Dr Rajesh Kumar Sharma", "Anita Rao", "Vijay Kulkarni", "Seema Banerjee"]
+MOBILES = ["9812345678", "+91 98123 45679", "09812345670", "8812345671"]
+EMAILS = ["a@example.com", "b@example.com", "c@example.org", "d@example.in"]
+PANS = ["ABCPK1234L", "ABCPK1234M", "abcpk1234n", "ABCPK1234P"]
+PINS = ["411001", "560034", "110017", "400050"]
+
+
+def col(name, values):
+    return {"name": name, "values": values}
+
+
+def detect(columns, thresholds=None):
+    return run("return D.detectColumns(p.columns);", {"columns": columns, "thresholds": thresholds})
+
+
+def test_detect_finds_each_role_from_name_and_shape():
+    got = detect([
+        col("finalmdmid", ["F1", "F2", "F3", "F4"]), col("doctor_name", NAMES), col("mobile_no", MOBILES),
+        col("email_id", EMAILS), col("panno", PANS), col("pincode", PINS),
+        col("speciality", ["CARDIOLOGY"] * 4), col("city", ["PUNE"] * 4), col("state", ["MH"] * 4),
+        col("address_line1", ["12 MG Road"] * 4),
+    ])
+    assert got["roles"] == {
+        "name": "doctor_name", "name_parts": None, "mobile": "mobile_no", "email": "email_id", "pan": "panno",
+        "pin": "pincode", "specialty": "speciality", "city": "city", "state": "state", "address": "address_line1",
+    }
+    assert got["address_on"] is False
+    assert (got["ready"], got["message"]) == (True, None)
+
+
+def test_detect_skips_columns_whose_values_have_the_wrong_shape():
+    half = MOBILES[:2] + ["n/a", "call clinic"]
+    less = MOBILES[:1] + ["n/a", "call clinic", "123"]
+    got = detect([col("name", NAMES), col("phone", less), col("mobile", half), col("pan", ["X", "Y", "Z", PANS[0]])])
+    assert (got["roles"]["mobile"], got["roles"]["pan"]) == ("mobile", None)
+
+
+def test_detect_shape_counts_only_filled_values():
+    got = detect([col("name", NAMES), col("email", EMAILS[:2] + ["", None, "  "])])
+    assert got["roles"]["email"] == "email"
+
+
+def test_detect_name_is_not_a_file_hospital_or_city_name():
+    got = detect([col("file_name", NAMES), col("hospital_name", NAMES), col("city_name", NAMES),
+                  col("HCPName", NAMES), col("mobile", MOBILES)])
+    assert got["roles"]["name"] == "HCPName"
+    assert got["roles"]["city"] == "city_name"
+
+
+def test_detect_joins_first_middle_and_last_name_when_there_is_no_full_name():
+    got = detect([col("first_name", ["Rajesh"] * 4), col("middle_name", ["K"] * 4),
+                  col("LastName", ["Sharma"] * 4), col("pin", PINS)])
+    assert got["roles"]["name"] is None
+    assert got["roles"]["name_parts"] == {"first": "first_name", "middle": "middle_name", "last": "LastName"}
+    assert got["ready"] is True
+
+
+def test_detect_contact_word_endings_and_number_suffixes():
+    got = detect([col("name", NAMES), col("vcmob", MOBILES), col("contact_no", MOBILES), col("emailaddr", EMAILS)])
+    assert (got["roles"]["mobile"], got["roles"]["email"]) == ("vcmob", "emailaddr")
+
+
+def test_detect_panel_is_not_pan():
+    got = detect([col("name", NAMES), col("panel", PANS)])
+    assert got["roles"]["pan"] is None
+
+
+def test_detect_other_postcodes_are_kept_as_text():
+    got = detect([col("name", NAMES), col("zip", ["SW1A 1AA", "10001", "EC1A 1BB", "94105"])])
+    assert got["roles"]["pin"] == "zip"
+    assert got["pin_india"] is False
+    assert detect([col("name", NAMES), col("zip", PINS)])["pin_india"] is True
+
+
+def test_detect_needs_a_name_and_one_matching_column():
+    for columns in [[col("doctor_name", NAMES)], [col("mobile", MOBILES), col("email", EMAILS)]]:
+        got = detect(columns)
+        assert got["ready"] is False
+        assert got["message"] == ("Duplicate check needs a name column and at least one of mobile, "
+                                  "email, PAN or PIN. Pick them under Columns used.")
+
+
+def ids(columns, roles=None, key=None, thresholds=None):
+    return run("return D.suggestId(p.columns, p.roles || {}, p.key || null);",
+               {"columns": [{"name": n, "filled": f} for n, f in columns], "roles": roles, "key": key,
+                "thresholds": thresholds})
+
+
+def test_suggest_final_mdm_id_over_mdmid():
+    got = ids([("mdmid", 1.0), ("finalmdmid", 1.0)], key="mdmid")
+    assert got["candidates"] == ["mdmid", "finalmdmid"]
+    assert got["suggested"] == "finalmdmid"
+    assert got["why"] == 'finalmdmid looks like the merged ID (its name has "final")'
+
+
+def test_suggest_each_merge_word_wins_over_a_plain_id():
+    for name, word in [("golden_id", "golden"), ("master_code", "master"), ("survivor_id", "survivor"),
+                       ("merged_id", "merged"), ("parent_id", "parent"), ("surviving_id", "surviving"),
+                       ("WinnerId", "winner"), ("gold_no", "gold")]:
+        got = ids([("id", 1.0), (name, 1.0)], key="id")
+        assert (got["suggested"], got["why"]) == (name, f'{name} looks like the merged ID (its name has "{word}")')
+
+
+def test_suggest_mdm_alone_is_not_a_merge_word():
+    got = ids([("mdm_id", 1.0), ("doctor_code", 1.0)], key="doctor_code")
+    assert (got["suggested"], got["why"]) == ("doctor_code", "doctor_code is the key found in the Keys panel")
+
+
+def test_suggest_first_candidate_when_no_merge_word_and_no_key():
+    got = ids([("name", 1.0), ("hcp_id", 0.95), ("doc_no", 1.0)])
+    assert (got["suggested"], got["why"]) == ("hcp_id", "hcp_id is the first ID-like column")
+
+
+def test_suggest_key_column_counts_even_without_an_id_word():
+    got = ids([("registration", 1.0)], key="registration")
+    assert got["candidates"] == ["registration"]
+
+
+def test_suggest_only_columns_filled_at_least_90_percent():
+    got = ids([("final_id", 0.899), ("hcp_id", 0.9)])
+    assert (got["candidates"], got["suggested"]) == (["hcp_id"], "hcp_id")
+    got = ids([("final_id", 0.85)], thresholds={"id_filled": {"min": 0.8}})
+    assert got["suggested"] == "final_id"
+
+
+def test_suggest_skips_columns_used_for_contact_roles():
+    roles = {"mobile": "mobile_no", "email": "email_id", "pan": "pan_number"}
+    got = ids([("mobile_no", 1.0), ("email_id", 1.0), ("pan_number", 1.0)], roles=roles)
+    assert (got["candidates"], got["suggested"]) == ([], None)
+    assert got["why"] == ("No ID column found: groups are listed without the merged / different split, "
+                          "and the over-merge check does not run.")
+
+
+def test_suggest_skips_any_column_used_for_a_role():
+    roles = {"pin": "pincode", "name_parts": {"first": "first_name", "middle": None, "last": "surname_code"}}
+    got = ids([("pincode", 1.0), ("surname_code", 1.0), ("hcp_code", 1.0)], roles=roles)
+    assert got["candidates"] == ["hcp_code"]
 
 
 # ---------------------------------------------------------------- file hygiene
