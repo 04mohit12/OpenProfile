@@ -48,6 +48,47 @@ const find = (n, test) => {
   for (const c of n.children || []) { const f = find(c, test); if (f) return f; }
   return null;
 };
+const findAll = (n, test, o = []) => {
+  if (!n) return o;
+  if (test(n)) o.push(n);
+  for (const c of n.children || []) findAll(c, test, o);
+  return o;
+};
+// Runs the listeners the page added (the fake DOM stores them, it never fires them).
+const fire = (n, event) => ((n && n._on && n._on[event]) || []).forEach((fn) => fn({ target: n, preventDefault() {} }));
+const byText = (root, t) => find(root, (n) => n.tagName === "BUTTON" && n.textContent === t);
+const startsWith = (root, t) => find(root, (n) => n.tagName === "BUTTON" && n.textContent.startsWith(t));
+"""
+
+# A large synthetic result: the curated groups copied to `groups` groups with new row numbers,
+# plus long over-merge, over-50, large-group and left-out lists. Synthetic values only.
+BIG = """
+const big = (R, groups) => {
+  const out = JSON.parse(JSON.stringify(R));
+  const values = Object.values(R.details);
+  let next = 100000;
+  const copyRow = (rid) => { const id = next++; out.details[id] = values[id % values.length]; return id; };
+  out.groups = [];
+  for (let i = 0; i < groups; i++) {
+    const g = R.groups[i % R.groups.length];
+    const map = new Map(g.rows.map((r) => [r, copyRow(r)]));
+    out.groups.push({ ...g, rows: g.rows.map((r) => map.get(r)),
+      links: g.links.map((l) => ({ ...l, a: map.get(l.a) ?? l.a, b: map.get(l.b) ?? l.b })) });
+  }
+  const count = (f) => out.groups.filter(f).length;
+  const rows = (f) => out.groups.filter(f).reduce((s, g) => s + g.rows.length, 0);
+  Object.assign(out.summary, { groups, rows: rows(() => true), strong: count((g) => g.grade === "strong"),
+    possible: count((g) => g.grade === "possible"), different: count((g) => g.status === "different"),
+    different_rows: rows((g) => g.status === "different"), merged: count((g) => g.status === "merged"),
+    merged_rows: rows((g) => g.status === "merged") });
+  const om = out.overmerge;
+  om.flagged = Array.from({ length: 2000 }, (_, i) => ({ ...R.overmerge.flagged[i % R.overmerge.flagged.length], id: `SYNTH-OM-${i}` }));
+  om.over_limit = Array.from({ length: 500 }, (_, i) => ({ id: `SYNTH-OVER-${i}`, rows: 500 - i }));
+  om.summary.flagged = 2000; om.summary.over_limit = 500;
+  out.large = Array.from({ length: 300 }, () => ({ rows: Array.from({ length: 25 }, () => copyRow(0)) }));
+  out.left_out.over_cap = Array.from({ length: 300 }, (_, i) => ({ kind: "mobile", value: `SYNTH-${i}`, rows: 15 }));
+  return out;
+};
 """
 
 
@@ -239,6 +280,56 @@ def test_result_view_shows_groups_lists_overmerges_and_grading():
     assert "57 rows checked in 0.5 s" in joined
     assert "Same PAN on different names" in joined
     assert "appears on 12 rows (over 10)" in joined
+
+
+@needs_node
+def test_a_large_result_renders_a_page_at_a_time_and_filters_use_every_group():
+    value = page(BIG + """
+      const P = OpenProfileDuplicatePanel;
+      const B = big(R, 35000);
+      const parts = { panel: document.getElementById("dupPanel"), note: document.getElementById("dupNote"),
+        headline: document.getElementById("dupHeadline"), details: document.getElementById("dupDetails") };
+      const info = { columns: ["finalmdmid"], detected: { roles: B.settings.roles }, idChoice: { suggested: "finalmdmid", why: "" } };
+      P.renderResult(document, parts, B, info, { run() {}, download() {} });
+      const d = parts.details;
+      const nodes = findAll(d, () => true).length;
+      const groupList = () => find(d, (n) => n.classList && n.classList.contains("dup-groups")).children[0].children[0].children.length;
+      const moreText = () => find(find(d, (n) => n.classList && n.classList.contains("dup-groups")), (n) => n.tagName === "BUTTON").textContent;
+      const out = { nodes, first: groupList(), firstMore: moreText(), S: B.summary,
+        strongDifferent: B.groups.filter((g) => g.status === "different" && g.grade === "strong").length };
+      fire(startsWith(find(d, (n) => n.classList && n.classList.contains("dup-groups")), "Show 50 more groups"), "click");
+      out.second = groupList();
+      fire(startsWith(d, "All ("), "click");
+      out.all = [groupList(), moreText()];
+      fire(byText(d, "Strong only"), "click");
+      out.strongAll = moreText();
+      fire(startsWith(d, "Different finalmdmids"), "click");
+      out.strongDifferentMore = moreText();
+      out.labels = findAll(d, (n) => n.tagName === "BUTTON").map((b) => b.textContent);
+      out.cluster = findAll(d, (n) => n.classList && n.classList.contains("dup-cluster")).length;
+      out.leftOut = walk(d).filter((t) => t.startsWith(" appears on 15 rows")).length;
+      out.overLimit = walk(d).filter((t) => t.startsWith("SYNTH-OVER-")).length;
+      out.tableRows = findAll(d, (n) => n.tagName === "TR").length;
+      return out;
+    """, R=result())
+    s = value["S"]
+    # The first page only, and nothing near the 35,000 groups.
+    assert value["first"] == 50 and value["second"] == 100
+    assert value["nodes"] < 15000, value["nodes"]
+    assert value["tableRows"] < 1000, value["tableRows"]
+    # Filters and counts use the full result.
+    assert f"Different finalmdmids ({s['different']:,})" in value["labels"]
+    assert f"All ({s['groups']:,})" in value["labels"]
+    assert value["firstMore"] == f"Show 50 more groups (50 of {s['different']:,} shown)"
+    assert value["all"] == [50, f"Show 50 more groups (50 of {s['groups']:,} shown)"]
+    assert value["strongAll"] == f"Show 50 more groups (50 of {s['strong']:,} shown)"
+    assert value["strongDifferentMore"] == f"Show 50 more groups (50 of {value['strongDifferent']:,} shown)"
+    # Long lists: 50 at a time too.
+    assert value["leftOut"] == 50
+    assert value["overLimit"] == 50
+    assert "Show 50 more finalmdmids (50 of 500 shown)" in value["labels"]
+    assert "Show 50 more large groups (50 of 300 shown)" in value["labels"]
+    assert "Show 50 more values (50 of 300 shown)" in value["labels"]
 
 
 @needs_node

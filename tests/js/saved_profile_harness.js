@@ -80,9 +80,11 @@ function makeNode(tag, id) {
     getAttribute(name) { return node[name] === undefined ? null : node[name]; },
     removeAttribute() {},
     toggleAttribute() {},
-    addEventListener() {},
+    // Listeners are kept for the tests (a "fire" helper runs them); nothing fires them here.
+    addEventListener(event, fn) { (node._on[event] = node._on[event] || []).push(fn); },
     removeEventListener() {},
     dispatchEvent() { return true; },
+    _on: {},
     focus() {},
     blur() {},
     click() {},

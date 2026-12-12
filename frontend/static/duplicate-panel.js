@@ -499,10 +499,9 @@
     if (!left) return null;
     const lines = [];
     const cap = D.limit("contact_cap").rows;
-    for (const v of left.over_cap || []) {
-      lines.push(make(doc, "div", {}, `${KIND_LABELS[v.kind] || v.kind} `, make(doc, "b", { text: text(v.value) }),
-        ` appears on ${n(v.rows)} rows (over ${cap}): not used as evidence. Probably a clinic or switchboard value.`));
-    }
+    const overCap = left.over_cap || [];
+    const overCapLine = (v) => make(doc, "div", {}, `${KIND_LABELS[v.kind] || v.kind} `, make(doc, "b", { text: text(v.value) }),
+      ` appears on ${n(v.rows)} rows (over ${cap}): not used as evidence. Probably a clinic or switchboard value.`);
     for (const [kind, count] of Object.entries(left.invalid || {})) {
       if (count) lines.push(make(doc, "div", { text: `${plural(count, `${KIND_LABELS[kind] || kind} value`, `${KIND_LABELS[kind] || kind} values`)} not in a valid shape or a placeholder: not used.` }));
     }
@@ -510,10 +509,11 @@
       lines.push(make(doc, "div", { text: `${plural(left.name_blocks_over_cap, "name block", "name blocks")} (PIN and first letters) over ` +
         `${D.limit("name_block_cap").rows} rows (${plural(left.name_block_rows_over_cap, "row", "rows")}): names in them are compared only through a shared contact.` }));
     }
-    if (!lines.length) return null;
+    const items = overCap.length + lines.length;
+    if (!items) return null;
     return make(doc, "details", { className: "rel-tendencies" },
-      make(doc, "summary", { text: `Not used as evidence (${plural(lines.length, "item", "items")})` }),
-      make(doc, "div", { className: "dup-left-out" }, lines));
+      make(doc, "summary", { text: `Not used as evidence (${plural(items, "item", "items")})` }),
+      make(doc, "div", { className: "dup-left-out" }, overCap.length ? paged(doc, overCap, overCapLine, "values") : null, lines));
   }
 
   function idTag(doc, group, result) {
@@ -653,7 +653,8 @@
         make(doc, "summary", {}, make(doc, "span", { className: "grade grade-check", text: "Not compared" }),
           make(doc, "b", { className: "warn-text", text: D.overLimitMessage(om.over_limit.length, id) })),
         make(doc, "div", { className: "dup-body" },
-          table(doc, `${id} over ${range.max} rows`, [id, "Rows"], om.over_limit.map((o) => [text(o.id), n(o.rows)]), [1]),
+          paged(doc, om.over_limit, (o) => make(doc, "div", { className: "dup-over-limit" },
+            make(doc, "b", { text: text(o.id) }), `: ${plural(o.rows, "row", "rows")}`), idWord(id, 2)),
           make(doc, "p", { className: "dup-privacy",
             text: `These ${idWord(id, 2)} are shown only here. Saved profiles and exports keep only their number (${n(om.over_limit.length)}).` }))));
     }
@@ -721,12 +722,20 @@
     d.append(toolbar, confirmBox, form, listBox);
     showGroups();
 
-    for (const large of result.large || []) {
-      d.append(make(doc, "details", { className: "dup-cluster" },
+    // Large groups: 50 at a time; a group's rows are built when it is opened.
+    const largeNode = (large) => {
+      const node = make(doc, "details", { className: "dup-cluster" },
         make(doc, "summary", {}, make(doc, "span", { className: "grade grade-check", text: "Check by hand" }),
-          make(doc, "b", { text: `${plural(large.rows.length, "row", "rows")} joined by strong links, over ${D.limit("group_cap").rows}` })),
-        make(doc, "div", { className: "dup-body" }, rowTable(doc, "Rows in this large group", large.rows, result.details, s))));
-    }
+          make(doc, "b", { text: `${plural(large.rows.length, "row", "rows")} joined by strong links, over ${D.limit("group_cap").rows}` })));
+      let built = false;
+      node.addEventListener("toggle", () => {
+        if (!node.open || built) return;
+        built = true;
+        node.append(make(doc, "div", { className: "dup-body" }, rowTable(doc, "Rows in this large group", large.rows, result.details, s)));
+      });
+      return node;
+    };
+    if ((result.large || []).length) d.append(paged(doc, result.large, largeNode, "large groups"));
 
     const lists = result.lists || {};
     const notGrouped = (key) => (lists[key] || []);
