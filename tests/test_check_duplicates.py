@@ -134,6 +134,42 @@ def test_masked_counts_hold_counts_only():
     assert report["peak_memory"] == {"renderer_private_gb": 1.2}
 
 
+def link(grade="strong", jw=1.0, initials=False, **evidence):
+    return {"a": 1, "b": 2, "grade": grade, "jw": jw, "initials": initials, "reason": SECRET[0],
+            "evidence": {"pan": False, "mobile": False, "email": False, **evidence}}
+
+
+@needs_node
+def test_different_id_groups_by_strongest_evidence_and_size_and_over_merges_by_reason():
+    result = fake_result()
+    group = lambda size, status, *links: {"rows": list(range(size)), "grade": "strong", "status": status, "links": list(links)}
+    result["groups"] = [
+        group(2, "different", link(mobile=True), link(pan=True)),               # same PAN wins
+        group(3, "different", link(mobile=True), link(jw=0.95, email=True)),    # same mobile
+        group(5, "different", link(email=True)),                                # same email
+        group(6, "different", link(jw=0.6, initials=True, mobile=True)),        # initials + contact
+        group(10, "different", link("possible", jw=0.95, mobile=True)),         # similar name + contact
+        group(11, "different", link("possible", jw=0.93)),                      # other (name, PIN, address)
+        group(20, "different", link("shared_contact", jw=0.4, mobile=True)),    # other (names differ)
+        group(2, "merged", link(pan=True)),                                     # not a different-ID group
+    ]
+    flag = lambda *keys: {"id": SECRET[4], "rows": [303, 404], "grade": "possible", "reasons": list(keys), "reason": SECRET[2]}
+    result["overmerge"]["flagged"] = [
+        flag("diff_pan", "diff_mob"), flag("diff_mob", "shared_word"), flag("diff_email"),
+        flag("diff_spec", "shared_word"), flag("nothing_to_compare"), flag("shared_word", "shared_over_cap"),
+    ]
+    report = masked_counts(result)
+    assert_no_values(json.dumps(report))
+    different = report["different_groups"]
+    assert different["by_evidence"] == {"same_pan": 1, "same_mobile": 1, "same_email": 1, "initials_and_contact": 1,
+                                        "similar_name_and_contact": 1, "other": 2}
+    assert different["by_size"] == {"2": 1, "3-5": 2, "6-10": 2, "11-20": 2, "over_20": 0}
+    om = report["overmerge"]
+    assert om["by_main_reason"] == {"different_pan": 1, "different_mobile": 1, "different_email": 1,
+                                    "different_specialty": 1, "no_name_word_in_common": 1, "other": 1}
+    assert om["no_name_word_in_common"] == 3
+
+
 @needs_node
 def test_oversized_result_is_never_sent_back():
     counts = masked_counts(extra_groups=50000)

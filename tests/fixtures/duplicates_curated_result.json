@@ -404,19 +404,40 @@
     {
      "a": 1,
      "b": 2,
+     "evidence": {
+      "email": false,
+      "mobile": true,
+      "pan": false
+     },
      "grade": "strong",
+     "initials": true,
+     "jw": 0.643,
      "reason": "initials match (K R SHARMA fits KUMAR RAJESH SHARMA), same mobile, same PIN"
     },
     {
      "a": 1,
      "b": 3,
+     "evidence": {
+      "email": true,
+      "mobile": false,
+      "pan": true
+     },
      "grade": "strong",
+     "initials": false,
+     "jw": 1,
      "reason": "same PAN, same name, same email, same PIN"
     },
     {
      "a": 2,
      "b": 3,
+     "evidence": {
+      "email": false,
+      "mobile": false,
+      "pan": false
+     },
      "grade": "weak",
+     "initials": true,
+     "jw": 0.643,
      "reason": "initials match (K R SHARMA fits KUMAR RAJESH SHARMA), same PIN only: not grouped unless switched on"
     }
    ],
@@ -433,7 +454,14 @@
     {
      "a": 6,
      "b": 7,
+     "evidence": {
+      "email": false,
+      "mobile": true,
+      "pan": false
+     },
      "grade": "possible",
+     "initials": false,
+     "jw": 0.944,
      "reason": "name similarity 0.94 (ANITHA / ANITA), same mobile, same PIN: may be a typo, or two doctors sharing a clinic contact"
     }
    ],
@@ -449,7 +477,14 @@
     {
      "a": 8,
      "b": 9,
+     "evidence": {
+      "email": false,
+      "mobile": false,
+      "pan": true
+     },
      "grade": "strong",
+     "initials": false,
+     "jw": 0.938,
      "reason": "same PAN, name similarity 0.94 (MOHAMMED / MOHD), same PIN"
     }
    ],
@@ -465,7 +500,14 @@
     {
      "a": 32,
      "b": 33,
+     "evidence": {
+      "email": true,
+      "mobile": true,
+      "pan": false
+     },
      "grade": "strong",
+     "initials": false,
+     "jw": 0.99,
      "reason": "name similarity 0.99 (SANDHU / SANDU), same mobile, same email, same PIN"
     }
    ],
@@ -481,7 +523,14 @@
     {
      "a": 37,
      "b": 38,
+     "evidence": {
+      "email": false,
+      "mobile": true,
+      "pan": false
+     },
      "grade": "possible",
+     "initials": false,
+     "jw": 0.959,
      "reason": "name similarity 0.96 (RAJESH / RAKESH), same mobile, same PIN: may be a typo, or two doctors sharing a clinic contact"
     }
    ],
@@ -497,7 +546,14 @@
     {
      "a": 43,
      "b": 44,
+     "evidence": {
+      "email": false,
+      "mobile": true,
+      "pan": false
+     },
      "grade": "possible",
+     "initials": false,
+     "jw": 1,
      "reason": "same name, same mobile, same PIN; different specialty (lowered from strong)"
     }
    ],
@@ -513,7 +569,14 @@
     {
      "a": 4,
      "b": 5,
+     "evidence": {
+      "email": false,
+      "mobile": true,
+      "pan": false
+     },
      "grade": "strong",
+     "initials": false,
+     "jw": 1,
      "reason": "same name, same mobile, same PIN"
     }
    ],
@@ -529,7 +592,14 @@
     {
      "a": 53,
      "b": 54,
+     "evidence": {
+      "email": false,
+      "mobile": true,
+      "pan": false
+     },
      "grade": "strong",
+     "initials": false,
+     "jw": 1,
      "reason": "same name, same mobile, same PIN"
     }
    ],
@@ -545,7 +615,14 @@
     {
      "a": 56,
      "b": 57,
+     "evidence": {
+      "email": true,
+      "mobile": false,
+      "pan": false
+     },
      "grade": "strong",
+     "initials": true,
+     "jw": 0.746,
      "reason": "initials match (D VERMA fits DEEPAK VERMA), same email, same PIN"
     }
    ],
@@ -605,6 +682,7 @@
     },
     "grade": "diff_pan",
     "grouped": false,
+    "initials": false,
     "jw": 1,
     "reason": "different PANs: not grouped"
    },
@@ -619,6 +697,7 @@
     },
     "grade": "diff_pan",
     "grouped": false,
+    "initials": false,
     "jw": 1,
     "reason": "different PANs: not grouped"
    }
@@ -635,6 +714,7 @@
     },
     "grade": "shared_contact",
     "grouped": false,
+    "initials": false,
     "jw": 0.618,
     "reason": "name similarity 0.62 (ANIL / SUNITA), same email, same PIN: may be family or colleagues sharing a contact"
    },
@@ -649,6 +729,7 @@
     },
     "grade": "shared_contact",
     "grouped": false,
+    "initials": false,
     "jw": 0.905,
     "reason": "name similarity 0.91 (SURESH / RAMESH), same mobile, same PIN: may be family or colleagues sharing a contact"
    }
@@ -665,6 +746,7 @@
     },
     "grade": "spec_lowered",
     "grouped": false,
+    "initials": false,
     "jw": 0.982,
     "reason": "name similarity 0.98 (BHAT / BHATT), same mobile, same PIN; different specialty: not grouped"
    }
@@ -681,6 +763,7 @@
     },
     "grade": "weak",
     "grouped": false,
+    "initials": false,
     "jw": 1,
     "reason": "same name, same PIN only: not grouped unless switched on"
    }

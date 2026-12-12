@@ -63,6 +63,35 @@ function maskedCounts(result, detected) {
   const skip = new Set(["message", "ready", "pin_india", "address_on"]);
   const omSummary = om ? nums(om.summary) : null;
   if (omSummary) delete omSummary.reasons;
+  const tally = (keys) => Object.fromEntries(keys.map((k) => [k, 0]));
+  // Different-ID groups by their strongest link, and by size.
+  const EVIDENCE = ["same_pan", "same_mobile", "same_email", "initials_and_contact", "similar_name_and_contact", "other"];
+  const linkRank = (l) => {
+    const e = l.evidence || {}, contact = e.mobile || e.email;
+    if (e.pan) return 0;
+    if (!contact || l.grade === "shared_contact") return 5;
+    if (Number(l.jw) >= 1) return e.mobile ? 1 : 2;
+    return l.initials ? 3 : 4;
+  };
+  const SIZES = [["2", 2], ["3-5", 5], ["6-10", 10], ["11-20", 20], ["over_20", Infinity]];
+  const different = { by_evidence: tally(EVIDENCE), by_size: tally(SIZES.map(([k]) => k)) };
+  for (const g of result.groups || []) {
+    if (g.status !== "different") continue;
+    different.by_evidence[EVIDENCE[Math.min(5, ...(g.links || []).map(linkRank))]] += 1;
+    const size = (g.rows || []).length;
+    different.by_size[SIZES.find(([, max]) => size <= max)[0]] += 1;
+  }
+  // Over-merges by their first reason in this order, and how many share no name word.
+  const MAIN = [["diff_pan", "different_pan"], ["diff_mob", "different_mobile"], ["diff_email", "different_email"],
+    ["diff_spec", "different_specialty"]];
+  const byMain = tally(MAIN.map(([, k]) => k).concat(["no_name_word_in_common", "other"]));
+  let noWord = 0;
+  for (const f of (om && om.flagged) || []) {
+    const keys = f.reasons || [];
+    if (!keys.includes("shared_word")) noWord += 1;
+    const main = MAIN.find(([k]) => keys.includes(k));
+    byMain[main ? main[1] : (keys.includes("shared_word") ? "other" : "no_name_word_in_common")] += 1;
+  }
   return {
     rows: Number(result.rows || 0),
     columns_found: Object.keys(detected || {}).filter((k) => detected[k] && !skip.has(k)).sort(),
@@ -70,11 +99,14 @@ function maskedCounts(result, detected) {
     graded_pairs: Number(result.graded_pairs || 0),
     groups: nums(result.summary),
     group_sizes: (result.groups || []).map((g) => (g.rows || []).length).sort((a, b) => b - a).slice(0, 10),
+    different_groups: different,
     links_by_reason: nums(result.links),
     lists: nums(result.counts),
     overmerge: om ? {
       ...omSummary,
       by_reason: nums(om.summary && om.summary.reasons),
+      by_main_reason: byMain,
+      no_name_word_in_common: noWord,
       over_limit_rows: (om.over_limit || []).map((x) => Number(x.rows || 0)).slice(0, 20),
     } : null,
     left_out: {

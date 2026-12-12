@@ -256,7 +256,7 @@ function gradeAll(pairs, rows, settings) {
     const grade = D.gradePair(g);
     if (grade.base === "none") continue;
     graded.push({
-      a: Number(p.a), b: Number(p.b), jw: f.jw, base: grade.base, grade: grade.grade,
+      a: Number(p.a), b: Number(p.b), jw: f.jw, initials: f.initials, base: grade.base, grade: grade.grade,
       reason: D.pairReason(g, grade, a.words, b.words),
       evidence: { pan: g.same_pan, mobile: g.same_mob, email: g.same_email },
       // The PAN, only to count the PANs in conflict (D.panConflicts keeps rows only).
@@ -313,7 +313,8 @@ function groupLinks(graded, built) {
   const linksOf = built.groups.map(() => []);
   for (const p of graded) {
     if (inGroup.has(p.a) && inGroup.get(p.a) === inGroup.get(p.b)) {
-      linksOf[inGroup.get(p.a)].push({ a: p.a, b: p.b, grade: p.grade, reason: p.reason });
+      linksOf[inGroup.get(p.a)].push({ a: p.a, b: p.b, grade: p.grade, reason: p.reason,
+        jw: p.jw, initials: p.initials, evidence: p.evidence });
     }
   }
   return built.groups.map((g, i) => ({ ...g, links: linksOf[i] }));
