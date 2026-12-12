@@ -2,7 +2,11 @@
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "check_duplicates.py"
@@ -42,14 +46,16 @@ def test_expected_totals_are_the_design_totals():
 
 
 def test_check_totals_names_each_difference():
-    result = {"summary": {"groups": 8}, "counts": {}, "overmerge": {"summary": {"flagged": 4}}}
-    problems = tool.check_totals(result)
+    counts = {"groups": {"groups": 8}, "lists": {}, "overmerge": {"flagged": 4}}
+    problems = tool.check_totals(counts)
     assert "summary.groups: expected 9, got 8" in problems
     assert not any(p.startswith("overmerge.flagged") for p in problems)
     assert "overmerge.checked: expected 6, got None" in problems
 
 
 SECRET = ["Ravi Secret", "9123456780", "secret@mail.in", "SECRT1234Q", "ID-SECRET-7"]
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
 
 
 def fake_result():
@@ -58,10 +64,10 @@ def fake_result():
             "evidence": {"pan": True}, "grouped": False}
     return {
         "rows": 5000, "candidate_pairs": 40, "graded_pairs": 12,
-        "summary": {"groups": 1, "rows": 2, "strong": 1, "possible": 0},
+        "summary": {"groups": 1, "rows": 2, "strong": 1, "possible": 0, "note": SECRET[0]},
         "groups": [{"rows": [101, 202], "grade": "strong", "status": "different",
                     "links": [{"a": 101, "b": 202, "reason": SECRET[0]}]}],
-        "large": [], "links": {"mobile": {"strong": 1}},
+        "large": [], "links": {"mobile": {"strong": 1, "example": SECRET[1]}},
         "lists": {"pan_conflict": [pair]},
         "counts": {"pan_conflict": 1, "shared_contact": 0, "weak_outside": 0},
         "left_out": {"over_cap": [{"kind": "mobile", "value": SECRET[1], "rows": 14}],
@@ -76,20 +82,62 @@ def fake_result():
     }
 
 
-def test_masked_report_holds_counts_only():
-    detected = {"roles": {"name": "doctor_name"}, "address_on": False, "ready": True, "message": None}
-    report = tool.masked_report(fake_result(), detected, 3.0, {"renderer_private_gb": 1.2})
-    text = json.dumps(report)
+DETECTED = {"roles": {"name": "doctor_name"}, "address_on": False, "ready": True, "message": None}
+
+
+def masked_counts(result=None, extra_groups=0):
+    """Run the page's maskedCounts() in Node. extra_groups adds that many groups, and every
+    result carries a part that cannot be turned into JSON, as a too-large result cannot."""
+    script = tool.MASK_JS + """
+const [result, detected, extra] = JSON.parse(require("fs").readFileSync(0, "utf8"));
+for (let i = 0; i < extra; i++) result.groups.push({ rows: [i, i + 1, i + 2], grade: "possible",
+  links: [{ a: i, b: i + 1, reason: "Ravi Secret" }] });
+result.details = { toJSON() { throw new RangeError("Invalid string length"); } };
+process.stdout.write(JSON.stringify(maskedCounts(result, detected)));
+"""
+    run = subprocess.run([NODE, "-e", script], input=json.dumps([result or fake_result(), DETECTED, extra_groups]),
+                         capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+def assert_no_values(text):
     for value in SECRET:
         assert value not in text, value
-    # No row number either.
     for rid in ["101", "202", "303", "404"]:
         assert not re.search(rf"(?<![0-9.]){rid}(?![0-9])", text), rid
-    assert report["groups"]["groups"] == 1 and report["group_sizes"] == [2]
+
+
+def test_page_sends_back_counts_only():
+    page = tool.HARNESS_PAGE
+    assert "out.result" not in page and "...out" not in page
+    assert "out.counts = maskedCounts(result, detected)" in page
+    assert tool.MASK_JS in page
+
+
+@needs_node
+def test_masked_counts_hold_counts_only():
+    counts = masked_counts()
+    report = tool.masked_report(counts, 3.0, {"renderer_private_gb": 1.2})
+    assert_no_values(json.dumps(report))
+    assert report["groups"] == {"groups": 1, "rows": 2, "strong": 1, "possible": 0}
+    assert report["group_sizes"] == [2]
+    assert report["links_by_reason"] == {"mobile": {"strong": 1}}
     assert report["lists"]["pan_conflict"] == 1
     assert report["overmerge"]["flagged"] == 1 and report["overmerge"]["over_limit_rows"] == [61]
+    assert report["overmerge"]["by_reason"] == {"different_pan": 1}
     assert report["left_out"]["values_over_cap"] == 1 and report["left_out"]["rows_on_values_over_cap"] == 14
+    assert report["engine_seconds"] == 2.5 and report["wall_seconds"] == 3.0
     assert report["peak_memory"] == {"renderer_private_gb": 1.2}
+
+
+@needs_node
+def test_oversized_result_is_never_sent_back():
+    counts = masked_counts(extra_groups=50000)
+    text = json.dumps(counts)
+    assert len(text) < 5000
+    assert_no_values(text)
+    assert counts["group_sizes"] == [3] * 10
 
 
 def test_edge_inputs_cover_the_cleaner_rules():

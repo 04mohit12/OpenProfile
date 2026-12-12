@@ -42,11 +42,59 @@ _compare = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_compare)
 find_browser = _compare.find_browser
 
+# The page reduces the result to counts before sending it back: the full
+# result of a large file is too big to send, and it holds values.
+MASK_JS = r"""
+function maskedCounts(result, detected) {
+  const nums = (o) => {
+    const out = {};
+    for (const [k, v] of Object.entries(o || {})) {
+      if (typeof v === "number") out[k] = v;
+      else if (v && typeof v === "object" && !Array.isArray(v)) {
+        const inner = nums(v);
+        if (Object.keys(inner).length) out[k] = inner;
+      }
+    }
+    return out;
+  };
+  const om = result.overmerge;
+  const left = result.left_out || {};
+  const overCap = left.over_cap || [];
+  const skip = new Set(["message", "ready", "pin_india", "address_on"]);
+  const omSummary = om ? nums(om.summary) : null;
+  if (omSummary) delete omSummary.reasons;
+  return {
+    rows: Number(result.rows || 0),
+    columns_found: Object.keys(detected || {}).filter((k) => detected[k] && !skip.has(k)).sort(),
+    candidate_pairs: Number(result.candidate_pairs || 0),
+    graded_pairs: Number(result.graded_pairs || 0),
+    groups: nums(result.summary),
+    group_sizes: (result.groups || []).map((g) => (g.rows || []).length).sort((a, b) => b - a).slice(0, 10),
+    links_by_reason: nums(result.links),
+    lists: nums(result.counts),
+    overmerge: om ? {
+      ...omSummary,
+      by_reason: nums(om.summary && om.summary.reasons),
+      over_limit_rows: (om.over_limit || []).map((x) => Number(x.rows || 0)).slice(0, 20),
+    } : null,
+    left_out: {
+      values_over_cap: overCap.length,
+      rows_on_values_over_cap: overCap.reduce((n, x) => n + Number(x.rows || 0), 0),
+      invalid: nums(left.invalid),
+      name_blocks_over_cap: Number(left.name_blocks_over_cap || 0),
+      name_block_rows_over_cap: Number(left.name_block_rows_over_cap || 0),
+    },
+    engine_seconds: result.seconds == null ? null : Number(result.seconds),
+  };
+}
+"""
+
 HARNESS_PAGE = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>OpenProfile duplicate harness</title>
 <script src="/static/lab/profile-rules.js"></script>
 <script src="/static/duplicate-rules.js"></script></head>
-<body><script type="module">
+<body><script>""" + MASK_JS + """</script>
+<script type="module">
 const post = (body) => fetch("/result", { method: "POST", body: JSON.stringify(body) });
 try {
   const job = await (await fetch("/job")).json();
@@ -60,8 +108,8 @@ try {
     const detected = D.detectColumns(job.columns);
     const settings = { roles: detected.roles, id: job.check.id, address_on: job.check.address_on,
       weak: job.check.weak, shared: job.check.shared };
-    out.detected = detected;
-    out.result = await dup.findDuplicates(new File([blob], "data.csv"), "auto", settings);
+    const result = await dup.findDuplicates(new File([blob], "data.csv"), "auto", settings);
+    out.counts = maskedCounts(result, detected);
   }
   if (job.clean) {
     const blob = new Blob([job.clean.csv]);
@@ -79,7 +127,7 @@ try {
       }
     }
   }
-  await post({ ok: true, ...out });
+  await post({ ok: true, counts: out.counts, clean: out.clean });
 } catch (error) {
   await post({ ok: false, error: String((error && error.stack) || error) });
 }
@@ -137,42 +185,17 @@ def get(result: dict, dotted: str):
     return value
 
 
-def check_totals(result: dict) -> list[str]:
-    flat = {**result, "overmerge": (result.get("overmerge") or {}).get("summary")}
+def check_totals(counts: dict) -> list[str]:
+    flat = {"summary": counts.get("groups"), "counts": counts.get("lists"), "overmerge": counts.get("overmerge")}
     return [f"{key}: expected {want}, got {get(flat, key)}" for key, want in EXPECTED.items() if get(flat, key) != want]
 
 
 # ------------------------------------------------------------------
 # Masked report: counts only, never a value or a row number
 # ------------------------------------------------------------------
-def masked_report(result: dict, detected: dict, seconds: float, memory: dict | None) -> dict:
-    om = result.get("overmerge")
-    left = result.get("left_out") or {}
-    return {
-        "rows": result["rows"],
-        "columns_found": sorted(k for k, v in detected.items() if v and k not in {"message", "ready", "pin_india", "address_on"}),
-        "candidate_pairs": result["candidate_pairs"],
-        "graded_pairs": result["graded_pairs"],
-        "groups": {k: result["summary"][k] for k in result["summary"]},
-        "group_sizes": sorted((len(g["rows"]) for g in result["groups"]), reverse=True)[:10],
-        "links_by_reason": result.get("links") or {},
-        "lists": {k: v for k, v in result["counts"].items()},
-        "overmerge": None if om is None else {
-            **{k: v for k, v in om["summary"].items() if k != "reasons"},
-            "by_reason": om["summary"].get("reasons", {}),
-            "over_limit_rows": [x["rows"] for x in om.get("over_limit", [])][:20],
-        },
-        "left_out": {
-            "values_over_cap": len(left.get("over_cap", [])),
-            "rows_on_values_over_cap": sum(x["rows"] for x in left.get("over_cap", [])),
-            "invalid": left.get("invalid", {}),
-            "name_blocks_over_cap": left.get("name_blocks_over_cap", 0),
-            "name_block_rows_over_cap": left.get("name_block_rows_over_cap", 0),
-        },
-        "engine_seconds": result.get("seconds"),
-        "wall_seconds": round(seconds, 1),
-        "peak_memory": memory,
-    }
+def masked_report(counts: dict, seconds: float, memory: dict | None) -> dict:
+    """The page's counts (maskedCounts) plus run time and peak memory."""
+    return {**counts, "wall_seconds": round(seconds, 1), "peak_memory": memory}
 
 
 # ------------------------------------------------------------------
@@ -329,16 +352,16 @@ def main() -> int:
         job = {"columns": columns, "check": {"id": args.id, "address_on": args.address, "weak": args.weak,
                                              "shared": args.shared}}
         outcome, seconds, memory = run_headless(job, args.file, browser, args.timeout, measure=True)
-        print(json.dumps(masked_report(outcome["result"], outcome["detected"], seconds, memory), indent=2))
+        print(json.dumps(masked_report(outcome["counts"], seconds, memory), indent=2))
         return 0
 
     job = {"columns": column_samples(CURATED), "check": CURATED_SETTINGS,
            "clean": {"csv": edge_csv(), "settings": EDGE_SETTINGS}}
     outcome, seconds, _ = run_headless(job, CURATED, browser, args.timeout, measure=False)
-    problems = check_totals(outcome["result"])
+    problems = check_totals(outcome["counts"])
     for m in outcome["clean"]["mismatches"]:
         problems.append(f"cleaner {m['field']} row {m['rid']}: JS {m['js']!r}, SQL {m['sql']!r} (raw {m['raw']!r})")
-    print(f"curated file: {outcome['result']['rows']} rows, {len(EXPECTED)} totals checked; "
+    print(f"curated file: {outcome['counts']['rows']} rows, {len(EXPECTED)} totals checked; "
           f"cleaners: {outcome['clean']['rows']} edge rows x 8 fields; {seconds:.1f} s")
     for line in problems:
         print("MISMATCH", line)
