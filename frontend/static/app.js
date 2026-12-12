@@ -2777,7 +2777,7 @@ async function runDuplicateCheck(settings) {
     profile.duplicate_check = P.countsOnly(outcome);
     P.renderResult(document, parts, outcome, info, {
       run: startDuplicateCheck,
-      download: () => downloadDuplicateSheet(outcome),
+      download: (options) => downloadDuplicateSheet(outcome, options),
     });
   } catch (error) {
     again({ type: "error", text: P.failureMessage(error) });
@@ -2793,11 +2793,12 @@ async function cancelDuplicateRun() {
   if (run) await run.cancel();
 }
 
-// The duplicates workbook (values from this browser only).
-function downloadDuplicateSheet(result) {
+// The duplicates workbook (values from this browser only), deflated.
+// options.includeMerged: also list the groups already under one ID.
+async function downloadDuplicateSheet(result, options) {
   const stem = String(state.profileFileName || "Dataset").replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "_");
-  const sheets = OpenProfileDuplicatePanel.duplicateSheets(result, state.profileFileName, new Date().toLocaleString());
-  const blob = new Blob([OpenProfileXlsx.write(sheets)], {
+  const sheets = OpenProfileDuplicatePanel.duplicateSheets(result, state.profileFileName, new Date().toLocaleString(), options);
+  const blob = new Blob([await OpenProfileXlsx.writeCompressed(sheets)], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
   const url = URL.createObjectURL(blob);

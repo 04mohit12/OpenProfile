@@ -1,8 +1,10 @@
 // Minimal .xlsx writer: plain text and number cells, bold/wrapped styles,
 // column widths and frozen header rows. No library: an .xlsx file is a ZIP of
-// XML parts, written here uncompressed ("stored"), which Excel accepts.
+// XML parts, written uncompressed ("stored") by write, or deflated by
+// writeCompressed (the browser's CompressionStream) for large sheets.
 //
 // OpenProfileXlsx.write(sheets) -> Uint8Array
+// OpenProfileXlsx.writeCompressed(sheets) -> Promise<Uint8Array>
 //   sheets: [{ name, rows: [[cell, ...], ...], widths: [chars, ...], freezeRows }]
 //   cell:   null | string | number | { value, style }   (style: "title", "header", "text", "number")
 (function (root) {
@@ -124,12 +126,16 @@
     return (crc ^ 0xffffffff) >>> 0;
   }
 
-  function zipStored(files) {
+  function encodeFiles(files) {
     const encoder = new TextEncoder();
-    const entries = files.map(([name, text]) => {
-      const nameBytes = encoder.encode(name), data = encoder.encode(text);
-      return { nameBytes, data, crc: crc32(data) };
+    return files.map(([name, text]) => {
+      const nameBytes = encoder.encode(name), raw = encoder.encode(text);
+      return { nameBytes, raw, crc: crc32(raw) };
     });
+  }
+
+  // entries: { nameBytes, data (as written), size (before compression), crc, method (0 stored, 8 deflate) }
+  function zipEntries(entries) {
     const localSize = entries.reduce((sum, e) => sum + 30 + e.nameBytes.length + e.data.length, 0);
     const centralSize = entries.reduce((sum, e) => sum + 46 + e.nameBytes.length, 0);
     const out = new Uint8Array(localSize + centralSize + 22);
@@ -140,8 +146,8 @@
     for (const e of entries) {
       offsets.push(p);
       view.setUint32(p, 0x04034b50, true); view.setUint16(p + 4, 20, true); view.setUint16(p + 6, 0, true);
-      view.setUint16(p + 8, 0, true); view.setUint16(p + 10, DOS_TIME, true); view.setUint16(p + 12, DOS_DATE, true);
-      view.setUint32(p + 14, e.crc, true); view.setUint32(p + 18, e.data.length, true); view.setUint32(p + 22, e.data.length, true);
+      view.setUint16(p + 8, e.method, true); view.setUint16(p + 10, DOS_TIME, true); view.setUint16(p + 12, DOS_DATE, true);
+      view.setUint32(p + 14, e.crc, true); view.setUint32(p + 18, e.data.length, true); view.setUint32(p + 22, e.size, true);
       view.setUint16(p + 26, e.nameBytes.length, true); view.setUint16(p + 28, 0, true);
       out.set(e.nameBytes, p + 30); out.set(e.data, p + 30 + e.nameBytes.length);
       p += 30 + e.nameBytes.length + e.data.length;
@@ -149,9 +155,9 @@
     const centralStart = p;
     entries.forEach((e, i) => {
       view.setUint32(p, 0x02014b50, true); view.setUint16(p + 4, 20, true); view.setUint16(p + 6, 20, true);
-      view.setUint16(p + 8, 0, true); view.setUint16(p + 10, 0, true); view.setUint16(p + 12, DOS_TIME, true);
+      view.setUint16(p + 8, 0, true); view.setUint16(p + 10, e.method, true); view.setUint16(p + 12, DOS_TIME, true);
       view.setUint16(p + 14, DOS_DATE, true); view.setUint32(p + 16, e.crc, true);
-      view.setUint32(p + 20, e.data.length, true); view.setUint32(p + 24, e.data.length, true);
+      view.setUint32(p + 20, e.data.length, true); view.setUint32(p + 24, e.size, true);
       view.setUint16(p + 28, e.nameBytes.length, true); view.setUint16(p + 30, 0, true); view.setUint16(p + 32, 0, true);
       view.setUint16(p + 34, 0, true); view.setUint16(p + 36, 0, true); view.setUint32(p + 38, 0, true);
       view.setUint32(p + 42, offsets[i], true); out.set(e.nameBytes, p + 46);
@@ -164,10 +170,24 @@
   }
 
   function write(sheets) {
-    return zipStored(workbookParts(sheets));
+    return zipEntries(encodeFiles(workbookParts(sheets)).map((e) => ({ ...e, data: e.raw, size: e.raw.length, method: 0 })));
   }
 
-  const api = { write, excelText, columnLetter, sheetNames, crc32 };
+  async function deflateRaw(bytes) {
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  // Same workbook, each part deflated: a large sheet is about a tenth of the size.
+  // Without CompressionStream the parts are stored, as by write.
+  async function writeCompressed(sheets) {
+    if (typeof CompressionStream === "undefined") return write(sheets);
+    const entries = encodeFiles(workbookParts(sheets));
+    for (const e of entries) Object.assign(e, { data: await deflateRaw(e.raw), size: e.raw.length, method: 8 });
+    return zipEntries(entries);
+  }
+
+  const api = { write, writeCompressed, excelText, columnLetter, sheetNames, crc32 };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileXlsx = api;
 })(typeof window !== "undefined" ? window : this);

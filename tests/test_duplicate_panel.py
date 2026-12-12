@@ -242,7 +242,8 @@ def test_duplicates_sheet_lists_rows_and_counts_ids_over_the_limit():
     data["overmerge"]["over_limit"] = [{"id": "SYNTH-OVER-1", "rows": 61}]
     data["overmerge"]["summary"]["over_limit"] = 1
     value = page("""
-      const sheets = OpenProfileDuplicatePanel.duplicateSheets(R, "duplicates_curated.csv", "2026-12-12 10:00");
+      const sheets = OpenProfileDuplicatePanel.duplicateSheets(R, "duplicates_curated.csv", "2026-12-12 10:00",
+        { includeMerged: true });
       return sheets.map((s) => ({ name: s.name, rows: s.rows.length,
         cells: s.rows.flat().map((c) => (c && typeof c === "object" ? String(c.value) : String(c))) }));
     """, R=data)
@@ -256,6 +257,93 @@ def test_duplicates_sheet_lists_rows_and_counts_ids_over_the_limit():
     assert "Same PAN on different names (PANs, not grouped)" in summary
     assert "Rows with those PANs" in summary
     assert all("SYNTH-OVER-1" not in c for s in value for c in s["cells"])
+
+
+SHEET_CELLS = """
+const P = OpenProfileDuplicatePanel;
+const cells = (sheets) => sheets.map((s) => s.rows.map((r) => r.map((c) => (c && typeof c === "object" ? c.value : c))));
+"""
+
+
+def summary_of(sheet):
+    return {r[0]: r[1] for r in sheet if len(r) > 1}
+
+
+@needs_node
+def test_sheet_leaves_out_groups_already_under_one_id_unless_asked():
+    value = page(SHEET_CELLS + """
+      return { def: cells(P.duplicateSheets(R, "d.csv")), all: cells(P.duplicateSheets(R, "d.csv", null, { includeMerged: true })),
+               rowsDef: P.sheetRowCount(R), rowsAll: P.sheetRowCount(R, { includeMerged: true }), cap: P.SHEET_LIMIT };
+    """, R=result())
+    assert value["cap"] == 20000
+    groups = value["def"][1]
+    assert len(groups) == 1 + 13
+    assert {r[2] for r in groups[1:]} == {"different finalmdmids"}
+    assert len(value["all"][1]) == 1 + 19
+    assert summary_of(value["def"][0])["Groups listed on the Groups sheet"] == \
+        "6 of 9 (groups already under one finalmdmid left out)"
+    assert summary_of(value["all"][0])["Groups listed on the Groups sheet"] == "9 of 9"
+    assert summary_of(value["def"][0])["PANs listed on the PAN conflicts sheet"] == "1 of 1"
+    assert value["rowsDef"] < value["rowsAll"]
+
+
+@needs_node
+def test_sheet_caps_groups_over_merges_and_pans_different_and_strong_first():
+    data = result()
+    base = data["groups"]
+    data["groups"] = [dict(base[k % len(base)], id=k) for k in range(30)]   # 11 different strong, 10 possible, 9 merged
+    data["pan_conflicts"] = [{"rows": [41, 42, 43], "pairs": 3}, {"rows": [41, 42], "pairs": 1}, {"rows": [43, 44], "pairs": 1}]
+    flagged = data["overmerge"]["flagged"]
+    data["overmerge"]["flagged"] = [flagged[3]] + flagged[:3]            # the possible one first
+    value = page(SHEET_CELLS + """
+      const sheets = P.duplicateSheets(R, "d.csv", null, { includeMerged: true, cap: 15 });
+      return { sheets: cells(P.duplicateSheets(R, "d.csv", null, { includeMerged: true, cap: 15 })),
+               two: cells(P.duplicateSheets(R, "d.csv", null, { cap: 2 })) };
+    """, R=data)
+    groups = value["sheets"][1][1:]
+    listed = {}
+    for r in groups:
+        listed.setdefault(r[0], (r[2], r[1]))
+    assert len(listed) == 15
+    assert list(listed.values()) == [("different finalmdmids", "strong")] * 11 + [("different finalmdmids", "possible")] * 4
+    assert list(listed) == list(range(1, 16))
+    assert summary_of(value["sheets"][0])["Groups listed on the Groups sheet"] == \
+        "15 of 30 (first 15: different finalmdmids first, strong first)"
+    two = value["two"]
+    assert summary_of(two[0])["Groups listed on the Groups sheet"] == \
+        "2 of 30 (groups already under one finalmdmid left out; first 2: different finalmdmids first, strong first)"
+    assert {r[1] for r in two[2][1:]} == {"strong"}
+    assert len({r[0] for r in two[2][1:]}) == 2
+    assert summary_of(two[0])["Over-merges listed on the Over-merges sheet"] == "2 of 4 (first 2: strong first)"
+    assert [r[0] for r in two[3][1:]] == [1, 1, 1, 2, 2]
+    assert summary_of(two[0])["PANs listed on the PAN conflicts sheet"] == "2 of 3 (first 2: most rows first)"
+
+
+@needs_node
+def test_download_box_offers_groups_already_under_one_id_off_by_default():
+    value = page("""
+      const P = OpenProfileDuplicatePanel, calls = [];
+      const parts = { panel: document.getElementById("dupPanel"), note: document.getElementById("dupNote"),
+        headline: document.getElementById("dupHeadline"), details: document.getElementById("dupDetails") };
+      const info = { columns: ["finalmdmid"], detected: { roles: R.settings.roles }, idChoice: { suggested: "finalmdmid", why: "" } };
+      P.renderResult(document, parts, R, info, { run() {}, download(options) { calls.push(options); } });
+      const box = find(parts.details, (n) => n.classList && n.classList.contains("dup-confirm"));
+      const tick = find(box, (n) => n.tagName === "INPUT" && n.type === "checkbox");
+      const warn = () => find(box, (n) => n.classList && n.classList.contains("warn")).textContent;
+      const out = { label: walk(box).filter((t) => t.startsWith("Include")), checked: tick.checked, warn: warn() };
+      fire(byText(box, "Download"), "click");
+      tick.checked = true; fire(tick, "change");
+      out.warnAll = warn();
+      fire(byText(box, "Download"), "click");
+      out.calls = calls;
+      out.rows = [P.sheetRowCount(R), P.sheetRowCount(R, { includeMerged: true })];
+      return out;
+    """, R=result())
+    assert value["label"] == ["Include groups already under one finalmdmid"]
+    assert value["checked"] is False
+    assert value["warn"].startswith(f"The sheet lists {value['rows'][0]} rows")
+    assert value["warnAll"].startswith(f"The sheet lists {value['rows'][1]} rows")
+    assert value["calls"] == [{"includeMerged": False}, {"includeMerged": True}]
 
 
 @needs_node

@@ -22,6 +22,7 @@
     "with their names, mobiles, emails and PANs. Share it only with people allowed to see this data.";
   const PAGE = 50;          // groups and over-merges shown at a time
   const LIST_LIMIT = 50;    // pairs shown in each "not grouped" list
+  const SHEET_LIMIT = 20000; // groups, over-merges and PANs listed on each sheet
   const SAMPLE_BYTES = 1024 * 1024;
   const SAMPLE_ROWS = 2000;
 
@@ -747,11 +748,19 @@
     const download = make(doc, "button", { className: "button button-secondary button-small", type: "button",
       text: "Download duplicates sheet", on: { click: () => confirmBox.classList.toggle("hidden") } });
     toolbar.append(download);
-    confirmBox.append(make(doc, "b", { text: "Download the duplicates sheet?" }),
-      make(doc, "p", { className: "dup-privacy warn", text: DOWNLOAD_WARNING(sheetRowCount(result)) }),
+    // Groups already under one ID are left out of the sheet unless ticked here.
+    const sheetOptions = { includeMerged: false };
+    const warning = make(doc, "p", { className: "dup-privacy warn", text: DOWNLOAD_WARNING(sheetRowCount(result, sheetOptions)) });
+    const merged = make(doc, "input", { type: "checkbox", on: { change: () => {
+      sheetOptions.includeMerged = Boolean(merged.checked);
+      warning.textContent = DOWNLOAD_WARNING(sheetRowCount(result, sheetOptions));
+    } } });
+    merged.checked = false;
+    confirmBox.append(make(doc, "b", { text: "Download the duplicates sheet?" }), warning,
+      s.id ? make(doc, "label", { className: "dup-check" }, merged, make(doc, "span", { text: `Include groups already under one ${s.id}` })) : null,
       make(doc, "div", { className: "dup-toolbar" },
         make(doc, "button", { className: "button button-primary button-small", type: "button", text: "Download",
-          on: { click: () => { confirmBox.classList.add("hidden"); handlers.download(); } } }),
+          on: { click: () => { confirmBox.classList.add("hidden"); handlers.download({ ...sheetOptions }); } } }),
         make(doc, "button", { className: "button button-secondary button-small", type: "button", text: "Cancel",
           on: { click: () => confirmBox.classList.add("hidden") } })));
     d.append(toolbar, confirmBox, form, listBox);
@@ -793,18 +802,47 @@
 
   const panGroups = (result) => result.pan_conflicts || [];
 
-  function sheetRowCount(result) {
+  // What the sheet lists. Groups already under one ID are left out unless
+  // options.includeMerged; each sheet keeps at most options.cap (SHEET_LIMIT)
+  // groups, over-merges or PANs: different IDs first, then strong first;
+  // PANs on the most rows first (their order already).
+  function sheetPlan(result, options = {}) {
+    const s = result.settings || {};
+    const cap = options.cap || SHEET_LIMIT;
+    const ranked = (items, rank) => items.map((item, i) => [item, i])
+      .sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map((x) => x[0]);
+    const all = result.groups || [];
+    const mergedOut = Boolean(s.id) && !options.includeMerged;
+    const eligible = mergedOut ? all.filter((g) => g.status !== "merged") : all;
+    const groups = ranked(eligible, (g) => (g.status === "merged" ? 2 : 0) + (g.grade === "strong" ? 0 : 1)).slice(0, cap);
+    const flaggedAll = (result.overmerge && result.overmerge.flagged) || [];
+    const flagged = ranked(flaggedAll, (f) => (f.grade === "strong" ? 0 : 1)).slice(0, cap);
+    const pansAll = panGroups(result);
+    return {
+      cap, groups, flagged, pans: pansAll.slice(0, cap),
+      totals: { groups: all.length, flagged: flaggedAll.length, pans: pansAll.length },
+      mergedLeftOut: mergedOut && eligible.length < all.length,
+      capped: { groups: eligible.length > cap, flagged: flaggedAll.length > cap, pans: pansAll.length > cap },
+    };
+  }
+
+  function sheetRowCount(result, options) {
+    const plan = sheetPlan(result, options);
     const rows = new Set();
-    for (const g of result.groups || []) g.rows.forEach((r) => rows.add(r));
-    if (result.overmerge) for (const f of result.overmerge.flagged) f.rows.forEach((r) => rows.add(r));
-    for (const g of panGroups(result)) g.rows.forEach((r) => rows.add(r));
+    for (const g of plan.groups) g.rows.forEach((r) => rows.add(r));
+    for (const f of plan.flagged) f.rows.forEach((r) => rows.add(r));
+    for (const g of plan.pans) g.rows.forEach((r) => rows.add(r));
     return rows.size;
   }
 
   // The duplicates workbook: Summary, Groups, Over-merges, PAN conflicts.
   // IDs over the over-merge limit appear only as a count.
-  function duplicateSheets(result, fileName, generatedAt) {
+  function duplicateSheets(result, fileName, generatedAt, options) {
     const s = result.settings;
+    const plan = sheetPlan(result, options);
+    const listed = (shown, total, notes) => `${n(shown)} of ${n(total)}` +
+      (notes.filter(Boolean).length ? ` (${notes.filter(Boolean).join("; ")})` : "");
+    const first = (key, order) => (plan.capped[key] ? `first ${n(plan.cap)}: ${order}` : null);
     const counts = countsOnly(result);
     const cols = shownColumns(s);
     const header = (labels) => labels.map((h) => ({ value: h, style: "header" }));
@@ -824,14 +862,19 @@
       summary.push([`Groups under different ${idWord(s.id, 2)}`, counts.different], ["Rows in them", counts.different_rows],
         [`Groups already under one ${s.id}`, counts.merged], ["Rows in them", counts.merged_rows]);
     }
+    summary.push(["Groups listed on the Groups sheet", listed(plan.groups.length, plan.totals.groups, [
+      plan.mergedLeftOut ? `groups already under one ${s.id} left out` : null,
+      first("groups", `${s.id ? `different ${idWord(s.id, 2)} first, ` : ""}strong first`)])]);
     summary.push(["Strong groups", counts.strong], ["Possible groups", counts.possible],
       ["Same PAN on different names (PANs, not grouped)", counts.pan_conflict_pans],
       ["Rows with those PANs", counts.pan_conflict_rows],
+      ["PANs listed on the PAN conflicts sheet", listed(plan.pans.length, plan.totals.pans, [first("pans", "most rows first")])],
       ["Share a contact, names differ (pairs, not grouped)", counts.shared_contact]);
     if (counts.overmerge) {
       const o = counts.overmerge;
       summary.push([`${idWord(s.id, 2)} checked for over-merges`, o.checked], ["Possible over-merges", o.flagged],
-        ["Rows in them", o.rows], [`${idWord(s.id, 2)} over ${D.limit("overmerge_rows").max} rows (not compared)`, o.over_limit]);
+        ["Rows in them", o.rows], [`${idWord(s.id, 2)} over ${D.limit("overmerge_rows").max} rows (not compared)`, o.over_limit],
+        ["Over-merges listed on the Over-merges sheet", listed(plan.flagged.length, plan.totals.flagged, [first("flagged", "strong first")])]);
     }
     for (const m of result.messages || []) summary.push(["Note", m]);
     summary.push(["Run time (s)", counts.seconds]);
@@ -840,7 +883,7 @@
     for (const r of result.thresholds || D.thresholdRows()) summary.push([r.rule, r.value]);
 
     const groups = [header(["Group", "Grade", "Status", "Row"].concat(cols.map((c) => c.column), ["Why"]))];
-    result.groups.forEach((g, i) => {
+    plan.groups.forEach((g, i) => {
       const why = (g.links.find((l) => l.grade === "strong") || g.links[0] || {}).reason || "";
       for (const rid of g.rows) {
         groups.push([i + 1, g.grade, s.id ? (g.status === "merged" ? `already under one ${s.id}` : `different ${idWord(s.id, 2)}`) : "",
@@ -850,14 +893,14 @@
 
     const omCols = cols.filter((c) => c.role !== "id");
     const overmerges = [header([s.id || "ID", "Grade", "Part", "Row"].concat(omCols.map((c) => c.column), ["Reason"]))];
-    for (const f of (result.overmerge && result.overmerge.flagged) || []) {
+    for (const f of plan.flagged) {
       f.parts.forEach((part, p) => part.forEach((rid) => {
         overmerges.push([text(f.id), f.grade, p + 1, rid].concat(values(rid, omCols), [f.reason]));
       }));
     }
 
     const pans = [header(["PAN", "Row"].concat(cols.map((c) => c.column), ["Reason"]))];
-    panGroups(result).forEach((g, i) => {
+    plan.pans.forEach((g, i) => {
       const why = `same PAN on ${g.rows.length} rows with different names: one PAN is probably wrong`;
       for (const rid of g.rows) pans.push([i + 1, rid].concat(values(rid, cols), [why]));
     });
@@ -874,7 +917,7 @@
   const api = {
     CSV_ONLY, SAVED_NOTE, NOT_RUN_SAVED, START_HEADLINE, PRIVACY_NOTE, DOWNLOAD_WARNING, PAGE, SAMPLE_BYTES,
     parseSample, sampleColumns, countsOnly, headline, hasFinding, tiles, exportLine, failureMessage, ready,
-    shownColumns, sheetRowCount, duplicateSheets,
+    SHEET_LIMIT, shownColumns, sheetRowCount, duplicateSheets,
     renderExcel, renderSaved, renderStart, renderRunning, renderResult,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

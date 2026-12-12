@@ -43,6 +43,30 @@ def run_node(body, payload):
     return base64.b64decode(result.stdout)
 
 
+@needs_node
+def test_compressed_workbook_has_the_same_parts_deflated_and_much_smaller():
+    script = (
+        "const X = require(process.argv[1]);"
+        "const sheets = [{ name: 'S', widths: [12, 30, 8], rows: Array.from({ length: 3000 },"
+        "  (_, i) => ['row ' + i, 'the same long text on every row of this sheet', i]) }];"
+        "X.writeCompressed(sheets).then((z) => process.stdout.write(JSON.stringify({"
+        "  z: Buffer.from(z).toString('base64'), s: Buffer.from(X.write(sheets)).toString('base64') })));"
+    )
+    out = subprocess.run([NODE, "-e", script, str(STATIC / "xlsx-writer.js")], capture_output=True, text=True,
+                         encoding="utf-8", check=True)
+    import base64
+    data = json.loads(out.stdout)
+    deflated, stored = base64.b64decode(data["z"]), base64.b64decode(data["s"])
+    z, s = zipfile.ZipFile(io.BytesIO(deflated)), zipfile.ZipFile(io.BytesIO(stored))
+    assert z.testzip() is None
+    assert z.namelist() == s.namelist()
+    assert all(info.compress_type == zipfile.ZIP_DEFLATED for info in z.infolist())
+    assert all(z.read(name) == s.read(name) for name in s.namelist())
+    assert len(deflated) * 5 < len(stored)
+    ws = openpyxl.load_workbook(io.BytesIO(deflated)).active
+    assert (ws["A3000"].value, ws["C3000"].value) == ("row 2999", 2999)
+
+
 def export(profile, file_name="sample.csv"):
     data = run_node(
         "return X.write([E.sheet(input.profile, input.name, { showSpaces: D.showSpaces, generatedAt: '2026-12-08 10:00' })]);",
