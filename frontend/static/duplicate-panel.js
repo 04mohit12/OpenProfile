@@ -110,7 +110,8 @@
       split_groups: num(s.split_groups),
       split_rows: num(s.split_rows),
       large_linked: num(s.large_linked),
-      pan_conflict: num(c.pan_conflict),
+      pan_conflict_pans: num(c.pan_conflict_pans),
+      pan_conflict_rows: num(c.pan_conflict_rows),
       shared_contact: num(c.shared_contact_outside),
       weak: num(c.weak_outside),
       overmerge: om ? {
@@ -163,8 +164,11 @@
       out.push({ value: plural(counts.groups, "group", "groups"),
         label: `may be one doctor (${plural(counts.grouped_rows, "row", "rows")})`, finding: counts.groups > 0 });
     }
-    out.push({ value: plural(counts.pan_conflict, "pair", "pairs"), label: "same PAN on different names (not grouped)",
-      finding: false });
+    // Profiles saved before PAN conflicts were counted by PAN have no such count.
+    if (counts.pan_conflict_pans !== undefined) {
+      out.push({ value: plural(counts.pan_conflict_pans, "PAN", "PANs"),
+        label: `on different names (${plural(counts.pan_conflict_rows, "row", "rows")}, not grouped)`, finding: false });
+    }
     out.push({ value: plural(counts.shared_contact, "pair", "pairs"),
       label: "share a contact, names differ (not grouped)", finding: false });
     return out;
@@ -465,7 +469,6 @@
 
   const LIST_TITLES = {
     shared_contact: (k) => `Share a contact, but the names differ: may be family or colleagues (${plural(k, "pair", "pairs")})`,
-    pan_conflict: (k) => `Same PAN on different names: one of the PANs is probably wrong (${plural(k, "pair", "pairs")}, not grouped)`,
     weak: (k) => `Same name and PIN only, nothing else to confirm (${plural(k, "pair", "pairs")})`,
     diff_pan: (k) => `Same name, but different PANs (${plural(k, "pair", "pairs")}, not grouped)`,
     spec_lowered: (k) => `Different specialty: lowered below "possible" (${plural(k, "pair", "pairs")}, not grouped)`,
@@ -485,6 +488,26 @@
     const names = [nameOf(p.a, d, s), nameOf(p.b, d, s)].filter(Boolean).join(" / ");
     return make(doc, "div", {}, make(doc, "b", { text: names || `Rows ${p.a} and ${p.b}` }),
       `${names ? `, rows ${p.a} and ${p.b}` : ""} (${p.grouped ? "grouped" : "not grouped"}): ${p.reason}`);
+  }
+
+  // " a, b and c"
+  const rowWords = (rows) => (rows.length < 2 ? String(rows[0]) : `${rows.slice(0, -1).join(", ")} and ${rows[rows.length - 1]}`);
+
+  // One line per PAN on rows with different names, 50 at a time.
+  function panBlock(doc, result) {
+    const groups = result.pan_conflicts || [];
+    if (!groups.length) return null;
+    const d = result.details, s = result.settings;
+    const line = (g) => {
+      const names = [...new Set(g.rows.map((r) => nameOf(r, d, s)).filter(Boolean))].join(" / ");
+      return make(doc, "div", {}, make(doc, "b", { text: names || "Rows" }),
+        `${names ? ", rows" : ""} ${rowWords(g.rows)}: same PAN, different names`);
+    };
+    const rows = groups.reduce((sum, g) => sum + g.rows.length, 0);
+    return make(doc, "details", { className: "rel-tendencies" },
+      make(doc, "summary", { text: "Same PAN on different names: one of the PANs is probably wrong " +
+        `(${plural(groups.length, "PAN", "PANs")}, ${plural(rows, "row", "rows")}, not grouped)` }),
+      make(doc, "div", { className: "dup-left-out" }, paged(doc, groups, line, "PANs")));
   }
 
   function listBlock(doc, key, list, result, extra) {
@@ -741,7 +764,7 @@
     const notGrouped = (key) => (lists[key] || []);
     d.append(...[
       listBlock(doc, "shared_contact", notGrouped("shared_contact"), result),
-      listBlock(doc, "pan_conflict", notGrouped("pan_conflict"), result),
+      panBlock(doc, result),
       listBlock(doc, "weak", notGrouped("weak"), result),
       listBlock(doc, "diff_pan", notGrouped("diff_pan"), result),
       listBlock(doc, "spec_lowered", notGrouped("spec_lowered").filter((p) => !p.grouped), result),
@@ -756,13 +779,13 @@
 
   // ------------------------------------------------------------ the sheet
 
-  const pairRows = (result) => (result.lists && result.lists.pan_conflict) || [];
+  const panGroups = (result) => result.pan_conflicts || [];
 
   function sheetRowCount(result) {
     const rows = new Set();
     for (const g of result.groups || []) g.rows.forEach((r) => rows.add(r));
     if (result.overmerge) for (const f of result.overmerge.flagged) f.rows.forEach((r) => rows.add(r));
-    for (const p of pairRows(result)) { rows.add(p.a); rows.add(p.b); }
+    for (const g of panGroups(result)) g.rows.forEach((r) => rows.add(r));
     return rows.size;
   }
 
@@ -790,7 +813,8 @@
         [`Groups already under one ${s.id}`, counts.merged], ["Rows in them", counts.merged_rows]);
     }
     summary.push(["Strong groups", counts.strong], ["Possible groups", counts.possible],
-      ["Same PAN on different names (pairs, not grouped)", counts.pan_conflict],
+      ["Same PAN on different names (PANs, not grouped)", counts.pan_conflict_pans],
+      ["Rows with those PANs", counts.pan_conflict_rows],
       ["Share a contact, names differ (pairs, not grouped)", counts.shared_contact]);
     if (counts.overmerge) {
       const o = counts.overmerge;
@@ -820,9 +844,10 @@
       }));
     }
 
-    const pans = [header(["Pair", "Row"].concat(cols.map((c) => c.column), ["Reason"]))];
-    pairRows(result).forEach((p, i) => {
-      for (const rid of [p.a, p.b]) pans.push([i + 1, rid].concat(values(rid, cols), [p.reason]));
+    const pans = [header(["PAN", "Row"].concat(cols.map((c) => c.column), ["Reason"]))];
+    panGroups(result).forEach((g, i) => {
+      const why = `same PAN on ${g.rows.length} rows with different names: one PAN is probably wrong`;
+      for (const rid of g.rows) pans.push([i + 1, rid].concat(values(rid, cols), [why]));
     });
 
     const widths = (count) => [10, 10, 14, 8].concat(Array(count).fill(18), [60]);

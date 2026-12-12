@@ -40,8 +40,10 @@ def test_expected_totals_are_the_design_totals():
     assert (e["summary.different"], e["summary.different_rows"], e["summary.merged"], e["summary.merged_rows"]) == (6, 13, 3, 6)
     assert (e["overmerge.checked"], e["overmerge.flagged"], e["overmerge.strong"], e["overmerge.possible"],
             e["overmerge.rows"]) == (6, 4, 3, 1, 9)
-    assert (e["counts.pan_conflict"], e["counts.shared_contact"], e["counts.weak_outside"],
+    assert (e["counts.pan_conflict_pans"], e["counts.shared_contact"], e["counts.weak_outside"],
             e["counts.lowered_by_specialty"], e["counts.lowered_still_grouped"]) == (1, 2, 1, 2, 1)
+    # A PAN conflict is one PAN, on its rows; the pairs are a secondary count.
+    assert (e["counts.pan_conflict_rows"], e["counts.pan_conflict_pairs"]) == (2, 1)
     assert tool.CURATED_SETTINGS["id"] == "finalmdmid"
 
 
@@ -68,8 +70,9 @@ def fake_result():
         "groups": [{"rows": [101, 202], "grade": "strong", "status": "different",
                     "links": [{"a": 101, "b": 202, "reason": SECRET[0]}]}],
         "large": [], "links": {"mobile": {"strong": 1, "example": SECRET[1]}},
-        "lists": {"pan_conflict": [pair]},
-        "counts": {"pan_conflict": 1, "shared_contact": 0, "weak_outside": 0},
+        "lists": {"shared_contact": [pair]}, "pan_conflicts": [{"rows": [101, 202], "pairs": 1}],
+        "counts": {"pan_conflict_pans": 1, "pan_conflict_rows": 2, "pan_conflict_pairs": 1,
+                   "shared_contact": 0, "weak_outside": 0},
         "left_out": {"over_cap": [{"kind": "mobile", "value": SECRET[1], "rows": 14}],
                      "invalid": {"mobile": 3}, "name_blocks_over_cap": 0, "name_block_rows_over_cap": 0},
         "overmerge": {"flagged": [{"id": SECRET[4], "rows": [303, 404], "reason": SECRET[2]}],
@@ -123,7 +126,7 @@ def test_masked_counts_hold_counts_only():
     assert report["groups"] == {"groups": 1, "rows": 2, "strong": 1, "possible": 0}
     assert report["group_sizes"] == [2]
     assert report["links_by_reason"] == {"mobile": {"strong": 1}}
-    assert report["lists"]["pan_conflict"] == 1
+    assert (report["lists"]["pan_conflict_pans"], report["lists"]["pan_conflict_rows"]) == (1, 2)
     assert report["overmerge"]["flagged"] == 1 and report["overmerge"]["over_limit_rows"] == [61]
     assert report["overmerge"]["by_reason"] == {"different_pan": 1}
     assert report["left_out"]["values_over_cap"] == 1 and report["left_out"]["rows_on_values_over_cap"] == 14

@@ -27,7 +27,8 @@
   // row number or ID), in both modes: duplicate-panel.js countsOnly().
   const DUPLICATE_COUNT_FIELDS = [
     "rows", "seconds", "groups", "grouped_rows", "strong", "possible", "different", "different_rows", "merged",
-    "merged_rows", "split_groups", "split_rows", "large_linked", "pan_conflict", "shared_contact", "weak",
+    "merged_rows", "split_groups", "split_rows", "large_linked", "pan_conflict_pans", "pan_conflict_rows",
+    "shared_contact", "weak",
   ];
   const OVERMERGE_COUNT_FIELDS = ["checked", "flagged", "strong", "possible", "rows", "over_limit"];
 

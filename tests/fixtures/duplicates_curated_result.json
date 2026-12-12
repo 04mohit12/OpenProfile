@@ -3,7 +3,9 @@
  "counts": {
   "lowered_by_specialty": 2,
   "lowered_still_grouped": 1,
-  "pan_conflict": 1,
+  "pan_conflict_pairs": 1,
+  "pan_conflict_pans": 1,
+  "pan_conflict_rows": 2,
   "pan_veto": 2,
   "shared_contact": 2,
   "shared_contact_outside": 2,
@@ -613,22 +615,6 @@
     "reason": "different PANs: not grouped"
    }
   ],
-  "pan_conflict": [
-   {
-    "a": 41,
-    "b": 42,
-    "base": "pan_conflict",
-    "evidence": {
-     "email": false,
-     "mobile": false,
-     "pan": true
-    },
-    "grade": "pan_conflict",
-    "grouped": false,
-    "jw": 0.54,
-    "reason": "same PAN on different names (name similarity 0.54): one PAN is probably wrong"
-   }
-  ],
   "shared_contact": [
    {
     "a": 39,
@@ -814,6 +800,15 @@
    "strong": 3
   }
  },
+ "pan_conflicts": [
+  {
+   "pairs": 1,
+   "rows": [
+    41,
+    42
+   ]
+  }
+ ],
  "rows": 57,
  "seconds": 0.5,
  "settings": {

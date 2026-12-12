@@ -174,7 +174,9 @@ def test_counts_only_keeps_the_curated_totals_and_no_values():
     assert value["id_column"] == "finalmdmid"
     assert (value["groups"], value["grouped_rows"], value["strong"], value["possible"]) == (9, 19, 6, 3)
     assert (value["different"], value["different_rows"], value["merged"], value["merged_rows"]) == (6, 13, 3, 6)
-    assert (value["pan_conflict"], value["shared_contact"], value["weak"]) == (1, 2, 1)
+    # PAN conflicts count distinct PANs and their rows, not pairs.
+    assert (value["pan_conflict_pans"], value["pan_conflict_rows"], value["shared_contact"], value["weak"]) == (1, 2, 2, 1)
+    assert "pan_conflict" not in value
     assert value["overmerge"] == {"checked": 6, "flagged": 4, "strong": 3, "possible": 1, "rows": 9,
                                   "over_limit": 0}
     assert value["rows"] == 57
@@ -207,6 +209,7 @@ def test_headline_tiles_and_export_line():
     assert tiles["6 groups"]["finding"] and tiles["6 groups"]["label"] == "under different finalmdmids (13 rows)"
     assert tiles["4 finalmdmids"]["label"] == "possible over-merges (9 rows)"
     assert not tiles["3 groups"]["finding"]
+    assert tiles["1 PAN"]["label"] == "on different names (2 rows, not grouped)"
 
 
 @needs_node
@@ -250,7 +253,35 @@ def test_duplicates_sheet_lists_rows_and_counts_ids_over_the_limit():
     summary = value[0]["cells"]
     assert HEADLINE in summary and "How matches are graded" in summary
     assert "finalmdmids over 50 rows (not compared)" in summary
+    assert "Same PAN on different names (PANs, not grouped)" in summary
+    assert "Rows with those PANs" in summary
     assert all("SYNTH-OVER-1" not in c for s in value for c in s["cells"])
+
+
+@needs_node
+def test_one_pan_on_three_rows_is_one_conflict_in_tiles_list_and_sheet():
+    data = result()
+    rids = sorted(int(r) for r in data["details"])[:3]
+    data["pan_conflicts"] = [{"rows": rids, "pairs": 3}]
+    data["counts"].update({"pan_conflict_pans": 1, "pan_conflict_rows": 3, "pan_conflict_pairs": 3})
+    value = page("""
+      const P = OpenProfileDuplicatePanel;
+      const parts = { panel: document.getElementById("dupPanel"), note: document.getElementById("dupNote"),
+        headline: document.getElementById("dupHeadline"), details: document.getElementById("dupDetails") };
+      const info = { columns: ["finalmdmid"], detected: { roles: R.settings.roles }, idChoice: { suggested: "finalmdmid", why: "" } };
+      P.renderResult(document, parts, R, info, { run() {}, download() {} });
+      const sheet = P.duplicateSheets(R, "d.csv").find((s) => s.name === "PAN conflicts");
+      return { tiles: P.tiles(P.countsOnly(R)), texts: walk(parts.details), rows: sheet.rows.length,
+               header: sheet.rows[0].map((c) => c.value), first: sheet.rows.slice(1).map((r) => r[0]),
+               sheetRows: P.sheetRowCount({ ...R, groups: [], overmerge: null }) };
+    """, R=data)
+    tiles = {t["value"]: t["label"] for t in value["tiles"]}
+    assert tiles["1 PAN"] == "on different names (3 rows, not grouped)"
+    title = "Same PAN on different names: one of the PANs is probably wrong (1 PAN, 3 rows, not grouped)"
+    assert title in value["texts"]
+    assert any(t.startswith(f", rows {rids[0]}, {rids[1]} and {rids[2]}") for t in value["texts"])
+    assert value["header"][0] == "PAN" and value["rows"] == 1 + 3 and value["first"] == [1, 1, 1]
+    assert value["sheetRows"] == 3
 
 
 # --------------------------------------------------------------- the views

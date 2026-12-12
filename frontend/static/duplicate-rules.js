@@ -470,6 +470,25 @@
     return { flagged, over_limit: overLimit, summary, messages };
   }
 
+  // ---------------------------------------------------------------- PAN conflicts
+
+  // pairs: the "pan_conflict" pairs, each { a, b, pan }. One PAN on several
+  // rows with different names is one conflict, however many pairs it makes.
+  // Returns the rows of each PAN (larger first), never the PAN itself.
+  function panConflicts(pairs) {
+    const byPan = new Map();
+    for (const p of pairs) {
+      if (!byPan.has(p.pan)) byPan.set(p.pan, { rows: new Set(), pairs: 0 });
+      const g = byPan.get(p.pan);
+      g.rows.add(p.a);
+      g.rows.add(p.b);
+      g.pairs += 1;
+    }
+    const groups = [...byPan.values()].map((g) => ({ rows: [...g.rows].sort((x, y) => x - y), pairs: g.pairs }))
+      .sort((x, y) => y.rows.length - x.rows.length || x.rows[0] - y.rows[0]);
+    return { groups, pans: groups.length, rows: groups.reduce((s, g) => s + g.rows.length, 0), pairs: pairs.length };
+  }
+
   // ---------------------------------------------------------------- columns
 
   // Column-name words, like Relationships: lower case, split at separators
@@ -621,7 +640,7 @@
     nameWords, normName, normMobile, normEmail, normPan, normPin, normSpec, normAddress, normId,
     pairFeatures, forGrading,
     initialsMatch, specialtyDiffers, gradePair, groupedGrades, pairReason, unionFind, buildGroups,
-    supportsSameRecord, sharedValueStatus, checkOverMerges,
+    supportsSameRecord, sharedValueStatus, checkOverMerges, panConflicts,
     columnTokens, detectColumns, suggestId, overLimitMessage,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

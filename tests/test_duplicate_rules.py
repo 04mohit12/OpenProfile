@@ -825,3 +825,24 @@ def test_grading_counts_a_shared_value_only_within_the_cap():
     graded = run("const g = D.forGrading(D.pairFeatures(p.a, p.b, p.s)); return [g.same_mob, D.gradePair(g).grade];",
                  {"a": within, "b": within, "s": {"jw": 1}})
     assert graded == [True, "strong"]
+
+
+# ---------------------------------------------------------------- PAN conflicts
+
+def test_pan_conflicts_count_distinct_pans_and_rows_not_pairs():
+    # One PAN on 3 rows with different names gives 3 pairs: it is 1 PAN, 3 rows.
+    pairs = [{"a": 1, "b": 2, "pan": "SYNPA1111A"}, {"a": 1, "b": 3, "pan": "SYNPA1111A"},
+             {"a": 2, "b": 3, "pan": "SYNPA1111A"}, {"a": 8, "b": 9, "pan": "SYNPB2222B"}]
+    got = run("return D.panConflicts(p.pairs);", {"pairs": pairs})
+    assert (got["pans"], got["rows"], got["pairs"]) == (2, 5, 4)
+    assert [(g["rows"], g["pairs"]) for g in got["groups"]] == [([1, 2, 3], 3), ([8, 9], 1)]
+    # The PAN value itself is not kept: the rows' details show it.
+    assert "SYNPA1111A" not in json.dumps(got) and "SYNPB2222B" not in json.dumps(got)
+
+
+def test_pan_conflicts_list_larger_pans_first_and_are_empty_without_pairs():
+    pairs = [{"a": 5, "b": 6, "pan": "SYNPC3333C"}, {"a": 1, "b": 7, "pan": "SYNPD4444D"},
+             {"a": 7, "b": 4, "pan": "SYNPD4444D"}]
+    got = run("return [D.panConflicts(p.pairs), D.panConflicts([])];", {"pairs": pairs})
+    assert [g["rows"] for g in got[0]["groups"]] == [[1, 4, 7], [5, 6]]
+    assert got[1] == {"groups": [], "pans": 0, "rows": 0, "pairs": 0}

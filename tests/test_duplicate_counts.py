@@ -36,3 +36,4 @@ def test_store_keeps_only_the_counts(mode):
     assert "details" not in value and "groups_list" not in value
     assert "ids" not in value["overmerge"]
     assert value["different"] == 6 and value["id_column"] == "finalmdmid"
+    assert (value["pan_conflict_pans"], value["pan_conflict_rows"]) == (1, 2)
