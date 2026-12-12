@@ -510,12 +510,24 @@
       make(doc, "div", { className: "dup-left-out" }, paged(doc, groups, line, "PANs")));
   }
 
+  // Tiers whose full list comes with their grouping switch.
+  const LIST_SWITCHES = new Set(["weak", "shared_contact"]);
+
+  // A list is complete (shown 50 at a time) or, for a tier not switched on,
+  // the first examples plus how many more were counted (result.list_totals).
   function listBlock(doc, key, list, result, extra) {
     if (!list.length) return null;
-    const box = make(doc, "div", { className: "dup-left-out" }, list.slice(0, LIST_LIMIT).map((p) => pairLine(doc, p, result)));
-    if (list.length > LIST_LIMIT) box.append(make(doc, "div", { text: `and ${n(list.length - LIST_LIMIT)} more (in the duplicates sheet)` }));
+    const totals = result.list_totals || {};
+    const total = Math.max(totals[key] !== undefined ? totals[key] : list.length, list.length);
+    const line = (p) => pairLine(doc, p, result);
+    const box = make(doc, "div", { className: "dup-left-out" });
+    if (total > list.length) {
+      box.append(...list.slice(0, LIST_LIMIT).map(line));
+      const how = LIST_SWITCHES.has(key) ? " To list them all, switch on this grouping under Columns used and find duplicates again." : "";
+      box.append(make(doc, "div", { text: `${n(total - Math.min(list.length, LIST_LIMIT))} more are counted but not listed.${how}` }));
+    } else box.append(paged(doc, list, line, "pairs"));
     if (extra) box.append(extra);
-    return make(doc, "details", { className: "rel-tendencies" }, make(doc, "summary", { text: LIST_TITLES[key](list.length) }), box);
+    return make(doc, "details", { className: "rel-tendencies" }, make(doc, "summary", { text: LIST_TITLES[key](total) }), box);
   }
 
   function leftOutBlock(doc, left) {

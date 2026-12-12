@@ -41,6 +41,8 @@
       min: 0.9, text: (t) => `${Math.round(t.min * 100)}%` },
     { id: "column_shape", rule: "Column used for a role when this share of its filled values has the right shape",
       min: 0.5, text: (t) => `${Math.round(t.min * 100)}%` },
+    { id: "list_examples", rule: "Pairs kept as examples for a list whose grouping is off (all of them when on)",
+      pairs: 50, text: (t) => `${t.pairs} pairs` },
   ];
 
   function limit(id) {
@@ -489,6 +491,37 @@
     return { groups, pans: groups.length, rows: groups.reduce((s, g) => s + g.rows.length, 0), pairs: pairs.length };
   }
 
+  // ---------------------------------------------------------------- pair lists
+
+  // Pairs listed apart from the groups. A large file has millions of weak or
+  // lowered pairs, so a tier that is not switched on keeps its counts and its
+  // first pairs outside groups only (list_examples); a tier switched on keeps every pair.
+  // Different-PAN pairs are all kept. together(p): both rows in one group.
+  function pairLists(graded, together, options = {}) {
+    const on = new Set(groupedGrades(options));
+    const examples = limit("list_examples").pairs;
+    const complete = { shared_contact: on.has("shared_contact"), weak: on.has("weak"), spec_lowered: false, diff_pan: true };
+    const lists = {}, totals = {}, all = {}, outside = {};
+    for (const key of Object.keys(complete)) { lists[key] = []; totals[key] = 0; all[key] = 0; outside[key] = 0; }
+    for (const p of graded) {
+      if (!(p.grade in complete)) continue;
+      const grouped = together(p);
+      all[p.grade] += 1;
+      if (!grouped) outside[p.grade] += 1;
+      if (complete[p.grade] || (!grouped && lists[p.grade].length < examples)) lists[p.grade].push({ ...p, grouped });
+    }
+    for (const key of Object.keys(complete)) totals[key] = complete[key] ? all[key] : outside[key];
+    return {
+      lists, totals,
+      counts: {
+        shared_contact: all.shared_contact, shared_contact_outside: outside.shared_contact,
+        weak: all.weak, weak_outside: outside.weak,
+        spec_lowered: all.spec_lowered, spec_lowered_outside: outside.spec_lowered,
+        pan_veto: all.diff_pan,
+      },
+    };
+  }
+
   // ---------------------------------------------------------------- columns
 
   // Column-name words, like Relationships: lower case, split at separators
@@ -640,7 +673,7 @@
     nameWords, normName, normMobile, normEmail, normPan, normPin, normSpec, normAddress, normId,
     pairFeatures, forGrading,
     initialsMatch, specialtyDiffers, gradePair, groupedGrades, pairReason, unionFind, buildGroups,
-    supportsSameRecord, sharedValueStatus, checkOverMerges, panConflicts,
+    supportsSameRecord, sharedValueStatus, checkOverMerges, panConflicts, pairLists,
     columnTokens, detectColumns, suggestId, overLimitMessage,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

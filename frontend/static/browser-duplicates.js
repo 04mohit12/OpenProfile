@@ -276,13 +276,12 @@ function summarise(graded, built, options) {
   const inGroup = groupIndex(built);
   const together = (p) => inGroup.has(p.a) && inGroup.get(p.a) === inGroup.get(p.b);
   const joining = new Set(D.groupedGrades(options));
-  // Pairs listed apart from the groups, whatever the switches.
-  const lists = { shared_contact: [], weak: [], spec_lowered: [], diff_pan: [] };
+  // Pairs listed apart from the groups: counts, and examples or every pair (D.pairLists).
+  const { lists, totals, counts: listCounts } = D.pairLists(graded, together, options);
   const panPairs = [];
   const links = {};
   for (const p of graded) {
     if (p.grade === "pan_conflict") panPairs.push(p);
-    if (lists[p.grade]) lists[p.grade].push({ ...p, grouped: together(p) });
     if (joining.has(p.grade) && together(p)) {
       for (const [kind, yes] of Object.entries(p.evidence)) {
         if (!yes) continue;
@@ -292,20 +291,16 @@ function summarise(graded, built, options) {
     }
   }
   const lowered = graded.filter((p) => p.base !== p.grade);
-  const outside = (list) => list.filter((p) => !p.grouped).length;
   const pans = D.panConflicts(panPairs);
   return {
     lists,
+    list_totals: totals,
     pan_conflicts: pans.groups,
     counts: {
       pan_conflict_pans: pans.pans,
       pan_conflict_rows: pans.rows,
       pan_conflict_pairs: pans.pairs,
-      shared_contact: lists.shared_contact.length,
-      shared_contact_outside: outside(lists.shared_contact),
-      weak: lists.weak.length,
-      weak_outside: outside(lists.weak),
-      pan_veto: lists.diff_pan.length,
+      ...listCounts,
       lowered_by_specialty: lowered.length,
       lowered_still_grouped: lowered.filter((p) => together(p)).length,
     },
@@ -360,7 +355,7 @@ async function findDuplicates(file, delimiter, settings, onStatus = () => {}) {
     const ids = {};
     if (settings.id) for (const [rid, r] of rows) ids[rid] = r.id;
     const built = D.buildGroups(graded.map((p) => [p.a, p.b, p.grade]), ids, options);
-    const { lists, pan_conflicts: panConflicts, counts, links } = summarise(graded, built, options);
+    const { lists, list_totals: listTotals, pan_conflicts: panConflicts, counts, links } = summarise(graded, built, options);
 
     let overmerge = null;
     if (settings.id) {
@@ -394,6 +389,7 @@ async function findDuplicates(file, delimiter, settings, onStatus = () => {}) {
       groups: groupLinks(graded, built),
       large: built.large,
       lists,
+      list_totals: listTotals,
       pan_conflicts: panConflicts,
       counts,
       links,

@@ -259,6 +259,36 @@ def test_duplicates_sheet_lists_rows_and_counts_ids_over_the_limit():
 
 
 @needs_node
+def test_example_lists_say_how_many_more_are_counted_and_full_lists_page():
+    data = result()
+    pair = data["lists"]["weak"][0]
+    data["lists"]["weak"] = [dict(pair, grouped=False)] * 50
+    data["lists"]["shared_contact"] = [dict(data["lists"]["shared_contact"][0], grouped=False)] * 120
+    data["list_totals"] = {"weak": 400, "shared_contact": 120, "spec_lowered": 1, "diff_pan": 2}
+    value = page("""
+      const P = OpenProfileDuplicatePanel;
+      const parts = { panel: document.getElementById("dupPanel"), note: document.getElementById("dupNote"),
+        headline: document.getElementById("dupHeadline"), details: document.getElementById("dupDetails") };
+      const info = { columns: ["finalmdmid"], detected: { roles: R.settings.roles }, idChoice: { suggested: "finalmdmid", why: "" } };
+      P.renderResult(document, parts, R, info, { run() {}, download() {} });
+      const d = parts.details;
+      const lists = findAll(d, (n) => n.tagName === "DETAILS" && n.classList && n.classList.contains("rel-tendencies"));
+      const block = (start) => lists.find((n) => n.children[0].textContent.startsWith(start));
+      const weak = block("Same name and PIN only"), shared = block("Share a contact");
+      return { weakTitle: weak.children[0].textContent, weakTexts: walk(weak),
+               weakLines: findAll(weak, (n) => n.tagName === "B").length,
+               sharedTitle: shared.children[0].textContent, sharedButtons: findAll(shared, (n) => n.tagName === "BUTTON").map((b) => b.textContent) };
+    """, R=data)
+    assert value["weakTitle"] == "Same name and PIN only, nothing else to confirm (400 pairs)"
+    assert value["weakLines"] == 50
+    assert ("350 more are counted but not listed. To list them all, switch on this grouping under Columns used "
+            "and find duplicates again.") in value["weakTexts"]
+    assert not any("in the duplicates sheet" in t for t in value["weakTexts"])
+    assert value["sharedTitle"] == "Share a contact, but the names differ: may be family or colleagues (120 pairs)"
+    assert "Show 50 more pairs (50 of 120 shown)" in value["sharedButtons"]
+
+
+@needs_node
 def test_one_pan_on_three_rows_is_one_conflict_in_tiles_list_and_sheet():
     data = result()
     rids = sorted(int(r) for r in data["details"])[:3]

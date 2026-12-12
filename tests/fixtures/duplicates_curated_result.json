@@ -9,6 +9,8 @@
   "pan_veto": 2,
   "shared_contact": 2,
   "shared_contact_outside": 2,
+  "spec_lowered": 1,
+  "spec_lowered_outside": 1,
   "weak": 2,
   "weak_outside": 1
  },
@@ -584,6 +586,12 @@
    "strong": 2
   }
  },
+ "list_totals": {
+  "diff_pan": 2,
+  "shared_contact": 2,
+  "spec_lowered": 1,
+  "weak": 1
+ },
  "lists": {
   "diff_pan": [
    {
@@ -675,20 +683,6 @@
     "grouped": false,
     "jw": 1,
     "reason": "same name, same PIN only: not grouped unless switched on"
-   },
-   {
-    "a": 2,
-    "b": 3,
-    "base": "weak",
-    "evidence": {
-     "email": false,
-     "mobile": false,
-     "pan": false
-    },
-    "grade": "weak",
-    "grouped": true,
-    "jw": 0.643,
-    "reason": "initials match (K R SHARMA fits KUMAR RAJESH SHARMA), same PIN only: not grouped unless switched on"
    }
   ]
  },
@@ -893,6 +887,10 @@
   {
    "rule": "Column used for a role when this share of its filled values has the right shape",
    "value": "50%"
+  },
+  {
+   "rule": "Pairs kept as examples for a list whose grouping is off (all of them when on)",
+   "value": "50 pairs"
   }
  ]
 }

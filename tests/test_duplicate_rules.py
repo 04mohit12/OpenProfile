@@ -53,13 +53,14 @@ def test_thresholds_live_in_one_object_with_the_approved_values():
     assert t["shared_contact_default"]["on"] is False
     assert t["id_filled"]["min"] == 0.9
     assert t["column_shape"]["min"] == 0.5
+    assert t["list_examples"]["pairs"] == 50
 
 
 def test_how_matches_are_graded_table():
     rows = run("return D.thresholdRows();")
     assert [r["value"] for r in rows] == [
         "0.92 or more", "0.85 or more", "below 0.85", "0.85 or more", "10 rows", "100 rows",
-        "20 rows", "2 to 50 rows", "off", "off", "90%", "50%",
+        "20 rows", "2 to 50 rows", "off", "off", "90%", "50%", "50 pairs",
     ]
     assert all(r["rule"] and isinstance(r["rule"], str) for r in rows)
     assert rows[0]["rule"].startswith("Similar name")
@@ -846,3 +847,36 @@ def test_pan_conflicts_list_larger_pans_first_and_are_empty_without_pairs():
     got = run("return [D.panConflicts(p.pairs), D.panConflicts([])];", {"pairs": pairs})
     assert [g["rows"] for g in got[0]["groups"]] == [[1, 4, 7], [5, 6]]
     assert got[1] == {"groups": [], "pans": 0, "rows": 0, "pairs": 0}
+
+
+# ---------------------------------------------------------------- pair lists
+
+# 120 weak pairs (the first 20 inside groups), 60 shared-contact, 70 lowered by specialty, 3 different PANs.
+LIST_PAIRS = """
+const graded = [];
+let r = 0;
+const add = (grade, k) => { for (let i = 0; i < k; i++) { graded.push({ a: r, b: r + 1, grade, reason: "x" }); r += 2; } };
+add("weak", 120); add("shared_contact", 60); add("spec_lowered", 70); add("diff_pan", 3);
+const together = (p) => p.grade === "weak" && p.a < 40;
+"""
+
+
+def test_pair_lists_keep_counts_and_the_first_50_examples_outside_groups():
+    got = run(LIST_PAIRS + "return D.pairLists(graded, together, {});")
+    lists, totals, counts = got["lists"], got["totals"], got["counts"]
+    assert {k: len(v) for k, v in lists.items()} == {"shared_contact": 50, "weak": 50, "spec_lowered": 50, "diff_pan": 3}
+    assert all(not p["grouped"] for k in ("weak", "shared_contact", "spec_lowered") for p in lists[k])
+    assert lists["weak"][0]["a"] == 40
+    assert totals == {"shared_contact": 60, "weak": 100, "spec_lowered": 70, "diff_pan": 3}
+    assert counts == {"shared_contact": 60, "shared_contact_outside": 60, "weak": 120, "weak_outside": 100,
+                      "spec_lowered": 70, "spec_lowered_outside": 70, "pan_veto": 3}
+
+
+def test_pair_lists_are_complete_for_a_tier_that_is_switched_on():
+    got = run(LIST_PAIRS + "return [D.pairLists(graded, together, { weak: true }), D.pairLists(graded, together, { shared: true })];")
+    weak_on, shared_on = got
+    assert len(weak_on["lists"]["weak"]) == 120 and weak_on["totals"]["weak"] == 120
+    assert len(weak_on["lists"]["shared_contact"]) == 50
+    assert len(shared_on["lists"]["shared_contact"]) == 60 and shared_on["totals"]["shared_contact"] == 60
+    assert len(shared_on["lists"]["weak"]) == 50
+    assert weak_on["counts"] == shared_on["counts"]
