@@ -146,6 +146,8 @@ const context = {
   fetch: () => Promise.reject(new Error("no network in the harness")),
   // Timers do not keep Node running (the export revokes its link after 10 s).
   setTimeout: (fn, ms, ...args) => { const t = setTimeout(fn, ms, ...args); t.unref(); return t; },
+  setInterval: (fn, ms, ...args) => { const t = setInterval(fn, ms, ...args); t.unref(); return t; },
+  clearInterval: (t) => clearInterval(t),
   clearTimeout, requestAnimationFrame: (f) => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }),
   URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} },
   Blob: class { constructor(parts) { this.parts = parts; } },
@@ -161,7 +163,7 @@ context.globalThis = context;
 vm.createContext(context);
 
 for (const file of ["value-display.js", "xlsx-writer.js", "profile-export.js", "lab/profile-rules.js",
-  "profile-store.js", "profile-compare.js", "app.js"]) {
+  "profile-store.js", "profile-compare.js", "duplicate-rules.js", "duplicate-panel.js", "app.js"]) {
   vm.runInContext(fs.readFileSync(path.join(staticDir, file), "utf8"), context, { filename: file });
 }
 

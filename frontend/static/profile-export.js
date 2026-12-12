@@ -369,6 +369,21 @@
     return relationshipGroup(a, b);
   }
 
+  // One line for the duplicate check (counts only; duplicate-panel.js uses it too).
+  function duplicateSummary(check) {
+    if (!check || typeof check !== "object") return null;
+    const count = (v) => Number(v || 0);
+    const plural = (v, one, many) => `${n(count(v))} ${count(v) === 1 ? one : many}`;
+    const id = check.id_column;
+    const parts = id
+      ? [`${plural(check.different, "group", "groups")} under different ${id}s, ${plural(check.different_rows, "row", "rows")}`]
+      : [`${plural(check.groups, "group", "groups")}, ${plural(check.grouped_rows, "row", "rows")}`];
+    if (check.overmerge) {
+      parts.push(`${n(count(check.overmerge.flagged))} possible ${count(check.overmerge.flagged) === 1 ? "over-merge" : "over-merges"}`);
+    }
+    return `Duplicates: ${parts.join("; ")}`;
+  }
+
   // ---------------------------------------------------------------- sheet
   function sheet(profile, fileName, options = {}) {
     const show = options.showSpaces ? (text) => options.showSpaces(text).text : (text) => text;
@@ -382,6 +397,7 @@
       has(profile.duplicate_row_count) ? `Duplicate rows: ${n(profile.duplicate_row_count)} (${profile.duplicate_row_percentage}%)` : null,
       keySummary(profile.key_analysis),
       relationshipSummary(profile.relationships),
+      duplicateSummary(profile.duplicate_check),
       profile.relationships?.rules?.length ? `Rules (A -> B): ${RULE_EXPLANATION}` : null,
       profile.profiled_in_browser ? "Profiled in the browser (file not uploaded)" : null,
       options.generatedAt ? `Generated: ${options.generatedAt}` : null,
@@ -414,7 +430,7 @@
   }
 
   const api = {
-    sheet, comment, keySummary, relationshipSummary, relationshipLines, missingExamplesNote, withheldNote, list, coverageNote, ruleText, ruleTag, RULE_EXPLANATION, exceptionGroup, EXCEPTION_GROUPS, HEADERS,
+    sheet, comment, keySummary, relationshipSummary, duplicateSummary, relationshipLines, missingExamplesNote, withheldNote, list, coverageNote, ruleText, ruleTag, RULE_EXPLANATION, exceptionGroup, EXCEPTION_GROUPS, HEADERS,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileExport = api;

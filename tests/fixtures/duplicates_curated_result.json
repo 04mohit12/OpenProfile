@@ -1,0 +1,903 @@
+{
+ "candidate_pairs": 19,
+ "counts": {
+  "lowered_by_specialty": 2,
+  "lowered_still_grouped": 1,
+  "pan_conflict": 1,
+  "pan_veto": 2,
+  "shared_contact": 2,
+  "shared_contact_outside": 2,
+  "weak": 2,
+  "weak_outside": 1
+ },
+ "details": {
+  "1": {
+   "city": "Mumbai",
+   "doctor_name": "Dr. Rajesh Kumar Sharma",
+   "email": "rk.sharma@clinicmail.in",
+   "finalmdmid": "F1001",
+   "mobile": "9876501234",
+   "pan": "ABCPS1234K",
+   "pincode": "400053",
+   "speciality": "Cardiology"
+  },
+  "2": {
+   "city": "Mumbai",
+   "doctor_name": "DR R.K. SHARMA",
+   "email": "",
+   "finalmdmid": "F1014",
+   "mobile": "+91 98765 01234",
+   "pan": "",
+   "pincode": "400053",
+   "speciality": "Cardiology"
+  },
+  "22": {
+   "city": "Kochi",
+   "doctor_name": "Dr. Suresh Nair",
+   "email": "",
+   "finalmdmid": "F1050",
+   "mobile": "9447011111",
+   "pan": "",
+   "pincode": "682016",
+   "speciality": "General Physician"
+  },
+  "23": {
+   "city": "Kochi",
+   "doctor_name": "Dr. Ramesh Nair",
+   "email": "",
+   "finalmdmid": "F1051",
+   "mobile": "9447011111",
+   "pan": "",
+   "pincode": "682016",
+   "speciality": "General Physician"
+  },
+  "26": {
+   "city": "New Delhi",
+   "doctor_name": "Dr. Amit Gupta",
+   "email": "",
+   "finalmdmid": "F1070",
+   "mobile": "9811122233",
+   "pan": "BQRPG4411L",
+   "pincode": "110017",
+   "speciality": "Cardiology"
+  },
+  "27": {
+   "city": "New Delhi",
+   "doctor_name": "Dr. Amit Gupta",
+   "email": "",
+   "finalmdmid": "F1071",
+   "mobile": "9811155566",
+   "pan": "CDWPG9022H",
+   "pincode": "110017",
+   "speciality": "Dermatology"
+  },
+  "28": {
+   "city": "Lucknow",
+   "doctor_name": "Dr. Neha Singh",
+   "email": "",
+   "finalmdmid": "F1080",
+   "mobile": "9123400011",
+   "pan": "",
+   "pincode": "226010",
+   "speciality": "Gynaecology"
+  },
+  "29": {
+   "city": "Lucknow",
+   "doctor_name": "Smt. Neha Singh",
+   "email": "",
+   "finalmdmid": "F1081",
+   "mobile": "",
+   "pan": "",
+   "pincode": "226010",
+   "speciality": "Gynaecology"
+  },
+  "3": {
+   "city": "Mumbai",
+   "doctor_name": "Sharma Rajesh Kumar",
+   "email": "RK.Sharma@ClinicMail.in",
+   "finalmdmid": "F1027",
+   "mobile": "",
+   "pan": "ABCPS1234K",
+   "pincode": "400053",
+   "speciality": "Cardiologist"
+  },
+  "32": {
+   "city": "Ludhiana",
+   "doctor_name": "Dr. Harpreet Kaur Sandhu",
+   "email": "harpreet.sandhu@carehosp.in",
+   "finalmdmid": "F1100",
+   "mobile": "9815012121",
+   "pan": "",
+   "pincode": "141001",
+   "speciality": "Chest Physician"
+  },
+  "33": {
+   "city": "Ludhiana",
+   "doctor_name": "Dr. Harpreet Kaur Sandu",
+   "email": "Harpreet.Sandhu@carehosp.in",
+   "finalmdmid": "F1101",
+   "mobile": "+91-9815012121",
+   "pan": "",
+   "pincode": "141001",
+   "speciality": "Chest Physician"
+  },
+  "37": {
+   "city": "Pune",
+   "doctor_name": "Dr. Rajesh Sharma",
+   "email": "",
+   "finalmdmid": "F1120",
+   "mobile": "9822033441",
+   "pan": "",
+   "pincode": "411038",
+   "speciality": "General Physician"
+  },
+  "38": {
+   "city": "Pune",
+   "doctor_name": "Dr. Rakesh Sharma",
+   "email": "",
+   "finalmdmid": "F1121",
+   "mobile": "9822033441",
+   "pan": "",
+   "pincode": "411038",
+   "speciality": "General Physician"
+  },
+  "39": {
+   "city": "Jaipur",
+   "doctor_name": "Dr. Anil Mehta",
+   "email": "anilsunita.mehta@homemail.in",
+   "finalmdmid": "F1130",
+   "mobile": "9829011001",
+   "pan": "",
+   "pincode": "302017",
+   "speciality": "Orthopaedics"
+  },
+  "4": {
+   "city": "Bengaluru",
+   "doctor_name": "Dr. Priya Venkatesh",
+   "email": "priya.v@healthmail.in",
+   "finalmdmid": "F1002",
+   "mobile": "9845012345",
+   "pan": "",
+   "pincode": "560038",
+   "speciality": "Dermatology"
+  },
+  "40": {
+   "city": "Jaipur",
+   "doctor_name": "Dr. Sunita Mehta",
+   "email": "anilsunita.mehta@homemail.in",
+   "finalmdmid": "F1131",
+   "mobile": "9829011002",
+   "pan": "",
+   "pincode": "302017",
+   "speciality": "Gynaecology"
+  },
+  "41": {
+   "city": "Varanasi",
+   "doctor_name": "Dr. Vinod Kumar Yadav",
+   "email": "",
+   "finalmdmid": "F1140",
+   "mobile": "9935012001",
+   "pan": "BXPPY5521K",
+   "pincode": "221005",
+   "speciality": "ENT"
+  },
+  "42": {
+   "city": "Lucknow",
+   "doctor_name": "Dr. Farhan Ali",
+   "email": "",
+   "finalmdmid": "F1141",
+   "mobile": "9935099002",
+   "pan": "BXPPY5521K",
+   "pincode": "226001",
+   "speciality": "Dermatology"
+  },
+  "43": {
+   "city": "Bengaluru",
+   "doctor_name": "Dr. Kiran Rao",
+   "email": "",
+   "finalmdmid": "F1150",
+   "mobile": "9886012777",
+   "pan": "",
+   "pincode": "560011",
+   "speciality": "Cardiology"
+  },
+  "44": {
+   "city": "Bengaluru",
+   "doctor_name": "Dr. Kiran Rao",
+   "email": "",
+   "finalmdmid": "F1151",
+   "mobile": "9886012777",
+   "pan": "",
+   "pincode": "560011",
+   "speciality": "Dermatology"
+  },
+  "45": {
+   "city": "Mangaluru",
+   "doctor_name": "Dr. Ashok Bhat",
+   "email": "",
+   "finalmdmid": "F1160",
+   "mobile": "9845077123",
+   "pan": "",
+   "pincode": "575001",
+   "speciality": "ENT"
+  },
+  "46": {
+   "city": "Mangaluru",
+   "doctor_name": "Dr. Ashok Bhatt",
+   "email": "",
+   "finalmdmid": "F1161",
+   "mobile": "9845077123",
+   "pan": "",
+   "pincode": "575001",
+   "speciality": "Oncology"
+  },
+  "47": {
+   "city": "Pune",
+   "doctor_name": "Dr. Vijay Kulkarni",
+   "email": "",
+   "finalmdmid": "F1300",
+   "mobile": "9822011223",
+   "pan": "",
+   "pincode": "411001",
+   "speciality": "Neurology"
+  },
+  "48": {
+   "city": "Kolkata",
+   "doctor_name": "Dr. Seema Banerjee",
+   "email": "",
+   "finalmdmid": "F1300",
+   "mobile": "9830044556",
+   "pan": "",
+   "pincode": "700019",
+   "speciality": "Dermatology"
+  },
+  "49": {
+   "city": "New Delhi",
+   "doctor_name": "Dr. Ritu Malhotra",
+   "email": "",
+   "finalmdmid": "F1310",
+   "mobile": "9810077001",
+   "pan": "",
+   "pincode": "110024",
+   "speciality": "Gynaecology"
+  },
+  "5": {
+   "city": "Bengaluru",
+   "doctor_name": "Priya Venkatesh",
+   "email": "",
+   "finalmdmid": "F1002",
+   "mobile": "09845012345",
+   "pan": "",
+   "pincode": "560038",
+   "speciality": "Dermatology"
+  },
+  "50": {
+   "city": "New Delhi",
+   "doctor_name": "Dr. Ritu Kapoor",
+   "email": "",
+   "finalmdmid": "F1310",
+   "mobile": "",
+   "pan": "",
+   "pincode": "110024",
+   "speciality": "Gynaecology"
+  },
+  "51": {
+   "city": "Indore",
+   "doctor_name": "Dr. Nitin Jain",
+   "email": "",
+   "finalmdmid": "F1320",
+   "mobile": "",
+   "pan": "AJNPJ1001A",
+   "pincode": "452001",
+   "speciality": "Cardiology"
+  },
+  "52": {
+   "city": "Indore",
+   "doctor_name": "Dr. Nitin Jain",
+   "email": "",
+   "finalmdmid": "F1320",
+   "mobile": "",
+   "pan": "AKLPJ2002B",
+   "pincode": "452001",
+   "speciality": "Cardiology"
+  },
+  "53": {
+   "city": "Kanpur",
+   "doctor_name": "Dr. Manoj Tiwari",
+   "email": "",
+   "finalmdmid": "F1330",
+   "mobile": "9415012345",
+   "pan": "",
+   "pincode": "208001",
+   "speciality": "General Physician"
+  },
+  "54": {
+   "city": "Kanpur",
+   "doctor_name": "Dr Manoj Tiwari",
+   "email": "",
+   "finalmdmid": "F1330",
+   "mobile": "+91 94150 12345",
+   "pan": "",
+   "pincode": "208001",
+   "speciality": "General Physician"
+  },
+  "55": {
+   "city": "Kanpur",
+   "doctor_name": "Dr. Pooja Saxena",
+   "email": "",
+   "finalmdmid": "F1330",
+   "mobile": "9415098765",
+   "pan": "",
+   "pincode": "208001",
+   "speciality": "Paediatrics"
+  },
+  "56": {
+   "city": "Patna",
+   "doctor_name": "Dr. Deepak Verma",
+   "email": "deepak.verma@clinicmail.in",
+   "finalmdmid": "F1340",
+   "mobile": "",
+   "pan": "",
+   "pincode": "800001",
+   "speciality": "Diabetology"
+  },
+  "57": {
+   "city": "Patna",
+   "doctor_name": "Dr. D. Verma",
+   "email": "Deepak.Verma@clinicmail.in",
+   "finalmdmid": "F1340",
+   "mobile": "",
+   "pan": "",
+   "pincode": "800001",
+   "speciality": "Diabetology"
+  },
+  "6": {
+   "city": "Chennai",
+   "doctor_name": "Dr. Anitha Krishnan",
+   "email": "",
+   "finalmdmid": "F1003",
+   "mobile": "9444012345",
+   "pan": "",
+   "pincode": "600018",
+   "speciality": "Paediatrics"
+  },
+  "7": {
+   "city": "Chennai",
+   "doctor_name": "Dr. Anita Krishnan",
+   "email": "anita.k@kidsclinic.in",
+   "finalmdmid": "F1031",
+   "mobile": "9444012345",
+   "pan": "",
+   "pincode": "600018",
+   "speciality": "Paediatrics"
+  },
+  "8": {
+   "city": "New Delhi",
+   "doctor_name": "Dr. Mohammed Irfan Shaikh",
+   "email": "",
+   "finalmdmid": "F1004",
+   "mobile": "",
+   "pan": "AAKPS7788M",
+   "pincode": "110025",
+   "speciality": "Orthopaedics"
+  },
+  "9": {
+   "city": "New Delhi",
+   "doctor_name": "Dr. Mohd Irfan Shaikh",
+   "email": "",
+   "finalmdmid": "F1038",
+   "mobile": "",
+   "pan": "AAKPS7788M",
+   "pincode": "110025",
+   "speciality": "Orthopaedics"
+  }
+ },
+ "graded_pairs": 18,
+ "groups": [
+  {
+   "grade": "strong",
+   "links": [
+    {
+     "a": 1,
+     "b": 2,
+     "grade": "strong",
+     "reason": "initials match (K R SHARMA fits KUMAR RAJESH SHARMA), same mobile, same PIN"
+    },
+    {
+     "a": 1,
+     "b": 3,
+     "grade": "strong",
+     "reason": "same PAN, same name, same email, same PIN"
+    },
+    {
+     "a": 2,
+     "b": 3,
+     "grade": "weak",
+     "reason": "initials match (K R SHARMA fits KUMAR RAJESH SHARMA), same PIN only: not grouped unless switched on"
+    }
+   ],
+   "rows": [
+    1,
+    2,
+    3
+   ],
+   "status": "different"
+  },
+  {
+   "grade": "possible",
+   "links": [
+    {
+     "a": 6,
+     "b": 7,
+     "grade": "possible",
+     "reason": "name similarity 0.94 (ANITHA / ANITA), same mobile, same PIN: may be a typo, or two doctors sharing a clinic contact"
+    }
+   ],
+   "rows": [
+    6,
+    7
+   ],
+   "status": "different"
+  },
+  {
+   "grade": "strong",
+   "links": [
+    {
+     "a": 8,
+     "b": 9,
+     "grade": "strong",
+     "reason": "same PAN, name similarity 0.94 (MOHAMMED / MOHD), same PIN"
+    }
+   ],
+   "rows": [
+    8,
+    9
+   ],
+   "status": "different"
+  },
+  {
+   "grade": "strong",
+   "links": [
+    {
+     "a": 32,
+     "b": 33,
+     "grade": "strong",
+     "reason": "name similarity 0.99 (SANDHU / SANDU), same mobile, same email, same PIN"
+    }
+   ],
+   "rows": [
+    32,
+    33
+   ],
+   "status": "different"
+  },
+  {
+   "grade": "possible",
+   "links": [
+    {
+     "a": 37,
+     "b": 38,
+     "grade": "possible",
+     "reason": "name similarity 0.96 (RAJESH / RAKESH), same mobile, same PIN: may be a typo, or two doctors sharing a clinic contact"
+    }
+   ],
+   "rows": [
+    37,
+    38
+   ],
+   "status": "different"
+  },
+  {
+   "grade": "possible",
+   "links": [
+    {
+     "a": 43,
+     "b": 44,
+     "grade": "possible",
+     "reason": "same name, same mobile, same PIN; different specialty (lowered from strong)"
+    }
+   ],
+   "rows": [
+    43,
+    44
+   ],
+   "status": "different"
+  },
+  {
+   "grade": "strong",
+   "links": [
+    {
+     "a": 4,
+     "b": 5,
+     "grade": "strong",
+     "reason": "same name, same mobile, same PIN"
+    }
+   ],
+   "rows": [
+    4,
+    5
+   ],
+   "status": "merged"
+  },
+  {
+   "grade": "strong",
+   "links": [
+    {
+     "a": 53,
+     "b": 54,
+     "grade": "strong",
+     "reason": "same name, same mobile, same PIN"
+    }
+   ],
+   "rows": [
+    53,
+    54
+   ],
+   "status": "merged"
+  },
+  {
+   "grade": "strong",
+   "links": [
+    {
+     "a": 56,
+     "b": 57,
+     "grade": "strong",
+     "reason": "initials match (D VERMA fits DEEPAK VERMA), same email, same PIN"
+    }
+   ],
+   "rows": [
+    56,
+    57
+   ],
+   "status": "merged"
+  }
+ ],
+ "large": [],
+ "left_out": {
+  "invalid": {
+   "email": 2,
+   "mobile": 2,
+   "pan": 0,
+   "pin": 0
+  },
+  "name_block_rows_over_cap": 0,
+  "name_blocks_over_cap": 0,
+  "over_cap": [
+   {
+    "kind": "mobile",
+    "rows": 12,
+    "value": "9820098200"
+   }
+  ]
+ },
+ "links": {
+  "email": {
+   "strong": 3
+  },
+  "mobile": {
+   "possible": 3,
+   "strong": 4
+  },
+  "pan": {
+   "strong": 2
+  }
+ },
+ "lists": {
+  "diff_pan": [
+   {
+    "a": 51,
+    "b": 52,
+    "base": "diff_pan",
+    "evidence": {
+     "email": false,
+     "mobile": false,
+     "pan": false
+    },
+    "grade": "diff_pan",
+    "grouped": false,
+    "jw": 1,
+    "reason": "different PANs: not grouped"
+   },
+   {
+    "a": 26,
+    "b": 27,
+    "base": "diff_pan",
+    "evidence": {
+     "email": false,
+     "mobile": false,
+     "pan": false
+    },
+    "grade": "diff_pan",
+    "grouped": false,
+    "jw": 1,
+    "reason": "different PANs: not grouped"
+   }
+  ],
+  "pan_conflict": [
+   {
+    "a": 41,
+    "b": 42,
+    "base": "pan_conflict",
+    "evidence": {
+     "email": false,
+     "mobile": false,
+     "pan": true
+    },
+    "grade": "pan_conflict",
+    "grouped": false,
+    "jw": 0.54,
+    "reason": "same PAN on different names (name similarity 0.54): one PAN is probably wrong"
+   }
+  ],
+  "shared_contact": [
+   {
+    "a": 39,
+    "b": 40,
+    "base": "shared_contact",
+    "evidence": {
+     "email": true,
+     "mobile": false,
+     "pan": false
+    },
+    "grade": "shared_contact",
+    "grouped": false,
+    "jw": 0.618,
+    "reason": "name similarity 0.62 (ANIL / SUNITA), same email, same PIN: may be family or colleagues sharing a contact"
+   },
+   {
+    "a": 22,
+    "b": 23,
+    "base": "shared_contact",
+    "evidence": {
+     "email": false,
+     "mobile": true,
+     "pan": false
+    },
+    "grade": "shared_contact",
+    "grouped": false,
+    "jw": 0.905,
+    "reason": "name similarity 0.91 (SURESH / RAMESH), same mobile, same PIN: may be family or colleagues sharing a contact"
+   }
+  ],
+  "spec_lowered": [
+   {
+    "a": 45,
+    "b": 46,
+    "base": "possible",
+    "evidence": {
+     "email": false,
+     "mobile": true,
+     "pan": false
+    },
+    "grade": "spec_lowered",
+    "grouped": false,
+    "jw": 0.982,
+    "reason": "name similarity 0.98 (BHAT / BHATT), same mobile, same PIN; different specialty: not grouped"
+   }
+  ],
+  "weak": [
+   {
+    "a": 28,
+    "b": 29,
+    "base": "weak",
+    "evidence": {
+     "email": false,
+     "mobile": false,
+     "pan": false
+    },
+    "grade": "weak",
+    "grouped": false,
+    "jw": 1,
+    "reason": "same name, same PIN only: not grouped unless switched on"
+   },
+   {
+    "a": 2,
+    "b": 3,
+    "base": "weak",
+    "evidence": {
+     "email": false,
+     "mobile": false,
+     "pan": false
+    },
+    "grade": "weak",
+    "grouped": true,
+    "jw": 0.643,
+    "reason": "initials match (K R SHARMA fits KUMAR RAJESH SHARMA), same PIN only: not grouped unless switched on"
+   }
+  ]
+ },
+ "messages": [],
+ "overmerge": {
+  "flagged": [
+   {
+    "grade": "strong",
+    "id": "F1300",
+    "parts": [
+     [
+      47
+     ],
+     [
+      48
+     ]
+    ],
+    "reason": "different mobile, different specialty",
+    "reasons": [
+     "diff_mob",
+     "diff_spec"
+    ],
+    "rows": [
+     47,
+     48
+    ]
+   },
+   {
+    "grade": "strong",
+    "id": "F1320",
+    "parts": [
+     [
+      51
+     ],
+     [
+      52
+     ]
+    ],
+    "reason": "different PAN; one name word in common (JAIN): may be a name change",
+    "reasons": [
+     "diff_pan",
+     "shared_word"
+    ],
+    "rows": [
+     51,
+     52
+    ]
+   },
+   {
+    "grade": "strong",
+    "id": "F1330",
+    "parts": [
+     [
+      53,
+      54
+     ],
+     [
+      55
+     ]
+    ],
+    "reason": "different mobile, different specialty",
+    "reasons": [
+     "diff_mob",
+     "diff_spec"
+    ],
+    "rows": [
+     53,
+     54,
+     55
+    ]
+   },
+   {
+    "grade": "possible",
+    "id": "F1310",
+    "parts": [
+     [
+      49
+     ],
+     [
+      50
+     ]
+    ],
+    "reason": "nothing else to compare; one name word in common (RITU): may be a name change",
+    "reasons": [
+     "shared_word",
+     "nothing_to_compare"
+    ],
+    "rows": [
+     49,
+     50
+    ]
+   }
+  ],
+  "messages": [],
+  "over_limit": [],
+  "summary": {
+   "checked": 6,
+   "flagged": 4,
+   "over_limit": 0,
+   "possible": 1,
+   "reasons": {
+    "diff_mob": 2,
+    "diff_pan": 1,
+    "diff_spec": 2,
+    "nothing_to_compare": 1,
+    "shared_word": 2
+   },
+   "rows": 9,
+   "strong": 3
+  }
+ },
+ "rows": 57,
+ "seconds": 0.5,
+ "settings": {
+  "address_on": false,
+  "id": "finalmdmid",
+  "id2": null,
+  "roles": {
+   "address": "address",
+   "city": "city",
+   "email": "email",
+   "mobile": "mobile",
+   "name": "doctor_name",
+   "name_parts": null,
+   "pan": "pan",
+   "pin": "pincode",
+   "specialty": "speciality",
+   "state": "state"
+  },
+  "shared": false,
+  "weak": false
+ },
+ "summary": {
+  "different": 6,
+  "different_rows": 13,
+  "groups": 9,
+  "large_linked": 0,
+  "large_linked_rows": 0,
+  "merged": 3,
+  "merged_rows": 6,
+  "possible": 3,
+  "rows": 19,
+  "split_dropped": 0,
+  "split_groups": 0,
+  "split_rows": 0,
+  "strong": 6
+ },
+ "thresholds": [
+  {
+   "rule": "Similar name (Jaro-Winkler of the cleaned, sorted names)",
+   "value": "0.92 or more"
+  },
+  {
+   "rule": "Name similarity enough when the PAN is the same",
+   "value": "0.85 or more"
+  },
+  {
+   "rule": "Specialties differ (both filled, neither inside the other)",
+   "value": "below 0.85"
+  },
+  {
+   "rule": "Similar address (only when the address column is switched on)",
+   "value": "0.85 or more"
+  },
+  {
+   "rule": "A mobile, email or PAN on more rows is not evidence",
+   "value": "10 rows"
+  },
+  {
+   "rule": "Name blocks (PIN + first letters) larger than this are skipped",
+   "value": "100 rows"
+  },
+  {
+   "rule": "Groups larger than this are split by strong links",
+   "value": "20 rows"
+  },
+  {
+   "rule": "IDs compared pair by pair for over-merges",
+   "value": "2 to 50 rows"
+  },
+  {
+   "rule": "\"Same name and PIN only\" links grouped",
+   "value": "off"
+  },
+  {
+   "rule": "\"Share a contact, but the names differ\" links grouped",
+   "value": "off"
+  },
+  {
+   "rule": "Column offered as the ID is at least this filled",
+   "value": "90%"
+  },
+  {
+   "rule": "Column used for a role when this share of its filled values has the right shape",
+   "value": "50%"
+  }
+ ]
+}

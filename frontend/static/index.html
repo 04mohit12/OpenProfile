@@ -12,6 +12,8 @@
   <script src="/static/lab/profile-rules.js" defer></script>
   <script src="/static/profile-store.js" defer></script>
   <script src="/static/profile-compare.js" defer></script>
+  <script src="/static/duplicate-rules.js" defer></script>
+  <script src="/static/duplicate-panel.js" defer></script>
   <script src="/static/signin.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
@@ -297,6 +299,15 @@
           </div>
           <h3 class="key-headline" id="relHeadline"></h3>
           <div class="key-details" id="relDetails"></div>
+        </section>
+
+        <section class="panel key-panel hidden" id="dupPanel" aria-labelledby="dupHeadline">
+          <div class="key-panel-top">
+            <div class="section-kicker">POSSIBLE DUPLICATE RECORDS</div>
+            <span class="key-note" id="dupNote"></span>
+          </div>
+          <h3 class="key-headline" id="dupHeadline"></h3>
+          <div class="key-details" id="dupDetails"></div>
         </section>
 
         <div class="content-grid">

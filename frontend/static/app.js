@@ -41,6 +41,9 @@ const state = {
   savedProfile: null,       // set while a saved profile file is shown
   savedProfileFile: null,   // the name of that .json file
   comparison: null,         // { fileName, baseline, result } while compared with a saved baseline
+  dupSource: null,          // { file, delimiter } of the CSV/TXT profiled in this browser
+  duplicates: null,         // the last duplicate check, in memory only
+  dupRun: null,             // { cancel } while a duplicate check runs
 };
 
 // Load the server's upload limits so oversized files are refused in the
@@ -271,6 +274,10 @@ const el = {
   relNote: $("relNote"),
   relHeadline: $("relHeadline"),
   relDetails: $("relDetails"),
+  dupPanel: $("dupPanel"),
+  dupNote: $("dupNote"),
+  dupHeadline: $("dupHeadline"),
+  dupDetails: $("dupDetails"),
   detailRelations: $("detailRelations"),
   totalColumns: $("totalColumns"),
   overallCompleteness: $("overallCompleteness"),
@@ -629,6 +636,7 @@ async function analyzeSelectedFile() {
     return;
   }
 
+  await cancelDuplicateRun();   // a running duplicate check belongs to the old profile
   if (isTextType(state.fileType)) {
     await profileTextFileInBrowser();
   } else {
@@ -718,6 +726,7 @@ async function profileTextFileInBrowser() {
     }
 
     const character = result.delimiter_character;
+    rememberDuplicateSource(file, character || "none");
     renderResults({
       ...result,
       delimiter: character ? formatDelimiter(character) : "None (single column)",
@@ -1209,6 +1218,7 @@ function renderResults(data, filename) {
 
   renderKeyAnalysis(data?.key_analysis);
   renderRelationships(data?.relationships);
+  renderDuplicatePanel();
 
   const knownNulls = state.columns.filter(c => c.nullCount !== null);
 
@@ -2630,6 +2640,177 @@ function exportProfileToExcel() {
 }
 
 // ------------------------------------------------------------
+// Possible duplicate records (browser only, never started on its own)
+// ------------------------------------------------------------
+
+// Loads the engine and the duplicate check (replaced by tests).
+let loadDuplicateEngine = async () => {
+  const [engine, dup] = await Promise.all([loadBrowserEngine(), import("/static/browser-duplicates.js")]);
+  return { findDuplicates: dup.findDuplicates, cancel: engine.cancel };
+};
+
+// The CSV/TXT file just profiled in this browser and its delimiter: the
+// duplicate check reads it again (the file stays on this computer).
+function rememberDuplicateSource(file, delimiter) {
+  state.dupSource = file ? { file, delimiter: delimiter || "none" } : null;
+}
+
+function duplicateParts() {
+  return { panel: el.dupPanel, note: el.dupNote, headline: el.dupHeadline, details: el.dupDetails };
+}
+
+// Columns found in the first megabyte, the suggested ID and the starting settings.
+async function duplicateInfo() {
+  const P = OpenProfileDuplicatePanel;
+  const D = OpenProfileDuplicates;
+  const source = state.dupSource;
+  const names = state.columns.map((c) => c.name);
+  let sample = "";
+  try {
+    if (source.file && typeof source.file.slice === "function") {
+      sample = await source.file.slice(0, P.SAMPLE_BYTES).text();
+    }
+  } catch (error) {
+    sample = "";
+  }
+  const delimiter = source.delimiter === "none" ? "\u0001" : source.delimiter;
+  const parsed = sample ? P.sampleColumns(sample, delimiter, names) : [];
+  const columns = parsed.length ? parsed : names.map((name) => ({ name, values: [] }));
+  const detected = D.detectColumns(columns);
+  const keys = (state.profile && state.profile.key_analysis && state.profile.key_analysis.keys) || [];
+  const keyColumn = keys[0] && keys[0].columns && keys[0].columns.length === 1 ? keys[0].columns[0] : null;
+  const filled = state.columns.map((c) => ({ name: c.name, filled: (Number(c.completeness) || 0) / 100 }));
+  const idChoice = D.suggestId(filled, detected.roles, keyColumn);
+  return {
+    columns: names, detected, idChoice, fileSize: source.file ? Number(source.file.size) || 0 : 0,
+    settings: { id: idChoice.suggested || null, id2: null, roles: { ...detected.roles }, address_on: false,
+      weak: false, shared: false },
+  };
+}
+
+// Picks the view for the profile on screen. Never runs the check.
+async function renderDuplicatePanel() {
+  const P = window.OpenProfileDuplicatePanel;
+  const parts = duplicateParts();
+  const view = (state.dupView = (state.dupView || 0) + 1);
+  state.duplicates = null;
+  state.dupInfo = null;
+  if (!P || !parts.panel) return;
+  const profile = state.profile || {};
+  if (state.savedProfile && state.savedProfile.profile === state.profile) {
+    parts.panel.classList.remove("hidden");
+    P.renderSaved(document, parts, profile.duplicate_check || null);
+    return;
+  }
+  if (isExcelType(state.fileType) && !profile.profiled_in_browser) {
+    parts.panel.classList.remove("hidden");
+    P.renderExcel(document, parts);
+    return;
+  }
+  if (!profile.profiled_in_browser || !state.dupSource) {
+    parts.panel.classList.add("hidden");
+    return;
+  }
+  const info = await duplicateInfo();
+  if (view !== state.dupView) return;   // another profile or a run started meanwhile
+  state.dupInfo = info;
+  parts.panel.classList.remove("hidden");
+  P.renderStart(document, parts, info, info.settings, { run: startDuplicateCheck });
+}
+
+// The panel's "Find duplicates" and "Find duplicates again" buttons: the only way to start a check.
+function startDuplicateCheck(settings) {
+  return runDuplicateCheck(settings);
+}
+
+// Runs only from the "Find duplicates" button. A fresh engine reads the file
+// again; the profile above is never changed except for the saved counts.
+async function runDuplicateCheck(settings) {
+  const P = OpenProfileDuplicatePanel;
+  const parts = duplicateParts();
+  const source = state.dupSource;
+  const profile = state.profile;
+  if (!source || !profile || state.dupRun) return;
+  const view = (state.dupView = (state.dupView || 0) + 1);
+  const info = state.dupInfo || (await duplicateInfo());
+  state.dupInfo = info;
+  const started = Date.now();
+  let lastText = "Loading the engine";
+  let steps = 0;
+  let engine = null;
+  let cancelRun;
+  const cancelled = new Promise((resolve) => { cancelRun = resolve; });
+  const run = { cancel: async () => {
+    try {
+      if (engine) await engine.cancel();
+    } finally {
+      cancelRun({ cancelled: true });
+    }
+  } };
+  state.dupRun = run;
+  parts.panel.classList.remove("hidden");
+  const shown = P.renderRunning(document, parts, () => cancelDuplicateRun());
+  const show = () => {
+    shown.status.textContent = `${lastText} | ${Math.round((Date.now() - started) / 1000)} s`;
+  };
+  const timer = setInterval(show, 1000);
+  const onStatus = (text) => {
+    lastText = text;
+    steps += 1;
+    shown.progress.value = Math.min(steps, shown.progress.max);
+    show();
+  };
+  show();
+  const again = (message, next) => {
+    if (view !== state.dupView || state.profile !== profile) return;
+    P.renderStart(document, parts, info, next || settings, { run: startDuplicateCheck }, message);
+  };
+  try {
+    engine = await loadDuplicateEngine();
+    const outcome = await Promise.race([engine.findDuplicates(source.file, source.delimiter, settings, onStatus), cancelled]);
+    if (outcome && outcome.cancelled) {
+      again({ type: "", text: "Cancelled. The profile above is unchanged." });
+      return;
+    }
+    if (state.profile !== profile) return;   // another file was profiled meanwhile
+    state.duplicates = outcome;
+    profile.duplicate_check = P.countsOnly(outcome);
+    P.renderResult(document, parts, outcome, info, {
+      run: startDuplicateCheck,
+      download: () => downloadDuplicateSheet(outcome),
+    });
+  } catch (error) {
+    again({ type: "error", text: P.failureMessage(error) });
+  } finally {
+    clearInterval(timer);
+    if (state.dupRun === run) state.dupRun = null;
+  }
+}
+
+// Stops a running check: the engine is closed; the next run starts a fresh one.
+async function cancelDuplicateRun() {
+  const run = state.dupRun;
+  if (run) await run.cancel();
+}
+
+// The duplicates workbook (values from this browser only).
+function downloadDuplicateSheet(result) {
+  const stem = String(state.profileFileName || "Dataset").replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "_");
+  const sheets = OpenProfileDuplicatePanel.duplicateSheets(result, state.profileFileName, new Date().toLocaleString());
+  const blob = new Blob([OpenProfileXlsx.write(sheets)], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${stem || "Dataset"}_duplicates.xlsx`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+// ------------------------------------------------------------
 // Reset workspace
 // ------------------------------------------------------------
 
@@ -2642,6 +2823,7 @@ function resetWorkspace() {
   state.profile = null;
   state.savedProfile = null;
   state.savedProfileFile = null;
+  rememberDuplicateSource(null);
   clearComparison();
   $("savePanel").classList.add("hidden");
   state.columns = [];

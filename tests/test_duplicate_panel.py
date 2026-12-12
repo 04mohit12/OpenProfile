@@ -1,0 +1,411 @@
+"""The "Possible duplicate records" panel (design section 7, build steps 8-10).
+
+The panel module (frontend/static/duplicate-panel.js) and its wiring in
+app.js run in Node with the fake DOM of tests/js/saved_profile_harness.js.
+The result used is findDuplicates() on the synthetic curated file
+(tests/fixtures/duplicates_curated.csv), saved as
+tests/fixtures/duplicates_curated_result.json. Synthetic data only.
+"""
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "frontend" / "static"
+PANEL = STATIC / "duplicate-panel.js"
+APP = STATIC / "app.js"
+INDEX = STATIC / "index.html"
+CSS = STATIC / "styles.css"
+HARNESS = ROOT / "tests" / "js" / "saved_profile_harness.js"
+RESULT = ROOT / "tests" / "fixtures" / "duplicates_curated_result.json"
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+
+HEADLINE = ("6 groups look like one doctor under different finalmdmids (13 rows); "
+            "4 finalmdmids may join different doctors")
+SAVED_NOTE = "Saved profiles keep only these counts. Profile the file again to see the groups."
+CSV_ONLY = "Duplicate check works on CSV files. Save the sheet as CSV to use it."
+
+# Collects every text under a node of the fake DOM.
+WALK = """
+const walk = (n, o = []) => {
+  if (!n) return o;
+  if (n.ownText) o.push(n.ownText);
+  if (n.nodeType === 3 && n.textContent) o.push(n.textContent);
+  for (const c of n.children || []) walk(c, o);
+  return o;
+};
+const texts = (id) => walk(document.getElementById(id));
+// The harness timers do not keep Node running, so wait on pending promises instead.
+const settle = async () => { for (let i = 0; i < 200; i++) await Promise.resolve(); };
+const find = (n, test) => {
+  if (!n) return null;
+  if (test(n)) return n;
+  for (const c of n.children || []) { const f = find(c, test); if (f) return f; }
+  return null;
+};
+"""
+
+
+def result():
+    return json.loads(RESULT.read_text(encoding="utf-8"))
+
+
+def page(script, **data):
+    """Runs script (the body of an async function) in the page; data as globals."""
+    prefix = "".join(f"const {k} = {json.dumps(v)};\n" for k, v in data.items())
+    out = subprocess.run(
+        [NODE, str(HARNESS), str(STATIC)], input=json.dumps({"script": prefix + WALK + script}),
+        capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    data = json.loads(out.stdout)
+    assert data["errors"] == [], data["errors"]
+    return data["value"]
+
+
+def _text(path):
+    return path.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+# A small browser profile of the curated file's columns, as renderResults gets it.
+def browser_profile(**extra):
+    names = ["finalmdmid", "doctor_name", "mobile", "email", "pan", "pincode", "speciality", "city", "state",
+             "address"]
+    columns = [{"name": n, "inferred_type": "Text", "data_type": "String", "total_rows": 57, "null_count": 0,
+                "null_percentage": 0.0, "blank_count": 0, "blank_percentage": 0.0, "filled_count": 57,
+                "completeness_percentage": 100.0, "distinct_count": 40, "distinct_percentage": 70.0}
+               for n in names]
+    return {"total_rows": 57, "total_columns": len(names), "columns": columns, "profiled_in_browser": True,
+            "delimiter": "Comma (,)", "delimiter_character": ",", **extra}
+
+
+# --------------------------------------------------------------- the page
+
+def test_scripts_load_before_app_js():
+    html = _text(INDEX)
+    order = [m.group(1) for m in re.finditer(r'<script[^>]*src="/static/([^"]+)"[^>]*\bdefer\b', html)]
+    assert "duplicate-rules.js" in order and "duplicate-panel.js" in order
+    assert order.index("duplicate-rules.js") < order.index("duplicate-panel.js") < order.index("app.js")
+
+
+def test_panel_markup_follows_the_relationships_panel():
+    html = _text(INDEX)
+    rel, dup, grid = html.index('id="relPanel"'), html.index('id="dupPanel"'), html.index('class="content-grid"')
+    assert rel < dup < grid
+    section = re.search(r'<section[^>]*id="dupPanel"[^>]*>(.*?)</section>', html, re.S)
+    assert section and "hidden" in section.group(0).split(">")[0]
+    for part in ['id="dupNote"', 'id="dupHeadline"', 'id="dupDetails"', "POSSIBLE DUPLICATE RECORDS"]:
+        assert part in section.group(1), part
+
+
+def test_panel_js_is_ascii_without_ellipsis():
+    text = PANEL.read_text(encoding="utf-8")
+    assert all(ord(ch) < 128 for ch in text)
+    assert "\\u2026" not in text and "text-overflow" not in text
+
+
+def test_app_js_never_starts_the_check_on_its_own():
+    app = _text(APP)
+    # findDuplicates is called only inside runDuplicateCheck, which only the button calls.
+    calls = [m.start() for m in re.finditer(r"\bfindDuplicates\(", app)]
+    assert len(calls) == 1
+    run = app.index("async function runDuplicateCheck(")
+    end = app.index("\n}\n", run)
+    assert run < calls[0] < end
+    callers = [m.start() for m in re.finditer(r"\brunDuplicateCheck\(", app)]
+    # The definition, plus the handler given to the panel ("Find duplicates" / "Find duplicates again").
+    assert len(callers) == 2
+    render = app.index("function renderResults(")
+    render_end = app.index("\n}\n", render)
+    assert "runDuplicateCheck" not in app[render:render_end]
+
+
+# --------------------------------------------------------------- helpers
+
+@needs_node
+def test_counts_only_keeps_the_curated_totals_and_no_values():
+    value = page("return OpenProfileDuplicatePanel.countsOnly(R);", R=result())
+    assert value["id_column"] == "finalmdmid"
+    assert (value["groups"], value["grouped_rows"], value["strong"], value["possible"]) == (9, 19, 6, 3)
+    assert (value["different"], value["different_rows"], value["merged"], value["merged_rows"]) == (6, 13, 3, 6)
+    assert (value["pan_conflict"], value["shared_contact"], value["weak"]) == (1, 2, 1)
+    assert value["overmerge"] == {"checked": 6, "flagged": 4, "strong": 3, "possible": 1, "rows": 9,
+                                  "over_limit": 0}
+    assert value["rows"] == 57
+    assert set(value["columns_used"]) >= {"doctor_name", "mobile", "email", "pan", "pincode"}
+    # Nothing from the rows: no name, mobile, PAN or ID value.
+    text = json.dumps(value)
+    for rid, row in result()["details"].items():
+        for column, cell in row.items():
+            if cell and len(str(cell)) > 3 and column not in ("state", "city", "speciality"):
+                assert str(cell) not in text, column
+
+
+@needs_node
+def test_headline_tiles_and_export_line():
+    value = page("""
+      const P = OpenProfileDuplicatePanel, c = P.countsOnly(R);
+      const noId = { ...c, id_column: null, overmerge: null };
+      const one = { ...c, different: 1, different_rows: 2, overmerge: { ...c.overmerge, flagged: 1 } };
+      return { head: P.headline(c), line: P.exportLine(c), tiles: P.tiles(c), noId: P.headline(noId),
+               none: P.headline({ ...noId, groups: 0 }), one: P.headline(one), noIdLine: P.exportLine(noId) };
+    """, R=result())
+    assert value["head"] == HEADLINE
+    assert value["line"] == "Duplicates: 6 groups under different finalmdmids, 13 rows; 4 possible over-merges"
+    assert value["noId"] == "9 groups of rows may be the same doctor (19 rows)"
+    assert value["none"] == "No rows look like the same doctor"
+    assert value["one"] == ("1 group looks like one doctor under different finalmdmids (2 rows); "
+                            "1 finalmdmid may join different doctors")
+    assert value["noIdLine"] == "Duplicates: 9 groups, 19 rows"
+    tiles = {t["value"]: t for t in value["tiles"]}
+    assert tiles["6 groups"]["finding"] and tiles["6 groups"]["label"] == "under different finalmdmids (13 rows)"
+    assert tiles["4 finalmdmids"]["label"] == "possible over-merges (9 rows)"
+    assert not tiles["3 groups"]["finding"]
+
+
+@needs_node
+def test_failure_messages_keep_the_profile():
+    value = page("""
+      const P = OpenProfileDuplicatePanel;
+      return [P.failureMessage(new Error("Out of memory: cannot allocate")), P.failureMessage("bad column")];
+    """)
+    assert value[0].startswith("The browser ran out of memory during the duplicate check.")
+    assert "The profile above is unchanged." in value[0]
+    assert value[1] == "The duplicate check failed: bad column. The profile above is unchanged."
+
+
+@needs_node
+def test_parse_sample_reads_quotes_newlines_and_drops_a_cut_record():
+    value = page("""
+      const P = OpenProfileDuplicatePanel;
+      return [P.parseSample(T, ","), P.sampleColumns("a;b\\n1;2\\n", ";", ["A", "B"]),
+              P.parseSample("a|b\\n1|2", "|")];
+    """, T='\ufeffid,name,note\r\n1,"Rao, K","said ""hi"""\r\n2,"two\nlines",x\r\n3,"cut')
+    assert value[0]["header"] == ["id", "name", "note"]
+    assert value[0]["rows"] == [["1", "Rao, K", 'said "hi"'], ["2", "two\nlines", "x"]]
+    assert value[1] == [{"name": "A", "values": ["1"]}, {"name": "B", "values": ["2"]}]
+    assert value[2]["rows"] == [["1", "2"]]
+
+
+@needs_node
+def test_duplicates_sheet_lists_rows_and_counts_ids_over_the_limit():
+    data = result()
+    data["overmerge"]["over_limit"] = [{"id": "SYNTH-OVER-1", "rows": 61}]
+    data["overmerge"]["summary"]["over_limit"] = 1
+    value = page("""
+      const sheets = OpenProfileDuplicatePanel.duplicateSheets(R, "duplicates_curated.csv", "2026-12-12 10:00");
+      return sheets.map((s) => ({ name: s.name, rows: s.rows.length,
+        cells: s.rows.flat().map((c) => (c && typeof c === "object" ? String(c.value) : String(c))) }));
+    """, R=data)
+    assert [s["name"] for s in value] == ["Summary", "Groups", "Over-merges", "PAN conflicts"]
+    assert value[1]["rows"] == 1 + 19
+    assert value[2]["rows"] == 1 + 9
+    assert value[3]["rows"] == 1 + 2
+    summary = value[0]["cells"]
+    assert HEADLINE in summary and "How matches are graded" in summary
+    assert "finalmdmids over 50 rows (not compared)" in summary
+    assert all("SYNTH-OVER-1" not in c for s in value for c in s["cells"])
+
+
+# --------------------------------------------------------------- the views
+
+@needs_node
+def test_result_view_shows_groups_lists_overmerges_and_grading():
+    value = page("""
+      const P = OpenProfileDuplicatePanel;
+      const parts = { panel: document.getElementById("dupPanel"), note: document.getElementById("dupNote"),
+        headline: document.getElementById("dupHeadline"), details: document.getElementById("dupDetails") };
+      const info = { columns: ["finalmdmid", "doctor_name", "mobile"], detected: { roles: R.settings.roles },
+        idChoice: { suggested: "finalmdmid", why: "" } };
+      P.renderResult(document, parts, R, info, { run() {}, download() {} });
+      return { texts: walk(parts.panel).concat(walk(parts.note), walk(parts.headline), walk(parts.details)),
+               hidden: parts.panel.classList.contains("hidden"), issue: parts.headline.classList.contains("has-issue") };
+    """, R=result())
+    texts = value["texts"]
+    joined = " | ".join(texts)
+    assert not value["hidden"] and value["issue"]
+    assert HEADLINE in texts
+    assert "POSSIBLE OVER-MERGES" in texts
+    assert "How matches are graded" in texts
+    assert "Similar name (Jaro-Winkler of the cleaned, sorted names)" in texts
+    assert "Download duplicates sheet" in texts and "Columns used" in texts
+    assert "Different finalmdmids (6)" in texts and "Strong only" in texts
+    assert "Values are shown only in this browser; the file was not uploaded." in joined
+    assert "57 rows checked in 0.5 s" in joined
+    assert "Same PAN on different names" in joined
+    assert "appears on 12 rows (over 10)" in joined
+
+
+@needs_node
+def test_saved_and_excel_views():
+    value = page("""
+      const P = OpenProfileDuplicatePanel, c = P.countsOnly(R);
+      const parts = (p) => ({ panel: document.getElementById(p + "Panel"), note: document.getElementById(p + "Note"),
+        headline: document.getElementById(p + "Headline"), details: document.getElementById(p + "Details") });
+      const a = parts("a"), b = parts("b"), x = parts("x");
+      P.renderSaved(document, a, c);
+      P.renderSaved(document, b, null);
+      P.renderExcel(document, x);
+      const all = (p) => [p.note, p.headline, p.details].flatMap((n) => walk(n));
+      return { saved: all(a), notRun: all(b), excel: all(x), buttons: [a, b, x].map((p) =>
+        Boolean(find(p.details, (n) => n.tagName === "BUTTON"))) };
+    """, R=result())
+    assert SAVED_NOTE in value["saved"] and HEADLINE in value["saved"]
+    assert "from the saved profile \u00b7 compared against finalmdmid" in value["saved"]
+    assert any("not run before this profile was saved" in t for t in value["notRun"])
+    assert value["excel"] == [CSV_ONLY]
+    assert value["buttons"] == [False, False, False]
+
+
+# --------------------------------------------------------------- app.js wiring
+
+@needs_node
+def test_a_browser_csv_profile_shows_the_button_and_does_not_run():
+    value = page("""
+      let runs = 0;
+      loadDuplicateEngine = async () => { runs += 1; return { findDuplicates: async () => ({}), cancel: async () => {} }; };
+      state.file = { name: "doctors.csv", size: 100, slice: () => ({ text: async () => "finalmdmid,doctor_name\\n" }) };
+      state.fileType = "csv";
+      rememberDuplicateSource(state.file, ",");
+      renderResults(P, "doctors.csv");
+      await settle();
+      const button = find(document.getElementById("dupDetails"), (n) => n.id === "dupFindButton");
+      return { runs, button: button ? button.textContent : null, texts: texts("dupHeadline").concat(texts("dupNote")),
+               hidden: document.getElementById("dupPanel").classList.contains("hidden") };
+    """, P=browser_profile())
+    assert value["runs"] == 0
+    assert value["button"] == "Find duplicates"
+    assert not value["hidden"]
+    assert "not run yet" in value["texts"]
+
+
+@needs_node
+def test_run_success_keeps_counts_in_the_profile():
+    value = page("""
+      let cancelled = 0, statuses = [];
+      loadDuplicateEngine = async () => ({
+        findDuplicates: async (file, delimiter, settings, onStatus) => { onStatus("Grading and grouping"); return R; },
+        cancel: async () => { cancelled += 1; } });
+      state.fileType = "csv";
+      rememberDuplicateSource({ name: "doctors.csv", size: 100 }, ",");
+      renderResults(P, "doctors.csv");
+      const before = state.profile;
+      await runDuplicateCheck(R.settings);
+      return { same: before === state.profile, counts: state.profile.duplicate_check,
+               columns: state.profile.columns.length, texts: texts("dupHeadline"), cancelled };
+    """, P=browser_profile(), R=result())
+    assert value["same"] and value["columns"] == 10
+    assert value["counts"]["different"] == 6 and value["counts"]["overmerge"]["flagged"] == 4
+    assert HEADLINE in value["texts"]
+    assert value["cancelled"] == 0
+
+
+@needs_node
+@pytest.mark.parametrize("error,expected", [
+    ("Out of memory", "The browser ran out of memory during the duplicate check."),
+    ("Binder Error: column not found", "The duplicate check failed: Binder Error: column not found."),
+])
+def test_run_failure_shows_a_message_and_keeps_the_profile(error, expected):
+    value = page("""
+      loadDuplicateEngine = async () => ({ findDuplicates: async () => { throw new Error(E); }, cancel: async () => {} });
+      state.fileType = "csv";
+      rememberDuplicateSource({ name: "doctors.csv", size: 100, slice: () => ({ text: async () => "" }) }, ",");
+      renderResults(P, "doctors.csv");
+      const before = JSON.stringify(state.profile);
+      await runDuplicateCheck({ roles: { name: "doctor_name", mobile: "mobile" }, id: "finalmdmid" });
+      return { same: before === JSON.stringify(state.profile), texts: texts("dupDetails"),
+               button: Boolean(find(document.getElementById("dupDetails"), (n) => n.id === "dupFindButton")),
+               main: document.getElementById("totalRows").textContent };
+    """, P=browser_profile(), E=error)
+    assert value["same"]
+    assert any(expected in t and "The profile above is unchanged." in t for t in value["texts"])
+    assert value["button"]
+    assert value["main"] == "57"
+
+
+@needs_node
+def test_cancel_stops_the_engine_and_returns_to_the_start():
+    value = page("""
+      let cancelled = 0;
+      loadDuplicateEngine = async () => ({ findDuplicates: () => new Promise(() => {}),
+        cancel: async () => { cancelled += 1; } });
+      state.fileType = "csv";
+      rememberDuplicateSource({ name: "doctors.csv", size: 100, slice: () => ({ text: async () => "" }) }, ",");
+      renderResults(P, "doctors.csv");
+      const running = runDuplicateCheck({ roles: { name: "doctor_name", mobile: "mobile" }, id: null });
+      await settle();
+      const during = texts("dupDetails");
+      await cancelDuplicateRun();
+      await running;
+      return { cancelled, during, after: texts("dupDetails"), counts: state.profile.duplicate_check || null };
+    """, P=browser_profile())
+    assert value["cancelled"] == 1
+    assert "Cancel" in value["during"]
+    assert any("Cancelled" in t for t in value["after"])
+    assert value["counts"] is None
+
+
+@needs_node
+def test_excel_profile_shows_the_csv_only_message():
+    value = page("""
+      state.fileType = "xlsx";
+      renderResults({ ...P, profiled_in_browser: false }, "doctors.xlsx");
+      return { texts: texts("dupDetails"), hidden: document.getElementById("dupPanel").classList.contains("hidden") };
+    """, P=browser_profile())
+    assert value["texts"] == [CSV_ONLY]
+    assert not value["hidden"]
+
+
+# --------------------------------------------------------------- the profile export
+
+@needs_node
+def test_profile_export_has_the_duplicates_line():
+    value = page("""
+      const c = OpenProfileDuplicatePanel.countsOnly(R);
+      const sheet = OpenProfileExport.sheet({ ...P, duplicate_check: c }, "doctors.csv", { generatedAt: "x" });
+      return sheet.rows.flat().map((v) => (v && typeof v === "object" ? String(v.value) : String(v)));
+    """, P=browser_profile(), R=result())
+    assert any("Duplicates: 6 groups under different finalmdmids, 13 rows; 4 possible over-merges" in c
+               for c in value)
+
+
+# --------------------------------------------------------------- styles
+
+def _blocks(selector):
+    css = re.sub(r"/\*.*?\*/", "", _text(CSS), flags=re.S)
+    return [m.group(1) for m in re.finditer(r"(?:^|\n|,\s*)" + re.escape(selector) + r"\s*\{([^{}]*)\}", css)]
+
+
+def _tokens(theme):
+    from test_ui_contrast import tokens
+    return tokens(theme)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("selector", [".dup-count.is-finding", ".grade-strong", ".grade-possible", ".grade-check",
+                                      ".mdm-tag", ".mdm-tag.is-merged", ".key-repeats td.match",
+                                      ".dup-filter button[aria-pressed=\"true\"]"])
+def test_duplicate_badges_meet_aa(theme, selector):
+    from test_ui_contrast import AA_TEXT, contrast
+    body = " ".join(_blocks(selector))
+    colour = re.search(r"(?<![-\w])color\s*:\s*var\((--[\w-]+)\)", body)
+    background = re.search(r"background\s*:\s*var\((--[\w-]+)\)", body)
+    assert colour and background, selector
+    t = _tokens(theme)
+    ratio = contrast(t[colour.group(1)], t[background.group(1)])
+    assert ratio >= AA_TEXT, f"{theme}: {selector} {colour.group(1)} on {background.group(1)} = {ratio:.2f}"
+
+
+def test_duplicate_layout_wraps_at_narrow_widths():
+    counts = " ".join(_blocks(".dup-counts"))
+    assert "grid-template-columns" in counts and "minmax(" in counts and "auto-fit" in counts
+    for selector in [".dup-toolbar", ".dup-filter", ".dup-cluster > summary"]:
+        assert "flex-wrap: wrap" in " ".join(_blocks(selector)), selector
+    # Wide tables scroll inside the panel instead of widening the page.
+    assert "overflow-x: auto" in " ".join(_blocks(".key-repeats"))
+    assert "overflow-wrap: anywhere" in " ".join(_blocks(".dup-why"))
