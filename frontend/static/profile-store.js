@@ -20,7 +20,33 @@
   const PROFILE_FIELDS = [
     "total_rows", "total_columns", "distinct_row_count", "duplicate_row_count", "duplicate_row_percentage",
     "key_analysis", "relationships", "columns", "delimiter", "delimiter_character", "profiled_in_browser",
+    "duplicate_check",
   ];
+
+  // The duplicate check keeps only counts and column names (never a value,
+  // row number or ID), in both modes: duplicate-panel.js countsOnly().
+  const DUPLICATE_COUNT_FIELDS = [
+    "rows", "seconds", "groups", "grouped_rows", "strong", "possible", "different", "different_rows", "merged",
+    "merged_rows", "split_groups", "split_rows", "large_linked", "pan_conflict", "shared_contact", "weak",
+  ];
+  const OVERMERGE_COUNT_FIELDS = ["checked", "flagged", "strong", "possible", "rows", "over_limit"];
+
+  function duplicateCounts(check) {
+    if (!check || typeof check !== "object") return undefined;
+    const numbers = (object, fields) => {
+      const out = {};
+      for (const field of fields) if (Number.isFinite(Number(object[field]))) out[field] = Number(object[field]);
+      return out;
+    };
+    const kept = {
+      id_column: typeof check.id_column === "string" ? check.id_column : null,
+      columns_used: Array.isArray(check.columns_used) ? check.columns_used.filter((c) => typeof c === "string") : [],
+      ...numbers(check, DUPLICATE_COUNT_FIELDS),
+    };
+    kept.overmerge = check.overmerge && typeof check.overmerge === "object"
+      ? numbers(check.overmerge, OVERMERGE_COUNT_FIELDS) : null;
+    return kept;
+  }
 
   // Lists of values: removed from every column with "Counts only".
   const VALUE_LIST_FIELDS = ["top_values", "placeholder_values", "punctuation_variant_groups", "flag_other_values"];
@@ -132,6 +158,7 @@
     const source = JSON.parse(JSON.stringify(profile || {}));
     const kept = {};
     for (const field of PROFILE_FIELDS) if (source[field] !== undefined) kept[field] = source[field];
+    if (kept.duplicate_check !== undefined) kept.duplicate_check = duplicateCounts(kept.duplicate_check);
 
     const columns = Array.isArray(kept.columns) ? kept.columns : [];
     const withheld = new Set(columns.filter(isWithheldColumn).map((c) => c.name));
@@ -246,6 +273,7 @@
 
   const api = {
     FORMAT, FORMAT_VERSION, MODES, PROFILE_FIELDS, VALUE_LIST_FIELDS, SINGLE_VALUE_FIELDS, MIN_AGGREGATE_VALUES, WITHHELD_FIELDS, POLICY_RULE, UPGRADES,
+    DUPLICATE_COUNT_FIELDS, OVERMERGE_COUNT_FIELDS, duplicateCounts,
     isNameLikeColumn, isIdNumberColumn, isWithheldColumn, save, serialize, load, fileName, NOT_A_SAVED_PROFILE,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
