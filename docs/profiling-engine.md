@@ -59,9 +59,10 @@
 - Row key and Column relationships panels. Relationship exceptions are one line each (examples on click), grouped as possible duplicates (one identity, several IDs), ID / merge consistency, identity attributes, geography and other; tendencies sit in a collapsed "Mostly consistent (tendencies)" section; columns with rows left out as placeholders are listed.
 - Column explorer and field inspector, with a comment and relationship lines for each column.
 - Browser profiling progress and a Cancel button.
+- Possible duplicate records panel (CSV/TXT profiled in the browser only): never runs on its own; "Find duplicates" restarts the engine, reads the file again and leaves the profile unchanged. Rules and thresholds: `duplicate-rules.js` (`DUPLICATE_THRESHOLDS`); design: `docs/design-duplicate-candidates.md`. Saved profiles and the export keep counts only (`duplicate_check`).
 
 ## Excel export
 One sheet in the user's workbook layout:
 - headers and column widths;
-- a summary note in C1, with the Key and Relationships lines;
+- a summary note in C1, with the Key, Relationships and Duplicates lines;
 - a block per column, including its relationship rows.

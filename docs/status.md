@@ -1,11 +1,11 @@
 # Status
 
-**As of 2026-12-11.**
+**As of 2026-12-12.**
 
 ## Latest
 - **Pushed:** everything up to `cbfa8b3` (save and compare, its fixes, the counts-only policy, the saved-profile badge, `.gitattributes`, the sign-in redesign and the login rate-limit fix).
-- **Not pushed:** the commits of 2026-12-11 below (CSV/Excel, docs, warning style, cleanup).
-- **Tests:** 1181 passed, 24 skipped.
+- **Not pushed:** the commits of 2026-12-11 below (CSV/Excel, docs, warning style, cleanup) and the duplicate-candidates commits of 2026-12-12.
+- **Tests:** 1330 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
@@ -79,7 +79,16 @@ Design: `docs/design-compare-profiles.md` (approved with changes). No engine log
 - `fbeb94c` The 300-500 MB "Large file" message uses the amber warning style (contrast tested, light and dark).
 - Cleanup: the page's unused server delimiter flow (`detectTextDelimiter`, `profileTextWithDelimiter`, `applyDelimiter`, the "Confirm text delimiter" panel and its CSS) is removed. The backend routes (`/delimiters/*`, `/profile/csv`) stay, with their tests.
 
+## Done on 2026-12-12: possible duplicate records (browser only)
+Design: `docs/design-duplicate-candidates.md` (approved with additions); mock-up `docs/mockups/duplicate-candidates.html`. Synthetic test file `tests/fixtures/duplicates_curated.csv`.
+- Rules and pipeline (steps 1-7): `bc6c88e`, `9ef8a5f`, `3aaed16`, `99201fa`, `e32665b`, `a676cb5`, `ca30fea`, `04e495a`, `c6d7116`, `ac7a3ca`, `8711f0b`. `duplicate-rules.js` holds every threshold; `browser-duplicates.js` runs the check on a fresh engine.
+- `b2cc1fc` Panel (step 8): starts only from "Find duplicates" after a CSV/TXT is profiled in the browser; progress, elapsed time and Cancel; a failure or out-of-memory shows a message and the profile stays as it is. Results: count tiles, groups (strong / possible, filters), over-merges, PAN conflicts, lists of pairs not grouped, what was left out, "How matches are graded". Duplicates workbook download. Excel profiles show the CSV-only message.
+- `1b1be56` Saved profiles keep only the counts (step 9): "Profile the file again to see the groups."
+- Profile export: one "Duplicates:" line in the summary note (in `b2cc1fc`).
+- **Checked:** curated synthetic totals in Node; the panel at 1280 px and 375 px, light and dark, on a preview page with the real scripts and styles (the app page itself needs sign-in, so the live check is on Render). Not yet run on a real file.
+
 ## Next (suggested order)
+0. **Duplicates:** live check on Render; masked validation on real files when named (step 12: counts only, no values).
 1. **Compare on two real extracts** (when paths are given; masked, names and counts only).
 2. **Excel files above 5 MB in the browser.**
 3. **Configurable rules** (allowed code sets, declared lengths, PAN/IFSC/PIN/Aadhaar).
