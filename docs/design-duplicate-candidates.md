@@ -228,10 +228,11 @@ Each candidate pair gets one grade. The first matching rule wins:
 | `overmerge_rows` | IDs compared pair by pair in the over-merge check | 2 to 50 rows |
 | `weak_default` | "Same name and PIN only" links are grouped | off |
 | `shared_contact_default` | "Share a contact, but the names differ" links are grouped | off |
+| `list_examples` | examples kept for a list not shown in full: pairs outside groups, groups already under one ID, IDs with not enough data to confirm (all of them when switched on) | first 50 |
 | `id_filled` | a column offered as the ID is at least this filled | 90% |
 | `column_shape` | a column is used for a role when this share of its filled values has the right shape (section 1) | 50% |
 
-**On screen:** a "How matches are graded" table in the panel (behind a "How matches are graded" link, like "How changes are rated" in Compare), built from the object by `thresholdRows()`: one row per entry with the rule and the value. Tests check that the table and the grading use the same numbers: a test changes one entry and sees the grade and the table change together.
+**On screen:** a "How matches are graded" table in the panel (behind a "How matches are graded" link, like "How changes are rated" in Compare), built from the object by `thresholdRows()`: one row per entry with the rule and the value. After the numbers come the over-merge grades of section 6 in words (listed when, strong, possible, not enough data to confirm). Tests check that the table and the grading use the same numbers: a test changes one entry and sees the grade and the table change together.
 
 **Then specialty lowers the grade by one step**, when the pair has a different specialty (section 3):
 - strong becomes possible; the reason says "different specialty (lowered from strong)";
@@ -310,12 +311,18 @@ The reverse check: rows that share the chosen ID but have **no supporting eviden
 - **If the ID's rows fall into 2 or more unlinked parts, the ID is listed.**
 - So a correct 3-row merge like "Dr Deepak Verma" / "Dr D. Verma" (initials, same email) is not flagged. A row with nothing linking it to the rest is.
 
-**Grade of a listed ID:**
-- **strong**, when a pair across parts has a contradiction:
-  - both PANs valid and different;
-  - or a different mobile, a different email or a different specialty (both filled), and the names share no word of 3+ letters.
-- **possible**, otherwise. Most often the names differ but there is nothing else to compare.
-  - When the names share a word (Ritu Malhotra / Ritu Kapoor), the reason adds: "one name word in common (RITU): may be a name change".
+**Listed only on a real difference.** An ID in 2 or more unlinked parts is listed as an over-merge only when a pair across the parts shows a real difference. Otherwise it is counted as "not enough data to confirm".
+
+| Between the unlinked parts | Result |
+|---|---|
+| both PANs valid and different | listed, **strong** |
+| no name word in common (3+ letters), and a different mobile or email (both filled) | listed, **strong** |
+| a different mobile, email or specialty, and a name word in common | listed, **possible** |
+| no name word in common, and no different mobile or email (a different specialty, or nothing else to compare) | listed, **possible** |
+| a name word in common and nothing else to compare | **not enough data to confirm**: counted, not listed as an over-merge; the first 50 (`list_examples`) are kept as examples |
+
+- When the names share a word (Ritu Malhotra / Ritu Kapoor), the reason adds: "one name word in common (RITU): may be a name change".
+- The panel shows "N IDs: not enough data to confirm (M rows), not counted as over-merges" with the examples; the saved profile and the sheet's Summary keep the count.
 - **Extension to note:** a different PAN inside one ID is flagged even when the names match (Dr Nitin Jain twice, different PANs). That is either two people with one name, or a wrong PAN; both need a look.
 
 **Shown on screen:**
@@ -376,7 +383,7 @@ The reverse check: rows that share the chosen ID but have **no supporting eviden
   - PAN conflicts.
   - The Summary sheet has the count of IDs over 50 rows; their IDs are not in the sheet.
 - The normal profile export gets only a counts line, never values:
-  - "Duplicates: 6 groups under different finalmdmids, 13 rows; 4 possible over-merges".
+  - "Duplicates: 6 groups under different finalmdmids, 13 rows; 3 possible over-merges".
 
 ## 8. Engines
 - **Browser only.** Duplicates run in the browser engine for CSV/TXT files. There is no server or Python implementation, so no Python Jaro-Winkler port and no server cross-check.
@@ -427,7 +434,7 @@ All test data is synthetic and built inside the tests. Nothing from real files.
 | **O: Dr Kiran Rao twice, same mobile, Cardiology / Dermatology** | 43-44 | strong **lowered to possible** by specialty |
 | **O2: Dr Ashok Bhat / Bhatt, same mobile, ENT / Oncology** | 45-46 | possible **lowered to not grouped** |
 | **P: over-merge, Dr Vijay Kulkarni + Dr Seema Banerjee under F1300** | 47-48 | listed, **strong** (different mobile and specialty, no common word) |
-| **Q: over-merge, Dr Ritu Malhotra + Dr Ritu Kapoor under F1310** | 49-50 | listed, **possible**, "one name word in common (RITU): may be a name change" |
+| **Q: Dr Ritu Malhotra + Dr Ritu Kapoor under F1310** | 49-50 | **not enough data to confirm** (one name word in common, nothing else to compare), not listed; reason "one name word in common (RITU): may be a name change" |
 | **R: over-merge, Dr Nitin Jain twice under F1320, different PANs** | 51-52 | listed, **strong** (different PAN) |
 | **S: F1330 holds 2 x Dr Manoj Tiwari (same mobile) + Dr Pooja Saxena** | 53-55 | Manoj rows: strong group, already merged; F1330 listed in **2 parts**, strong |
 | **T: correct merge, Dr Deepak Verma / Dr D. Verma under F1340, same email** | 56-57 | strong group, already merged; **not** an over-merge |
@@ -436,7 +443,7 @@ All test data is synthetic and built inside the tests. Nothing from real files.
 **Totals:**
 - 9 groups, 19 rows: 6 strong, 3 possible.
 - 6 groups under different IDs (13 rows); 3 already merged (6 rows).
-- Over-merges: 6 IDs checked, 4 listed (3 strong, 1 possible), 9 rows.
+- Over-merges: 6 IDs checked, 3 listed (3 strong, 0 possible), 7 rows; 1 not enough data to confirm.
 - Also: 1 PAN conflict; 2 shared-contact pairs; 1 weak pair outside groups; 2 lowered by specialty (1 still grouped).
 
 The prototype gives exactly these grades and over-merges.

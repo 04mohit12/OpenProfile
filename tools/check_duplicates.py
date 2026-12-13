@@ -173,8 +173,8 @@ CURATED_SETTINGS = {"id": "finalmdmid", "address_on": False, "weak": False, "sha
 EXPECTED = {
     "summary.groups": 9, "summary.rows": 19, "summary.strong": 6, "summary.possible": 3,
     "summary.different": 6, "summary.different_rows": 13, "summary.merged": 3, "summary.merged_rows": 6,
-    "overmerge.checked": 6, "overmerge.flagged": 4, "overmerge.strong": 3, "overmerge.possible": 1,
-    "overmerge.rows": 9, "overmerge.over_limit": 0,
+    "overmerge.checked": 6, "overmerge.flagged": 3, "overmerge.strong": 3, "overmerge.possible": 0,
+    "overmerge.rows": 7, "overmerge.over_limit": 0, "overmerge.not_confirmed": 1,
     "counts.pan_conflict_pans": 1, "counts.pan_conflict_rows": 2, "counts.pan_conflict_pairs": 1,
     "counts.shared_contact": 2, "counts.weak_outside": 1,
     "counts.lowered_by_specialty": 2, "counts.lowered_still_grouped": 1,

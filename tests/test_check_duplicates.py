@@ -33,13 +33,13 @@ def test_expected_totals_are_the_design_totals():
     doc = (REPO / "docs" / "design-duplicate-candidates.md").read_text(encoding="utf-8")
     assert "9 groups, 19 rows: 6 strong, 3 possible." in doc
     assert "6 groups under different IDs (13 rows); 3 already merged (6 rows)." in doc
-    assert "Over-merges: 6 IDs checked, 4 listed (3 strong, 1 possible), 9 rows." in doc
+    assert "Over-merges: 6 IDs checked, 3 listed (3 strong, 0 possible), 7 rows; 1 not enough data to confirm." in doc
     assert "1 PAN conflict; 2 shared-contact pairs; 1 weak pair outside groups; 2 lowered by specialty (1 still grouped)" in doc
     e = tool.EXPECTED
     assert (e["summary.groups"], e["summary.rows"], e["summary.strong"], e["summary.possible"]) == (9, 19, 6, 3)
     assert (e["summary.different"], e["summary.different_rows"], e["summary.merged"], e["summary.merged_rows"]) == (6, 13, 3, 6)
     assert (e["overmerge.checked"], e["overmerge.flagged"], e["overmerge.strong"], e["overmerge.possible"],
-            e["overmerge.rows"]) == (6, 4, 3, 1, 9)
+            e["overmerge.rows"], e["overmerge.not_confirmed"]) == (6, 3, 3, 0, 7, 1)
     assert (e["counts.pan_conflict_pans"], e["counts.shared_contact"], e["counts.weak_outside"],
             e["counts.lowered_by_specialty"], e["counts.lowered_still_grouped"]) == (1, 2, 1, 2, 1)
     # A PAN conflict is one PAN, on its rows; the pairs are a secondary count.
@@ -48,7 +48,7 @@ def test_expected_totals_are_the_design_totals():
 
 
 def test_check_totals_names_each_difference():
-    counts = {"groups": {"groups": 8}, "lists": {}, "overmerge": {"flagged": 4}}
+    counts = {"groups": {"groups": 8}, "lists": {}, "overmerge": {"flagged": 3}}
     problems = tool.check_totals(counts)
     assert "summary.groups: expected 9, got 8" in problems
     assert not any(p.startswith("overmerge.flagged") for p in problems)

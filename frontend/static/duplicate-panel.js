@@ -118,6 +118,7 @@
       overmerge: om ? {
         checked: num(om.summary.checked), flagged: num(om.summary.flagged), strong: num(om.summary.strong),
         possible: num(om.summary.possible), rows: num(om.summary.rows), over_limit: num(om.summary.over_limit),
+        not_confirmed: num(om.summary.not_confirmed),
       } : null,
     };
   }
@@ -564,7 +565,8 @@
     return make(doc, "span", { className: "mdm-tag", text: `${ids.length} different ${idWord(s.id, ids.length)}` });
   }
 
-  const GRADE_LABELS = { strong: "Strong", possible: "Possible", weak: "Name and PIN", shared_contact: "Shared contact" };
+  const GRADE_LABELS = { strong: "Strong", possible: "Possible", weak: "Name and PIN", shared_contact: "Shared contact",
+    check: "Not enough data" };
 
   function groupNode(doc, group, result, open) {
     const why = group.links.find((l) => l.grade === "strong") || group.links[0];
@@ -677,8 +679,9 @@
     box.append(head, make(doc, "div", { className: "rel-note",
       text: `Checked: ${n(s.checked)} ${idWord(id, s.checked)} on ${range.min} to ${range.max} rows. Rows under one ${id} are ` +
         "linked when they share a PAN, mobile or email, or the names are similar or the initials match. " +
-        `An ${id} whose rows fall into 2 or more unlinked parts is listed. "Strong" means something also contradicts ` +
-        "(different PAN, mobile, email or specialty)." }));
+        `An ${id} whose rows fall into 2 or more unlinked parts is listed when the parts show a real difference: ` +
+        "a different PAN, mobile, email or specialty, or no name word in common. \"Strong\" means a different PAN, " +
+        "or no name word in common and a different mobile or email." }));
     const reasons = Object.entries(s.reasons || {}).sort((a, b) => b[1] - a[1]);
     if (reasons.length) {
       box.append(table(doc, "Over-merge reasons", ["Reason, between unlinked parts", idWord(id, 2)],
@@ -695,6 +698,18 @@
             text: `These ${idWord(id, 2)} are shown only here. Saved profiles and exports keep only their number (${n(om.over_limit.length)}).` }))));
     }
     if (om.flagged.length) box.append(paged(doc, om.flagged, (f, open) => overmergeNode(doc, f, result, open), idWord(id, 2)));
+    const unsure = om.not_confirmed || [];
+    if (s.not_confirmed) {
+      const more = s.not_confirmed - unsure.length;
+      box.append(make(doc, "details", { className: "dup-cluster" },
+        make(doc, "summary", {}, make(doc, "span", { className: "grade grade-check", text: GRADE_LABELS.check }),
+          make(doc, "b", { text: `${n(s.not_confirmed)} ${idWord(id, s.not_confirmed)}: not enough data to confirm ` +
+            `(${plural(s.not_confirmed_rows, "row", "rows")}), not counted as over-merges` })),
+        make(doc, "div", { className: "dup-body" },
+          make(doc, "p", { className: "rel-note", text: "Rows with nothing linking them, but the names share a word and " +
+            "nothing else can be compared." + (more > 0 ? ` The first ${n(unsure.length)} are shown; ${n(more)} more are counted but not listed.` : "") }),
+          paged(doc, unsure, (f, open) => overmergeNode(doc, { ...f, grade: "check" }, result, open), idWord(id, 2)))));
+    }
     return box;
   }
 
@@ -873,7 +888,8 @@
     if (counts.overmerge) {
       const o = counts.overmerge;
       summary.push([`${idWord(s.id, 2)} checked for over-merges`, o.checked], ["Possible over-merges", o.flagged],
-        ["Rows in them", o.rows], [`${idWord(s.id, 2)} over ${D.limit("overmerge_rows").max} rows (not compared)`, o.over_limit],
+        ["Rows in them", o.rows], ["Not enough data to confirm (not over-merges, not listed)", o.not_confirmed],
+        [`${idWord(s.id, 2)} over ${D.limit("overmerge_rows").max} rows (not compared)`, o.over_limit],
         ["Over-merges listed on the Over-merges sheet", listed(plan.flagged.length, plan.totals.flagged, [first("flagged", "strong first")])]);
     }
     for (const m of result.messages || []) summary.push(["Note", m]);

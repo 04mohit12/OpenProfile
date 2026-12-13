@@ -374,7 +374,7 @@ async function findDuplicates(file, delimiter, settings, onStatus = () => {}) {
     for (const g of built.large) g.rows.forEach((r) => shown.add(r));
     for (const list of Object.values(lists)) list.forEach((p) => { shown.add(p.a); shown.add(p.b); });
     for (const g of panConflicts) g.rows.forEach((r) => shown.add(r));
-    if (overmerge) for (const f of overmerge.flagged) f.rows.forEach((r) => shown.add(r));
+    if (overmerge) for (const f of overmerge.flagged.concat(overmerge.not_confirmed)) f.rows.forEach((r) => shown.add(r));
     const details = await shownRows(conn, chosen, [...shown].sort((x, y) => x - y));
 
     return {

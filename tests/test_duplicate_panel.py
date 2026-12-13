@@ -26,7 +26,7 @@ NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
 
 HEADLINE = ("6 groups look like one doctor under different finalmdmids (13 rows); "
-            "4 finalmdmids may join different doctors")
+            "3 finalmdmids may join different doctors")
 SAVED_NOTE = "Saved profiles keep only these counts. Profile the file again to see the groups."
 CSV_ONLY = "Duplicate check works on CSV files. Save the sheet as CSV to use it."
 
@@ -177,8 +177,8 @@ def test_counts_only_keeps_the_curated_totals_and_no_values():
     # PAN conflicts count distinct PANs and their rows, not pairs.
     assert (value["pan_conflict_pans"], value["pan_conflict_rows"], value["shared_contact"], value["weak"]) == (1, 2, 2, 1)
     assert "pan_conflict" not in value
-    assert value["overmerge"] == {"checked": 6, "flagged": 4, "strong": 3, "possible": 1, "rows": 9,
-                                  "over_limit": 0}
+    assert value["overmerge"] == {"checked": 6, "flagged": 3, "strong": 3, "possible": 0, "rows": 7,
+                                  "over_limit": 0, "not_confirmed": 1}
     assert value["rows"] == 57
     assert set(value["columns_used"]) >= {"doctor_name", "mobile", "email", "pan", "pincode"}
     # Nothing from the rows: no name, mobile, PAN or ID value.
@@ -199,7 +199,7 @@ def test_headline_tiles_and_export_line():
                none: P.headline({ ...noId, groups: 0 }), one: P.headline(one), noIdLine: P.exportLine(noId) };
     """, R=result())
     assert value["head"] == HEADLINE
-    assert value["line"] == "Duplicates: 6 groups under different finalmdmids, 13 rows; 4 possible over-merges"
+    assert value["line"] == "Duplicates: 6 groups under different finalmdmids, 13 rows; 3 possible over-merges"
     assert value["noId"] == "9 groups of rows may be the same doctor (19 rows)"
     assert value["none"] == "No rows look like the same doctor"
     assert value["one"] == ("1 group looks like one doctor under different finalmdmids (2 rows); "
@@ -207,7 +207,7 @@ def test_headline_tiles_and_export_line():
     assert value["noIdLine"] == "Duplicates: 9 groups, 19 rows"
     tiles = {t["value"]: t for t in value["tiles"]}
     assert tiles["6 groups"]["finding"] and tiles["6 groups"]["label"] == "under different finalmdmids (13 rows)"
-    assert tiles["4 finalmdmids"]["label"] == "possible over-merges (9 rows)"
+    assert tiles["3 finalmdmids"]["label"] == "possible over-merges (7 rows)"
     assert not tiles["3 groups"]["finding"]
     assert tiles["1 PAN"]["label"] == "on different names (2 rows, not grouped)"
 
@@ -249,7 +249,7 @@ def test_duplicates_sheet_lists_rows_and_counts_ids_over_the_limit():
     """, R=data)
     assert [s["name"] for s in value] == ["Summary", "Groups", "Over-merges", "PAN conflicts"]
     assert value[1]["rows"] == 1 + 19
-    assert value[2]["rows"] == 1 + 9
+    assert value[2]["rows"] == 1 + 7
     assert value[3]["rows"] == 1 + 2
     summary = value[0]["cells"]
     assert HEADLINE in summary and "How matches are graded" in summary
@@ -294,7 +294,7 @@ def test_sheet_caps_groups_over_merges_and_pans_different_and_strong_first():
     data["groups"] = [dict(base[k % len(base)], id=k) for k in range(30)]   # 11 different strong, 10 possible, 9 merged
     data["pan_conflicts"] = [{"rows": [41, 42, 43], "pairs": 3}, {"rows": [41, 42], "pairs": 1}, {"rows": [43, 44], "pairs": 1}]
     flagged = data["overmerge"]["flagged"]
-    data["overmerge"]["flagged"] = [flagged[3]] + flagged[:3]            # the possible one first
+    data["overmerge"]["flagged"] = [dict(flagged[0], id="F9999", grade="possible")] + flagged   # a possible one first
     value = page(SHEET_CELLS + """
       const sheets = P.duplicateSheets(R, "d.csv", null, { includeMerged: true, cap: 15 });
       return { sheets: cells(P.duplicateSheets(R, "d.csv", null, { includeMerged: true, cap: 15 })),
@@ -421,6 +421,8 @@ def test_result_view_shows_groups_lists_overmerges_and_grading():
     assert not value["hidden"] and value["issue"]
     assert HEADLINE in texts
     assert "POSSIBLE OVER-MERGES" in texts
+    assert "1 finalmdmid: not enough data to confirm (2 rows), not counted as over-merges" in texts
+    assert "Over-merge graded possible" in texts
     assert "How matches are graded" in texts
     assert "Similar name (Jaro-Winkler of the cleaned, sorted names)" in texts
     assert "Download duplicates sheet" in texts and "Columns used" in texts
@@ -540,7 +542,7 @@ def test_run_success_keeps_counts_in_the_profile():
                columns: state.profile.columns.length, texts: texts("dupHeadline"), cancelled };
     """, P=browser_profile(), R=result())
     assert value["same"] and value["columns"] == 10
-    assert value["counts"]["different"] == 6 and value["counts"]["overmerge"]["flagged"] == 4
+    assert value["counts"]["different"] == 6 and value["counts"]["overmerge"]["flagged"] == 3
     assert HEADLINE in value["texts"]
     assert value["cancelled"] == 0
 
@@ -610,7 +612,7 @@ def test_profile_export_has_the_duplicates_line():
       const sheet = OpenProfileExport.sheet({ ...P, duplicate_check: c }, "doctors.csv", { generatedAt: "x" });
       return sheet.rows.flat().map((v) => (v && typeof v === "object" ? String(v.value) : String(v)));
     """, P=browser_profile(), R=result())
-    assert any("Duplicates: 6 groups under different finalmdmids, 13 rows; 4 possible over-merges" in c
+    assert any("Duplicates: 6 groups under different finalmdmids, 13 rows; 3 possible over-merges" in c
                for c in value)
 
 

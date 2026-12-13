@@ -30,7 +30,7 @@
     "merged_rows", "split_groups", "split_rows", "large_linked", "pan_conflict_pans", "pan_conflict_rows",
     "shared_contact", "weak",
   ];
-  const OVERMERGE_COUNT_FIELDS = ["checked", "flagged", "strong", "possible", "rows", "over_limit"];
+  const OVERMERGE_COUNT_FIELDS = ["checked", "flagged", "strong", "possible", "rows", "over_limit", "not_confirmed"];
 
   function duplicateCounts(check) {
     if (!check || typeof check !== "object") return undefined;

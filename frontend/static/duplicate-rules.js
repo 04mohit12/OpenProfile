@@ -41,8 +41,22 @@
       min: 0.9, text: (t) => `${Math.round(t.min * 100)}%` },
     { id: "column_shape", rule: "Column used for a role when this share of its filled values has the right shape",
       min: 0.5, text: (t) => `${Math.round(t.min * 100)}%` },
-    { id: "list_examples", rule: "Pairs kept as examples for a list whose grouping is off (all of them when on)",
-      pairs: 50, text: (t) => `${t.pairs} pairs` },
+    { id: "list_examples", rule: "Examples kept for a list not shown in full: pairs outside groups, groups already " +
+        "under one ID, IDs with not enough data to confirm (all of them when switched on)",
+      count: 50, text: (t) => `first ${t.count}` },
+  ];
+
+  // How a possible over-merge is listed and graded (checkOverMerges), in words,
+  // for "How matches are graded".
+  const OVERMERGE_GRADES = [
+    { rule: "Over-merge listed when its unlinked parts show",
+      value: "a different PAN, mobile, email or specialty, or no name word in common" },
+    { rule: "Over-merge graded strong",
+      value: "a different PAN, or no name word in common and a different mobile or email" },
+    { rule: "Over-merge graded possible",
+      value: "a different mobile, email or specialty with a name word in common; or no name word in common and no different contact" },
+    { rule: "Not enough data to confirm (not an over-merge)",
+      value: "a name word in common and nothing else to compare: counted, not listed" },
   ];
 
   function limit(id) {
@@ -52,7 +66,8 @@
   }
 
   function thresholdRows() {
-    return DUPLICATE_THRESHOLDS.map((t) => ({ rule: t.rule, value: t.text(t) }));
+    return DUPLICATE_THRESHOLDS.map((t) => ({ rule: t.rule, value: t.text(t) }))
+      .concat(OVERMERGE_GRADES.map((g) => ({ ...g })));
   }
 
   // ---------------------------------------------------------------- cleaners
@@ -412,6 +427,8 @@
   }
 
   const contradicts = (f) => f.diff_pan || f.diff_mob || f.diff_email || f.diff_spec;
+  // Strong: a different PAN, or no name word in common and a different contact.
+  const strongDifference = (f) => f.diff_pan || (!f.shared_word && (f.diff_mob || f.diff_email));
 
   function overLimitMessage(n, column) {
     const max = limit("overmerge_rows").max;
@@ -422,7 +439,10 @@
   // sizes: [{ id, rows }] for every ID on 2 or more rows (empty IDs are skipped).
   // pairs: features of every pair of rows within the IDs in the overmerge_rows
   // range, with { id, a, b }. An ID whose rows fall into 2 or more unlinked
-  // parts is flagged; IDs over the range are listed, not compared.
+  // parts is flagged when the parts show a real difference (contradicts(), or
+  // no name word in common); otherwise it is counted as "not enough data to
+  // confirm", with the first list_examples kept. IDs over the range are listed,
+  // not compared.
   function checkOverMerges(sizes, pairs, column) {
     const range = limit("overmerge_rows");
     const inRange = new Set(), overLimit = [];
@@ -439,8 +459,9 @@
       if (!byId.has(f.id)) byId.set(f.id, []);
       byId.get(f.id).push(f);
     }
-    const summary = { checked: inRange.size, flagged: 0, strong: 0, possible: 0, rows: 0, reasons: {}, over_limit: overLimit.length };
-    const flagged = [];
+    const summary = { checked: inRange.size, flagged: 0, strong: 0, possible: 0, rows: 0, reasons: {},
+      over_limit: overLimit.length, not_confirmed: 0, not_confirmed_rows: 0 };
+    const flagged = [], notConfirmed = [];
     for (const [id, list] of byId) {
       const uf = unionFind();
       for (const f of list) { uf.find(f.a); uf.find(f.b); if (supportsSameRecord(f)) uf.join(f.a, f.b); }
@@ -448,7 +469,6 @@
       const parts = uf.parts(members).map((p) => p.sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]);
       if (parts.length < 2) continue;
       const cross = list.filter((f) => uf.find(f.a) !== uf.find(f.b));
-      const strong = cross.some((f) => f.diff_pan || (contradicts(f) && !f.shared_word));
       const keys = OVERMERGE_REASONS.filter(([k]) => cross.some((f) => f[k])).map(([k]) => k);
       const word = (cross.find((f) => f.shared_word) || {}).shared_word || null;
       if (word) keys.push("shared_word");
@@ -459,7 +479,13 @@
       const ignored = ignoredShared(cross);
       for (const note of ignored.notes) reason += `; ${note}`;
       keys.push(...ignored.keys);
-      const grade = strong ? "strong" : "possible";
+      if (word && !cross.some(contradicts)) {
+        summary.not_confirmed += 1;
+        summary.not_confirmed_rows += members.length;
+        notConfirmed.push({ id, rows: members, parts, reasons: keys, reason });
+        continue;
+      }
+      const grade = cross.some(strongDifference) ? "strong" : "possible";
       flagged.push({ id, rows: members, parts, grade, reasons: keys, reason });
       summary.flagged += 1;
       summary[grade] += 1;
@@ -469,7 +495,8 @@
     flagged.sort((x, y) => (x.grade === y.grade ? 0 : x.grade === "strong" ? -1 : 1)
       || String(x.id).localeCompare(String(y.id)));
     const messages = overLimit.length ? [overLimitMessage(overLimit.length, column)] : [];
-    return { flagged, over_limit: overLimit, summary, messages };
+    notConfirmed.sort((x, y) => String(x.id).localeCompare(String(y.id)));
+    return { flagged, not_confirmed: notConfirmed.slice(0, limit("list_examples").count), over_limit: overLimit, summary, messages };
   }
 
   // ---------------------------------------------------------------- PAN conflicts
@@ -499,7 +526,7 @@
   // Different-PAN pairs are all kept. together(p): both rows in one group.
   function pairLists(graded, together, options = {}) {
     const on = new Set(groupedGrades(options));
-    const examples = limit("list_examples").pairs;
+    const examples = limit("list_examples").count;
     const complete = { shared_contact: on.has("shared_contact"), weak: on.has("weak"), spec_lowered: false, diff_pan: true };
     const lists = {}, totals = {}, all = {}, outside = {};
     for (const key of Object.keys(complete)) { lists[key] = []; totals[key] = 0; all[key] = 0; outside[key] = 0; }

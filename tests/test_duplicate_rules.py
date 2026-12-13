@@ -53,14 +53,19 @@ def test_thresholds_live_in_one_object_with_the_approved_values():
     assert t["shared_contact_default"]["on"] is False
     assert t["id_filled"]["min"] == 0.9
     assert t["column_shape"]["min"] == 0.5
-    assert t["list_examples"]["pairs"] == 50
+    assert t["list_examples"]["count"] == 50
 
 
 def test_how_matches_are_graded_table():
     rows = run("return D.thresholdRows();")
     assert [r["value"] for r in rows] == [
         "0.92 or more", "0.85 or more", "below 0.85", "0.85 or more", "10 rows", "100 rows",
-        "20 rows", "2 to 50 rows", "off", "off", "90%", "50%", "50 pairs",
+        "20 rows", "2 to 50 rows", "off", "off", "90%", "50%", "first 50",
+        # Over-merge grades: rules in words, after the numbers.
+        "a different PAN, mobile, email or specialty, or no name word in common",
+        "a different PAN, or no name word in common and a different mobile or email",
+        "a different mobile, email or specialty with a name word in common; or no name word in common and no different contact",
+        "a name word in common and nothing else to compare: counted, not listed",
     ]
     assert all(r["rule"] and isinstance(r["rule"], str) for r in rows)
     assert rows[0]["rule"].startswith("Similar name")
@@ -461,17 +466,20 @@ def test_overmerge_cases_p_to_t():
     ]
     got = overmerge(sizes, pairs)
     flagged = {f["id"]: f for f in got["flagged"]}
-    assert set(flagged) == {"F1300", "F1310", "F1320", "F1330"}
-    assert {i: f["grade"] for i, f in flagged.items()} == {
-        "F1300": "strong", "F1310": "possible", "F1320": "strong", "F1330": "strong"}
+    # Q (F1310) has nothing to compare but one shared name word: not enough data to confirm.
+    assert set(flagged) == {"F1300", "F1320", "F1330"}
+    assert {i: f["grade"] for i, f in flagged.items()} == {"F1300": "strong", "F1320": "strong", "F1330": "strong"}
     assert flagged["F1330"]["parts"] == [[53, 54], [55]]
     assert flagged["F1330"]["rows"] == [53, 54, 55]
     s = got["summary"]
-    assert (s["checked"], s["flagged"], s["strong"], s["possible"], s["rows"]) == (5, 4, 3, 1, 9)
-    assert s["reasons"] == {"diff_mob": 2, "diff_spec": 2, "diff_pan": 1, "shared_word": 1, "nothing_to_compare": 1}
+    assert (s["checked"], s["flagged"], s["strong"], s["possible"], s["rows"]) == (5, 3, 3, 0, 7)
+    assert (s["not_confirmed"], s["not_confirmed_rows"]) == (1, 2)
+    assert s["reasons"] == {"diff_mob": 2, "diff_spec": 2, "diff_pan": 1}
     assert (s["over_limit"], got["over_limit"], got["messages"]) == (0, [], [])
-    assert [f["id"] for f in got["flagged"]] == ["F1300", "F1320", "F1330", "F1310"]   # strong first
-    assert flagged["F1310"]["reason"] == "nothing else to compare; one name word in common (RITU): may be a name change"
+    assert [f["id"] for f in got["flagged"]] == ["F1300", "F1320", "F1330"]
+    [q] = got["not_confirmed"]
+    assert (q["id"], q["rows"], q["parts"]) == ("F1310", [49, 50], [[49], [50]])
+    assert q["reason"] == "nothing else to compare; one name word in common (RITU): may be a name change"
     assert flagged["F1300"]["reason"] == "different mobile, different specialty"
     assert flagged["F1320"]["reason"] == "different PAN"
 
@@ -499,6 +507,39 @@ def test_overmerge_similar_name_initials_or_contact_support_a_pair():
 def test_overmerge_contradiction_with_a_shared_word_is_possible():
     got = overmerge([{"id": "X", "rows": 2}], [link("X", 1, 2, jw=0.7, diff_mob=True, shared_word="RITU")])
     assert got["flagged"][0]["grade"] == "possible"
+
+
+def test_overmerge_listed_only_on_a_real_difference_and_graded_by_it():
+    def graded(**f):
+        got = overmerge([{"id": "X", "rows": 2}], [link("X", 1, 2, jw=0.6, **f)])
+        if got["flagged"]:
+            return got["flagged"][0]["grade"]
+        return "not_confirmed" if got["not_confirmed"] else None
+    # strong: a different PAN, or no name word in common and a different contact
+    assert graded(diff_pan=True) == "strong"
+    assert graded(diff_pan=True, shared_word="RAVI") == "strong"
+    assert graded(diff_mob=True) == "strong"
+    assert graded(diff_email=True) == "strong"
+    # possible: a different contact or specialty with a name word in common,
+    # or a different specialty alone, or no name word in common alone
+    assert graded(diff_mob=True, shared_word="RAVI") == "possible"
+    assert graded(diff_email=True, shared_word="RAVI") == "possible"
+    assert graded(diff_spec=True, shared_word="RAVI") == "possible"
+    assert graded(diff_spec=True) == "possible"
+    assert graded() == "possible"
+    # a name word in common and nothing else: not enough data to confirm
+    assert graded(shared_word="RAVI") == "not_confirmed"
+
+
+def test_overmerge_not_confirmed_counts_all_and_keeps_the_first_50_examples():
+    sizes = [{"id": f"N{i:03d}", "rows": 2} for i in range(60)]
+    pairs = [link(f"N{i:03d}", 2 * i, 2 * i + 1, shared_word="RAVI") for i in range(60)]
+    got = overmerge(sizes, pairs)
+    s = got["summary"]
+    assert got["flagged"] == [] and (s["flagged"], s["rows"], s["reasons"]) == (0, 0, {})
+    assert (s["not_confirmed"], s["not_confirmed_rows"]) == (60, 120)
+    assert [x["id"] for x in got["not_confirmed"]] == [f"N{i:03d}" for i in range(50)]
+    assert len(overmerge(sizes, pairs, thresholds={"list_examples": {"count": 5}})["not_confirmed"]) == 5
 
 
 CLINIC = "9876543210"
