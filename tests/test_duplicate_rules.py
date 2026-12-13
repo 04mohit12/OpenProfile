@@ -542,6 +542,15 @@ def test_overmerge_not_confirmed_counts_all_and_keeps_the_first_50_examples():
     assert len(overmerge(sizes, pairs, thresholds={"list_examples": {"count": 5}})["not_confirmed"]) == 5
 
 
+def test_groups_carry_the_number_of_distinct_filled_ids():
+    pairs = [[1, 2, "strong"], [2, 3, "strong"], [4, 5, "strong"], [6, 7, "strong"], [8, 9, "strong"]]
+    ids = {"1": "A", "2": "B", "3": "A", "4": "C", "5": "C", "6": "D", "8": "E", "9": "F"}
+    got = run("return D.buildGroups(p.pairs, p.ids, {}).groups.map((g) => [g.rows, g.status, g.ids]);",
+              {"pairs": pairs, "ids": ids})
+    assert got == [[[1, 2, 3], "different", 2], [[6, 7], "different", 1], [[8, 9], "different", 2], [[4, 5], "merged", 1]]
+    assert run("return D.buildGroups([[1, 2, 'strong']], {}, {}).groups.map((g) => g.ids);") == [0]
+
+
 def test_listed_groups_keep_every_different_group_and_the_first_50_already_merged():
     groups = [{"rows": [i, i + 1000], "status": "different" if i % 4 == 0 else "merged"} for i in range(240)]
     body = "return [D.listedGroups(p.g, {}), D.listedGroups(p.g, { merged: true })].map((l) => l.map((g) => g.rows[0]));"

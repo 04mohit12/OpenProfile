@@ -400,6 +400,7 @@
  "groups": [
   {
    "grade": "strong",
+   "ids": 3,
    "links": [
     {
      "a": 1,
@@ -450,6 +451,7 @@
   },
   {
    "grade": "possible",
+   "ids": 2,
    "links": [
     {
      "a": 6,
@@ -473,6 +475,7 @@
   },
   {
    "grade": "strong",
+   "ids": 2,
    "links": [
     {
      "a": 8,
@@ -496,6 +499,7 @@
   },
   {
    "grade": "strong",
+   "ids": 2,
    "links": [
     {
      "a": 32,
@@ -519,6 +523,7 @@
   },
   {
    "grade": "possible",
+   "ids": 2,
    "links": [
     {
      "a": 37,
@@ -542,6 +547,7 @@
   },
   {
    "grade": "possible",
+   "ids": 2,
    "links": [
     {
      "a": 43,
@@ -565,6 +571,7 @@
   },
   {
    "grade": "strong",
+   "ids": 1,
    "links": [
     {
      "a": 4,
@@ -588,6 +595,7 @@
   },
   {
    "grade": "strong",
+   "ids": 1,
    "links": [
     {
      "a": 53,
@@ -611,6 +619,7 @@
   },
   {
    "grade": "strong",
+   "ids": 1,
    "links": [
     {
      "a": 56,

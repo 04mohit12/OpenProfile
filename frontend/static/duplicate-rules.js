@@ -349,7 +349,8 @@
       summary[grade] += 1;
       summary[status] += 1;
       summary[`${status}_rows`] += rows.length;
-      return { rows, grade, status };
+      // ids: how many distinct filled IDs the group's rows carry.
+      return { rows, grade, status, ids: [...distinct].filter((x) => x !== null).length };
     });
     groups.sort((x, y) => (x.status === y.status ? 0 : x.status === "different" ? -1 : 1)
       || y.rows.length - x.rows.length || x.rows[0] - y.rows[0]);

@@ -171,6 +171,27 @@ def test_different_id_groups_by_strongest_evidence_and_size_and_over_merges_by_r
 
 
 @needs_node
+def test_different_id_groups_by_distinct_ids_crossed_with_strongest_evidence():
+    result = fake_result()
+    g = lambda ids, *links: {"rows": [1, 2], "grade": "strong", "status": "different", "ids": ids, "links": list(links)}
+    result["groups"] = [
+        g(2, link(pan=True)), g(2, link(mobile=True)), g(3, link(email=True)), g(4, link(pan=True)),
+        g(5, link("possible", jw=0.93)), g(6, link(mobile=True)), g(9, link(pan=True)), g(1, link(pan=True)),
+        {"rows": [1, 2], "grade": "strong", "status": "merged", "ids": 1, "links": [link(pan=True)]},
+    ]
+    report = masked_counts(result)
+    zero = dict.fromkeys(["same_pan", "same_mobile", "same_email", "initials_and_contact",
+                          "similar_name_and_contact", "other"], 0)
+    assert report["different_groups"]["by_distinct_ids"] == {
+        "under_2": {**zero, "same_pan": 1},
+        "2": {**zero, "same_pan": 1, "same_mobile": 1},
+        "3": {**zero, "same_email": 1},
+        "4-5": {**zero, "same_pan": 1, "other": 1},
+        "6+": {**zero, "same_pan": 1, "same_mobile": 1},
+    }
+
+
+@needs_node
 def test_oversized_result_is_never_sent_back():
     counts = masked_counts(extra_groups=50000)
     text = json.dumps(counts)

@@ -74,10 +74,16 @@ function maskedCounts(result, detected) {
     return l.initials ? 3 : 4;
   };
   const SIZES = [["2", 2], ["3-5", 5], ["6-10", 10], ["11-20", 20], ["over_20", Infinity]];
-  const different = { by_evidence: tally(EVIDENCE), by_size: tally(SIZES.map(([k]) => k)) };
+  // Distinct filled IDs per group; under_2 = one ID plus rows without an ID.
+  const IDS = [["under_2", 1], ["2", 2], ["3", 3], ["4-5", 5], ["6+", Infinity]];
+  const different = { by_evidence: tally(EVIDENCE), by_size: tally(SIZES.map(([k]) => k)),
+    by_distinct_ids: Object.fromEntries(IDS.map(([k]) => [k, tally(EVIDENCE)])) };
   for (const g of result.groups || []) {
     if (g.status !== "different") continue;
-    different.by_evidence[EVIDENCE[Math.min(5, ...(g.links || []).map(linkRank))]] += 1;
+    const evidence = EVIDENCE[Math.min(5, ...(g.links || []).map(linkRank))];
+    different.by_evidence[evidence] += 1;
+    const ids = Number(g.ids || 0);
+    different.by_distinct_ids[IDS.find(([, max]) => ids <= max)[0]][evidence] += 1;
     const size = (g.rows || []).length;
     different.by_size[SIZES.find(([, max]) => size <= max)[0]] += 1;
   }

@@ -517,6 +517,7 @@ Each commit has its tests; the report after each commit gives what changed, the 
 11. **Docs:** `profiling-engine.md`, `status.md`.
 12. **Real-file validation, then stop.** Only on files the user names. `tools/check_duplicates.py --masked` runs the real page code and prints counts only, per list:
     - groups and rows (strong / possible; different IDs / already merged; split groups);
+    - groups under different IDs by strongest evidence, by size, and by distinct IDs per group (under 2, 2, 3, 4-5, 6+) crossed with strongest evidence;
     - links by reason;
     - over-merges by grade and reason, and the number of IDs over 50 rows;
     - PAN conflicts, shared-contact pairs, weak-tier pairs;
