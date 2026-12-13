@@ -288,6 +288,44 @@ def test_sheet_leaves_out_groups_already_under_one_id_unless_asked():
 
 
 @needs_node
+def test_groups_already_under_one_id_beyond_the_examples_are_counted_and_a_switch_lists_them():
+    data = result()
+    data["summary"]["merged"] += 77
+    data["summary"]["groups"] += 77
+    value = page(SHEET_CELLS + """
+      const runs = [];
+      const parts = { panel: document.getElementById("dupPanel"), note: document.getElementById("dupNote"),
+        headline: document.getElementById("dupHeadline"), details: document.getElementById("dupDetails") };
+      const info = { columns: ["finalmdmid"], detected: { roles: R.settings.roles }, idChoice: { suggested: "finalmdmid", why: "" } };
+      P.renderResult(document, parts, R, info, { run(next) { runs.push(next); }, download() {} });
+      const d = parts.details;
+      const note = () => walk(d).filter((t) => t.includes("more groups already under one"));
+      const out = { different: note() };
+      fire(startsWith(d, "Already merged ("), "click");
+      out.merged = note();
+      const label = find(d, (n) => n.tagName === "LABEL" && n.textContent === "Show all groups already under one ID");
+      const tick = label.children[0];
+      out.checked = tick.checked;
+      tick.checked = true;
+      fire(byText(d, "Find duplicates again"), "click");
+      out.runs = runs.map((r) => r.merged);
+      out.def = cells(P.duplicateSheets(R, "d.csv"));
+      out.all = cells(P.duplicateSheets(R, "d.csv", null, { includeMerged: true }));
+      return out;
+    """, R=data)
+    assert value["different"] == []
+    assert value["merged"] == ["77 more groups already under one finalmdmid are counted but not listed. To list them all, "
+                               "tick \"Show all groups already under one ID\" under Columns used and find duplicates again."]
+    assert value["checked"] is False
+    assert value["runs"] == [True]
+    assert summary_of(value["def"][0])["Groups listed on the Groups sheet"] == \
+        "6 of 86 (groups already under one finalmdmid left out)"
+    assert summary_of(value["all"][0])["Groups listed on the Groups sheet"] == \
+        "9 of 86 (only the first 50 groups already under one finalmdmid; tick \"Show all groups already " \
+        "under one ID\" under Columns used to list them all)"
+
+
+@needs_node
 def test_sheet_caps_groups_over_merges_and_pans_different_and_strong_first():
     data = result()
     base = data["groups"]

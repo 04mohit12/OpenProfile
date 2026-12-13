@@ -59,6 +59,15 @@ def test_grading_and_grouping_come_from_the_rules_module():
         assert call in js, call
 
 
+def test_groups_already_under_one_id_are_listed_as_examples_unless_asked():
+    src = source()
+    assert "merged: settings.merged" in src
+    assert "D.listedGroups(built.groups, options)" in src
+    assert "groups: groupLinks(graded, listed)" in src
+    assert "for (const g of listed.groups) g.rows.forEach" in src
+    assert "merged: Boolean(settings.merged)" in src
+
+
 def test_a_missing_name_never_scores_as_the_same_name():
     # jaro_winkler_similarity('', '') must not make two nameless rows "the same name".
     js = source()

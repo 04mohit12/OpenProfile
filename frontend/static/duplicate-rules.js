@@ -443,6 +443,16 @@
   // no name word in common); otherwise it is counted as "not enough data to
   // confirm", with the first list_examples kept. IDs over the range are listed,
   // not compared.
+  // Groups to list: every group under different IDs, and only the first
+  // list_examples groups already under one ID unless options.merged (then all).
+  // The counts in buildGroups' summary always cover every group.
+  function listedGroups(groups, options = {}) {
+    if (options.merged) return groups;
+    const examples = limit("list_examples").count;
+    let merged = 0;
+    return groups.filter((g) => g.status !== "merged" || (merged += 1) <= examples);
+  }
+
   function checkOverMerges(sizes, pairs, column) {
     const range = limit("overmerge_rows");
     const inRange = new Set(), overLimit = [];
@@ -700,7 +710,7 @@
     nameWords, normName, normMobile, normEmail, normPan, normPin, normSpec, normAddress, normId,
     pairFeatures, forGrading,
     initialsMatch, specialtyDiffers, gradePair, groupedGrades, pairReason, unionFind, buildGroups,
-    supportsSameRecord, sharedValueStatus, checkOverMerges, panConflicts, pairLists,
+    supportsSameRecord, sharedValueStatus, checkOverMerges, panConflicts, pairLists, listedGroups,
     columnTokens, detectColumns, suggestId, overLimitMessage,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

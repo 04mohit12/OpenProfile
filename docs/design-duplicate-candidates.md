@@ -282,7 +282,8 @@ Cautions are added: "different specialty", "different PIN", "different city".
     - After the split, every part was at most 20 rows; strong links alone never make more than 10.
     - Without weak links, chains like that do not form. With the revised rules (specialty lowering), **no group went over 20 rows**: 48,493 groups, 48,488 of 2 rows and 5 of 3. Even with "Include same name and PIN only" on, there were 61,042 groups, none over 20. The 28,649-row chain came from the first version, without the specialty rule. The split stays as a guard for real files, where data may chain more than the synthetic file.
 - **ID status** (against the chosen ID):
-  - "already under one finalmdmid": all rows share one ID;
+  - "already under one finalmdmid": all rows share one ID. These are counted in full, but only the first 50 (`list_examples`, largest first) are listed on screen and on the sheet, unless "Show all groups already under one ID" is ticked under Columns used.
+    - Measured on 15 lakh synthetic rows (14,443 such groups): peak memory 2.74 GB before, 2.75 GB after (the peak comes from the engine, not the list); engine time 143 s before, 95 s after (fewer rows fetched to show).
   - "**N different finalmdmids**": the real finding, shown first and counted at the top;
   - a mix, e.g. 2 under F1 and 1 under F2, counts as different.
 

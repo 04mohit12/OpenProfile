@@ -542,6 +542,17 @@ def test_overmerge_not_confirmed_counts_all_and_keeps_the_first_50_examples():
     assert len(overmerge(sizes, pairs, thresholds={"list_examples": {"count": 5}})["not_confirmed"]) == 5
 
 
+def test_listed_groups_keep_every_different_group_and_the_first_50_already_merged():
+    groups = [{"rows": [i, i + 1000], "status": "different" if i % 4 == 0 else "merged"} for i in range(240)]
+    body = "return [D.listedGroups(p.g, {}), D.listedGroups(p.g, { merged: true })].map((l) => l.map((g) => g.rows[0]));"
+    examples, every = run(body, {"g": groups})
+    merged = [i for i in range(240) if i % 4]
+    assert examples == sorted([i for i in range(240) if i % 4 == 0] + merged[:50])
+    assert every == list(range(240))
+    five, _ = run(body, {"g": groups, "thresholds": {"list_examples": {"count": 5}}})
+    assert five == sorted([i for i in range(240) if i % 4 == 0] + merged[:5])
+
+
 CLINIC = "9876543210"
 
 

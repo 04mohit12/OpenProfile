@@ -894,6 +894,7 @@
   "address_on": false,
   "id": "finalmdmid",
   "id2": null,
+  "merged": false,
   "roles": {
    "address": "address",
    "city": "city",

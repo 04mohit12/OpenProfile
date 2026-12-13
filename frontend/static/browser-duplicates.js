@@ -325,7 +325,7 @@ function groupLinks(graded, built) {
 // ------------------------------------------------------------------
 
 // Runs the duplicate check on a CSV file in a fresh engine.
-// settings: { roles, id, id2, address_on, weak, shared }; onStatus(text) for progress.
+// settings: { roles, id, id2, address_on, weak, shared, merged }; onStatus(text) for progress.
 async function findDuplicates(file, delimiter, settings, onStatus = () => {}) {
   const started = performance.now();
   onStatus("Starting a fresh engine");
@@ -351,12 +351,14 @@ async function findDuplicates(file, delimiter, settings, onStatus = () => {}) {
     const pairs = await rowsOf(conn, "SELECT a, b, jw, spec_jw, address_jw FROM s");
 
     onStatus("Grading and grouping");
-    const options = { weak: settings.weak, shared: settings.shared };
+    const options = { weak: settings.weak, shared: settings.shared, merged: settings.merged };
     const graded = gradeAll(pairs, rows, settings);
     const ids = {};
     if (settings.id) for (const [rid, r] of rows) ids[rid] = r.id;
     const built = D.buildGroups(graded.map((p) => [p.a, p.b, p.grade]), ids, options);
     const { lists, list_totals: listTotals, pan_conflicts: panConflicts, counts, links } = summarise(graded, built, options);
+    // Groups already under one ID: counted in full, listed as examples unless asked.
+    const listed = { ...built, groups: D.listedGroups(built.groups, options) };
 
     let overmerge = null;
     if (settings.id) {
@@ -370,7 +372,7 @@ async function findDuplicates(file, delimiter, settings, onStatus = () => {}) {
     onStatus("Fetching the rows to show");
     const left = await leftOut(conn, chosen);
     const shown = new Set();
-    for (const g of built.groups) g.rows.forEach((r) => shown.add(r));
+    for (const g of listed.groups) g.rows.forEach((r) => shown.add(r));
     for (const g of built.large) g.rows.forEach((r) => shown.add(r));
     for (const list of Object.values(lists)) list.forEach((p) => { shown.add(p.a); shown.add(p.b); });
     for (const g of panConflicts) g.rows.forEach((r) => shown.add(r));
@@ -381,13 +383,14 @@ async function findDuplicates(file, delimiter, settings, onStatus = () => {}) {
       settings: {
         roles: settings.roles, id: settings.id || null, id2: settings.id2 || null,
         address_on: Boolean(settings.address_on), weak: Boolean(settings.weak), shared: Boolean(settings.shared),
+        merged: Boolean(settings.merged),
       },
       rows: Number(total),
       candidate_pairs: candidates,
       graded_pairs: graded.length,
       summary: built.summary,
       messages: built.messages,
-      groups: groupLinks(graded, built),
+      groups: groupLinks(graded, listed),
       large: built.large,
       lists,
       list_totals: listTotals,

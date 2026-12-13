@@ -358,6 +358,7 @@
     };
     check("weak", "Group \"same name and PIN only\" pairs", settings.weak);
     check("shared", "Group pairs that share a contact but have different names", settings.shared);
+    check("merged", MERGED_SWITCH, settings.merged);
     box.append(grid);
     const read = () => {
       const value = (key) => selects[key].value || null;
@@ -370,7 +371,7 @@
           specialty: value("specialty"), city: value("city"), state: value("state"), address: value("address"),
         },
         id: value("id"), id2: value("id2") === value("id") ? null : value("id2"),
-        weak: selects.weak.checked, shared: selects.shared.checked,
+        weak: selects.weak.checked, shared: selects.shared.checked, merged: selects.merged.checked,
       };
       next.address_on = Boolean(next.roles.address);
       return next;
@@ -514,6 +515,7 @@
 
   // Tiers whose full list comes with their grouping switch.
   const LIST_SWITCHES = new Set(["weak", "shared_contact"]);
+  const MERGED_SWITCH = "Show all groups already under one ID";
 
   // A list is complete (shown 50 at a time) or, for a tier not switched on,
   // the first examples plus how many more were counted (result.list_totals).
@@ -741,12 +743,18 @@
     const form = columnsForm(doc, info, s, (next) => handlers.run(next), "Find duplicates again");
     const listBox = make(doc, "div", { className: "dup-groups" });
     const view = { status: s.id ? "different" : "all", strongOnly: false };
+    // Groups already under one ID beyond the examples are counted, not listed.
+    const mergedMore = s.id ? counts.merged - result.groups.filter((g) => g.status === "merged").length : 0;
     const showGroups = () => {
       const picked = result.groups.filter((g) => (view.status === "all" || g.status === view.status)
         && (!view.strongOnly || g.grade === "strong"));
-      listBox.replaceChildren(picked.length
+      const more = mergedMore > 0 && view.status !== "different"
+        ? make(doc, "div", { className: "rel-note", text: `${n(mergedMore)} more groups already under one ${s.id} are ` +
+          `counted but not listed. To list them all, tick "${MERGED_SWITCH}" under Columns used and find duplicates again.` })
+        : null;
+      listBox.replaceChildren(...[picked.length
         ? paged(doc, picked, (g, open) => groupNode(doc, g, result, open), "groups")
-        : make(doc, "div", { className: "rel-note", text: "No groups to show with these filters." }));
+        : make(doc, "div", { className: "rel-note", text: "No groups to show with these filters." }), more].filter(Boolean));
     };
     const toolbar = make(doc, "div", { className: "dup-toolbar" });
     if (s.id) {
@@ -827,6 +835,9 @@
     const ranked = (items, rank) => items.map((item, i) => [item, i])
       .sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map((x) => x[0]);
     const all = result.groups || [];
+    const sum = result.summary || {};
+    const total = sum.groups !== undefined ? Math.max(sum.groups, all.length) : all.length;
+    const mergedListed = all.filter((g) => g.status === "merged").length;
     const mergedOut = Boolean(s.id) && !options.includeMerged;
     const eligible = mergedOut ? all.filter((g) => g.status !== "merged") : all;
     const groups = ranked(eligible, (g) => (g.status === "merged" ? 2 : 0) + (g.grade === "strong" ? 0 : 1)).slice(0, cap);
@@ -835,8 +846,9 @@
     const pansAll = panGroups(result);
     return {
       cap, groups, flagged, pans: pansAll.slice(0, cap),
-      totals: { groups: all.length, flagged: flaggedAll.length, pans: pansAll.length },
-      mergedLeftOut: mergedOut && eligible.length < all.length,
+      totals: { groups: total, flagged: flaggedAll.length, pans: pansAll.length },
+      mergedLeftOut: mergedOut && eligible.length < total,
+      mergedExamples: Boolean(s.id) && !mergedOut && mergedListed < (sum.merged || 0),
       capped: { groups: eligible.length > cap, flagged: flaggedAll.length > cap, pans: pansAll.length > cap },
     };
   }
@@ -879,6 +891,8 @@
     }
     summary.push(["Groups listed on the Groups sheet", listed(plan.groups.length, plan.totals.groups, [
       plan.mergedLeftOut ? `groups already under one ${s.id} left out` : null,
+      plan.mergedExamples ? `only the first ${n(D.limit("list_examples").count)} groups already under one ${s.id}; ` +
+        `tick "${MERGED_SWITCH}" under Columns used to list them all` : null,
       first("groups", `${s.id ? `different ${idWord(s.id, 2)} first, ` : ""}strong first`)])]);
     summary.push(["Strong groups", counts.strong], ["Possible groups", counts.possible],
       ["Same PAN on different names (PANs, not grouped)", counts.pan_conflict_pans],
