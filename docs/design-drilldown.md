@@ -1,21 +1,21 @@
 # Design: drill-down from every count to its values and rows
 
-**Status:** design approved 2026-12-16 with the decisions at the end. Nothing built yet. Step 1 (spike and measure) is next, after the parity matrix (`docs/design-datacleaner-parity.md`) is reviewed.
+**Status:** design approved 2026-12-16 with the decisions at the end. Step 1 (spike and measure) missed the targets for collecting values during profiling (section 1.3), so values are **computed on click** (decision 7). Building now, in the order of section 7.
 Mock-up: `docs/mockups/drilldown.html` (synthetic data generated in the page, no real file). Serve the repo folder, or open the file in a browser that loads `../../frontend/static/styles.css`.
 
 ## Goal
 Match DataCleaner's profiling depth, starting with drill-down: every count in the field inspector opens the values behind it, and from there the full rows.
-- **Step 1 (during profiling):** for each count, the distinct values behind it, with their counts: the top 20 values, plus how many distinct values there are.
+- **Step 1 (on click, per column):** when a column's drill-down is opened, one scan of that column gives, for each count, the distinct values behind it with their counts: the top 20 values, plus how many distinct values there are.
 - **Step 2 (on demand, "Show rows"):** the file is read again in the browser and up to 1,000 full rows matching that count are listed.
 - **New check:** "Values not matching the main format", per column (a PIN column that is 99% `999999` lists `MMM33444`).
 - **New view:** the full value list of a column, with search, sort, top and bottom N, singletons and group by another column.
 
-Nothing changes in what the profile counts today. Drill-down only lists what is behind counts that already exist, plus one new count (section 2).
+Nothing changes in what the profile counts today, nor in its time or memory. Drill-down only lists what is behind counts that already exist, plus one new count derived from fields the profile already has (section 2).
 
 ## Principles
-1. **Collected while the column is in memory.** Both engines already hold each column as distinct values with counts while profiling it (browser: `g` as stored and `u` trimmed; Python: `value_counts`). Examples come from these tables, so multi-pass needs no extra read of the file: examples are column-local, like every other column field.
+1. **Computed on click, one column at a time.** Profiling is unchanged. Opening a column's drill-down reads that one column from the file again (browser) or from the re-sent workbook (Excel, Python), builds its distinct values with counts (`g` as stored, `u` trimmed, as the profiler does) and computes every item in one scan. Progress and Cancel are shown; the result is cached per column until another profile is opened.
 2. **Bounded.** At most 20 values per item, and long values cut at 200 characters (`DRILL_VALUE_MAX_CHARS`, flagged `truncated: true`; the count stays exact). The memory cost does not grow with the file.
-3. **Same definition as the count.** Each item uses exactly the condition of the count it explains, so its `count` field equals the count already shown (a test checks this for every item).
+3. **Same definition as the count.** Each item uses exactly the condition of the count it explains, so its `count` field equals the count already shown. The scan takes the profile's decisions for the column (inferred type, validation type, date format, which checks were skipped) from the column profile and recomputes exact values such as quartiles from the data. Tests check count = count for every item; in the app a difference means the file changed since profiling, and the panel says so instead of showing values.
 4. **Rows are never kept.** Rows are read from the file when asked for, shown on screen and dropped when the panel closes.
 
 ## 1. Drill-down items
@@ -52,12 +52,15 @@ Not drillable: null and blank counts (no value to show; "Show rows" still works 
 
 **Order of values:** count descending, then value ascending (byte order of UTF-8). This is the order `top_values` already uses in both engines. Outliers: the same order, which puts the most common outliers first; the most extreme values are in the full value list sorted by value.
 
-### 1.2 Profile format
-A new field on each column, so the existing fields stay as they are:
+### 1.2 Result format
+The profile gets one new column field, `main_pattern` (section 2), derived from fields it already computes. Drill-down values are never part of the profile: the scan returns them for one column, the page keeps them in memory only.
 
 ```json
-"drilldown": {
+{
+  "column": "pin_code",
+  "rows": 200000,
   "limit": 20,
+  "seconds": 1.4,
   "items": {
     "pattern:AAA99999": { "count": 473, "distinct": 1, "values": [{ "value": "MMM33444", "count": 473 }] },
     "not_main_pattern": { "count": 1919, "distinct": 4, "values": [ ... ] },
@@ -66,36 +69,43 @@ A new field on each column, so the existing fields stay as they are:
 }
 ```
 - `count` = rows behind the item; `distinct` = distinct values behind it (so the panel can say "top 20 of 1,234").
-- Items with a count of 0 are left out. An item that the engine did not measure (older profile, withheld) is absent, and the panel says why (section 4).
-- Main pattern summary (section 2) is a column field: `main_pattern: { "pattern": "999999", "percentage": 99.04, "other_count": 1919, "other_distinct": 4, "other_patterns": 4 }`.
+- Items with a count of 0 are left out. `rows` is the column's row count read in the scan (must equal the profile's `total_rows`).
+- Main pattern summary (section 2) is a column field in the profile: `main_pattern: { "pattern": "999999", "percentage": 99.04, "other_count": 1919, "other_patterns": 4 }` (or `null`). The number of distinct values not matching comes from the drill-down item `not_main_pattern`, as it is not derivable from the profile.
 
 ### 1.3 Memory and time
-**Measured 2026-12-16 (Python prototype, synthetic doctor master, 200,000 rows x 14 columns, 29 MB):**
+**Step 1 measured 2026-12-16** (synthetic files, multi-pass, Edge headless; time is the whole profile, peak is the browser renderer or the Python process):
 
-| | |
-|---|---|
-| Profile JSON without drill-down | 45 KB |
-| Drill-down JSON | 80 KB in all; 5.7 KB per column on average; at most 20.5 KB (address: 24 items) |
-| Python time | profile 21.5 s; examples +5.3 s (+25%) with one filter per item, unoptimised |
+| Engine, file | Profile | Values collected during profiling | Extra |
+|---|---|---|---|
+| Browser, 300 MB | 260 s, 2.60 GB | 262 s, 2.40 GB (drill step 38 s) | +15% time (drill step) |
+| Browser, 800 MB | 561 s, 3.20 GB | 658 s, 3.27 GB (drill step 99 s) | +18% time (drill step), +70 MB |
+| Python, 300 MB | 145 s, 3.06 GB | +54 s | +37% time |
+| Python, 800 MB | 386 s, 6.68 GB | +148 s, 7.14 GB | +38% time, +460 MB |
 
-- **Size bound:** about 45 items x 20 values x 200 characters = at most about 225 KB of JSON per column; 100 columns at most 22 MB, in practice 0.6-2 MB (the measured average). In the browser, JS objects take about 2-3 times the JSON size. It is independent of the number of rows.
-- **Browser engine:** one grouped query per item family over `u` or `g` (patterns, lengths, classes, text checks), using a bounded top-20 aggregate (`min_by(t, (-n, t), 20)`: memory is items x 20 values, never a sort of the whole table). `u` and `g` already exist for each column, also in multi-pass, so no extra file read and no extra peak table.
-- **Target, measured in step 1 before anything else is built:** at most +10% time and +100 MB peak, on the 300 MB, 800 MB and 1 GB synthetic files of 2026-12-16, one pass and multi-pass. If `min_by(..., n)` with a struct key is not in DuckDB-WASM 1.32.0, the fallback is `row_number() OVER (PARTITION BY item ORDER BY n DESC, t)` on the rows that match an item, measured the same way.
-- **Python:** the same single grouped pass (`sort` then `group_by(...).head(20)`), target +10%.
+Every item count equalled the profile count; the drill-down JSON was 190-194 KB per file. Both engines missed the targets (+10% time, +100 MB), so values are not collected during profiling: **compute on click** (decision 7).
+
+- **Default profiling:** unchanged; `main_pattern` is computed from `top_patterns` and totals already in hand (no query). Checked by measuring the 300 MB synthetic file before and after.
+- **On click (browser):** a fresh DuckDB engine (as "Find duplicates") reads only the opened column: one read of the file (about 10 s per GB) plus one grouped query per item family over that column's `g`/`u` (from the spike: 0.2-0.5 s per column on 300 MB). Memory: one column's distinct values, bounded top-20 aggregates (`min_by({value, count}, {-n, value}, 20)`).
+- **On click (Excel, Python):** the workbook is sent again, the sheet is read, the column profiled and drilled, and the workbook deleted: the time and memory of profiling the sheet.
+- **Size bound:** about 45 items x 20 values x 200 characters = at most about 225 KB per opened column; it is independent of the number of rows.
+- **Show rows:** measured on 800 MB: a full scan with no match 10.6 s, a common or rare match 0.2 s, peak 0.95 GB (streams and stops at the limit).
 
 ### 1.4 Show rows (browser, CSV/TXT)
 - **Where:** a "Show rows" button on every drill-down item, and on every value in its list ("rows with this value").
 - **How:** the page still holds the picked `File` (`state.file`). A fresh DuckDB engine (as "Find duplicates" does) reads it again with the profile's delimiter, every column as text:
   `SELECT r.i + 1 AS row, data.* FROM range(<total rows>) r POSITIONAL JOIN read_csv(...) data WHERE <item condition on the column> LIMIT 1000`.
-  The condition is the item's SQL, the same text the profiler used (one function per item in `drill-rules.js`, section 5), so the rows found match the count.
+  The condition is the item's SQL, the same text the profiler used (the item conditions of `browser-drilldown.js`, section 5), so the rows found match the count.
 - **Stops early:** with `LIMIT 1000` DuckDB stops reading once 1,000 rows are found. Rare items read the whole file: about 10 s per GB (measured for multi-pass re-reads), with progress, elapsed time and Cancel. To verify in step 1: that the `POSITIONAL JOIN` with `range` streams and stops at the limit; otherwise row numbers come from `rh` as in multi-pass.
 - **Memory:** 1,000 rows, plus DuckDB's read buffers. No table of the file is built.
 - **Shown:** row number (data rows from 1, header not counted), the drilled column first and highlighted, then the other columns in file order; hidden spaces shown with `value-display.js`. "1,000 of 1,919 rows" when there are more.
 - **File changed:** before reading, the page compares the file's size and last-modified time with those at profiling. If they differ: "The file has changed since it was profiled. Profile it again to see rows." The row total read must also equal the profile's, else the same message.
 - **Saved profile open:** no file is attached, so "Show rows" says "Rows need the file. Profile it again to see them."
 
-### 1.5 Show rows for Excel
-The workbook is deleted on the server right after profiling, so there is nothing to read rows from. Proposed:
+### 1.5 Values and rows for Excel
+The workbook is deleted on the server right after profiling, so drill-down values are computed from the workbook sent again:
+- **Values:** "Send the workbook again to see values" in the panel, on an explicit click each time, sends it with the sheet and column to `POST /api/v1/excel/drilldown`. The server reads that sheet, profiles that one column (the same result as in the whole-sheet profile: every column field is column-local) and drills it with the same rules as the browser. Same sign-in, size limit (`MAX_EXCEL_UPLOAD_MB`) and worker thread as `/excel/profile`; the workbook is deleted in `finally`, success or error. The panel note says "For sensitive data, save as CSV instead."
+
+Show rows, later step:
 - **Re-send the workbook.** The page still holds the picked file. "Show rows" sends it again with the sheet, column and item to a new route `POST /api/v1/excel/rows`, in one request. The server reads that sheet, applies the same Python condition, returns at most 1,000 rows as text, and deletes the workbook in `finally`, success or error, as `/excel/profile` does. Same sign-in, size limit (`MAX_EXCEL_UPLOAD_MB`) and worker thread.
 - **Only on an explicit click** (decision 1). Nothing is sent until the user clicks "Send and show rows" in the panel, every time. The panel says: "Rows of an Excel file are read on the server: the workbook (3.2 MB) is sent again and deleted right after. For sensitive data, save as CSV instead."
 - After a page reload the file is gone: "Pick the workbook again to see rows", checked against the profiled name, size and sheet.
@@ -122,35 +132,26 @@ Every value of a column cannot be kept in the profile (a 6-lakh-row ID column ha
   - "as stored" / "trimmed": as stored shows the space variants apart;
   - group by another column: pick a column, then for each value the other column's values and counts (top 5 per value, "+12 more"), or pick one value to see the other column's full list. Every combination is one row of a `GROUP BY a, b`, so memory is distinct pairs.
 - **Each value** has "Show rows" (section 1.4).
-- **Memory:** about 60-100 bytes per distinct value in DuckDB (1M distinct values: about 100 MB), measured in step 7 on the 1 GB synthetic file. Above 2 million distinct values, the list says "Too many values to list in the browser; search narrows it", and only searches run.
-- **Excel (decision 2):** CSV only in v1. For an Excel profile the drill-down examples still show, and "All values" says "Save the sheet as CSV to see all values." No `/excel/values` route.
+- **Memory:** about 60-100 bytes per distinct value in DuckDB (1M distinct values: about 100 MB), measured when built, on the 1 GB synthetic file. Above 2 million distinct values, the list says "Too many values to list in the browser; search narrows it", and only searches run.
+- **Excel (decision 2):** CSV only in v1. For an Excel profile the drill-down values (section 1.5) still work, and "All values" says "Save the sheet as CSV to see all values." No `/excel/values` route.
 
 ## 4. Privacy
 - **On screen only:** drill-down values, rows and the full value list are shown in the page and kept in memory only while the profile is open. Nothing goes to browser storage (the existing test is extended), nothing goes to the server for CSV/TXT.
 - **Identity columns on screen:** shown like top values today (it is the user's own file on their own screen).
-- **Saved profiles** follow the existing values policy:
-
-  | Field | Withheld column (identity, ID number, name-like), both modes | Other column, Include values | Other column, Counts only |
-  |---|---|---|---|
-  | `drilldown` item counts and distinct counts | kept | kept | kept |
-  | `drilldown` values and groups | removed | kept | removed |
-  | `main_pattern` (a mask and counts) | kept | kept | kept |
-
-  `drilldown` values join `WITHHELD_FIELDS` and the counts-only removals in `profile-store.js`; the panel then says "Values withheld (identity column)" or "(counts only)", the same wording as now. Rows and full value lists are never saved.
+- **Saved profiles** keep no drill-down values: values are never in the profile. A saved profile shows the counts as today, and the panel says "Open the file again to see values." `main_pattern` (a mask and counts) is kept like `top_patterns`, in both modes. Rows and full value lists are never saved.
 - **Excel export:** the profile sheet stays as it is, plus the new "Not matching main format" count row. No drill-down values in the export in v1. A "Drill-down" sheet comes later (decision 6) and will follow the values policy (never for withheld columns, none in counts-only mode). Rows are never exported, and there is no "Download these rows" button in v1 (decision 5).
-- **Excel rows (section 1.5):** the workbook goes to the server again only on an explicit click, and is deleted after each request; nothing is logged except the counts.
+- **Excel values and rows (section 1.5):** the workbook goes to the server again only on an explicit click, and is deleted after each request; nothing is logged except the counts.
 
 ## 5. Engine parity
-- **One definition per item.** `frontend/static/lab/drill-rules.js` (new, shared like `profile-rules.js`) holds the list of items, their SQL conditions for DuckDB, and the constants (`DRILL_VALUE_LIMIT` 20, `DRILL_GROUP_LIMIT` 20, `DRILL_GROUP_VALUE_LIMIT` 5, `DRILL_VALUE_MAX_CHARS` 200, `MAIN_PATTERN_SHARE` 80). Python has the same list (`DRILL_ITEMS` in `profiler.py`) with Polars conditions. A Node test checks that both lists and the constants are equal.
-- **Python:** in `profile_dataframe`, each column's `value_counts` (stored and trimmed) gets the item columns (mask, length, flags) once, then `sort(["n", "value"], descending=[True, False])` and `group_by(item).head(20)`, the same order as the browser. Truncation cuts at 200 characters (code points in both: Polars `str.slice`, DuckDB `substring`).
-- **Browser one pass and multi-pass:** the same code, run per column on `u`/`g` while the column is loaded; multi-pass changes nothing.
+- **Browser:** `frontend/static/browser-drilldown.js` (new, loaded on click like `browser-duplicates.js`) exports `drillColumn(file, delimiter, column, columnProfile, onStatus)`. It uses the profiler's SQL helpers (masks, whitespace, date checks), exported from `browser-profiler.js` without changing the profile code path. One pass and multi-pass profiles drill the same way (the scan reads one column).
+- **Python:** `backend/app/core/drilldown.py`, `drilldown_column(series, column_profile)`, used by the Excel route only. Polars conditions with the same meaning as the SQL, the same order (count descending, then value), truncation at 200 code points.
+- **Constants:** `DRILL_VALUE_LIMIT` 20 and `DRILL_VALUE_MAX_CHARS` 200 in `lab/profile-rules.js` and `drilldown.py`; `MAIN_PATTERN_SHARE` 80 in `lab/profile-rules.js` and `profiler.py`. A Node test checks they are equal.
 - **Cross-checks:**
-  - `tools/compare_engines.py` already compares every field, so `drilldown` and `main_pattern` are compared automatically, with and without `--multipass`. Expected: ALL EQUAL on the test pack, the curated drill-down file and the large synthetic files.
-  - Node cross-check: each item condition run in DuckDB (as SQL text, checked against a JS reference) and in Python on random tables of tricky values (spaces, NBSP, zero-width, Devanagari, Tamil, emoji, `inf`, `nan`, `-0`, dates around today and 1900) must select the same values. One Node call per set, as the key and relationship checks do.
-  - Count check: for every column and item, `drilldown.items[x].count` equals the inspector count it explains (Python and browser).
-  - Ties: a fixture with many values of equal count checks the order (count, then value bytes).
-  - Show rows: on the curated file, the rows found for each item equal the rows Python finds with the same condition (row numbers), and the item count equals the profile count when fewer than 1,000.
-- **Synthetic test file:** `tests/fixtures/drilldown_curated.csv` (about 2,000 rows, fixed seed), with exact expected examples per item written in the test, not computed.
+  - `tools/compare_engines.py` compares every profile field, so `main_pattern` is compared automatically, with and without `--multipass`.
+  - `tools/compare_drilldown.py` (new): profiles a CSV in the browser, drills every column there (`drillColumn`) and in Python (`drilldown_column` on the same file read as text), and compares the results field by field. Expected: ALL EQUAL on the curated drill-down file, the test pack and the large synthetic files. A pytest runs it when a browser is installed.
+  - Count check: for every column and item, the item count equals the profile count it explains (Python test on the curated file; the browser through the cross-check).
+  - Ties: values of equal count are ordered by value (code points).
+- **Synthetic test file:** `tests/fixtures/drilldown_curated.csv` (a few hundred rows written by a script with a fixed seed), with exact expected values per item in the test, not computed.
 
 ## 6. Later items (design notes only)
 - **Expected-values lists:** per column, a list of allowed values typed or pasted by the user (or "the values of column X"). Counts: rows outside the list, with drill-down. The list is input to both engines (a `rules` object passed to `profile`), stored in the saved profile, compared by `profile-compare.js`. Part of "Configurable rules" (Next 3).
@@ -170,21 +171,15 @@ Every value of a column cannot be kept in the profile (a 6-lakh-row ID column ha
 - **Referential integrity across two files:** pick a second CSV in the browser, choose column A in file 1 and B in file 2: values of A missing from B (orphans), values of B never used, both with counts, top 20 and Show rows. Browser only for v1, like duplicates (no Python side, so nothing to keep in step).
 
 ## 7. Build plan (small, test-first commits)
-Each step: the failing test first, then the code, then the full suite; `compare_engines` (with and without `--multipass`) on the test pack and the curated file before each engine commit.
-1. **Spike and measure (no app change):** browser top-20 query on `u` (`min_by` with a struct key, or the window fallback) and the `range POSITIONAL JOIN` row read; time and peak on 300 MB / 800 MB / 1 GB synthetic files, one pass and multi-pass. Stop and report if over +10% time or +100 MB.
-2. **Shared rules:** `drill-rules.js` and `DRILL_ITEMS` in Python with the constants; Node test that both lists and constants match.
-3. **Python examples:** `drilldown` for pattern, length, class and main format items; curated fixture with exact expected values; count-equals-count test.
-4. **Browser examples, same items:** cross-check and `compare_engines` ALL EQUAL (both modes).
-5. **Text quality and variants items** (Python then browser, as 3-4).
-6. **Validation, numeric, date and flag items** (Python then browser).
-7. **Main format count:** `main_pattern`, column comment line, export row (both engines, cross-check).
-8. **Inspector drill-down panel:** counts become buttons, panel with values, "top 20 of N", hidden spaces shown; tests in `test_browser_profiling` style plus a page check at 1280 px and 375 px, light and dark.
-9. **Show rows (CSV/TXT):** fresh engine, early stop, Cancel, file-changed check; row-equality test against Python on the curated file.
-10. **Saved profiles and export:** values policy for `drilldown`, frozen v1 file still loads (no `drilldown`: "not measured"), export gets the main-format count row only.
-11. **Full value list:** search, sort, top/bottom N, singletons, as stored / trimmed; memory measured on 1 GB synthetic.
-12. **Group by another column** in the value list.
-13. **Excel rows** (`/excel/rows` on an explicit click, deleted in `finally`, test that the file is gone on success and error); Excel "All values" shows the save-as-CSV message.
-14. **Try on a realistic file** (synthetic large files; on a real file only when the user names it and runs it: column names and counts only), then update `profiling-engine.md` and `status.md`.
+Each step: the failing test first, then the code, then the full suite; `compare_engines` (both modes) before each engine commit. Report to the user every 2-3 commits.
+1. **Spike and measure:** done 2026-12-16 (section 1.3). Collecting during profiling missed the targets: compute on click.
+2. **Main format count:** `main_pattern` in both engines from existing fields, `MAIN_PATTERN_SHARE` on both sides, Node constant check.
+3. **Python drill-down:** `drilldown_column` for pattern, main format, length, class, text-quality, hidden-character, validation, numeric, date and flag items; curated fixture with exact expected values; count-equals-count test.
+4. **Excel route:** `/excel/drilldown`, explicit upload, workbook deleted in `finally` (tests: gone on success and on error; sign-in required; size limit).
+5. **Browser drill-down:** `browser-drilldown.js` `drillColumn`, the same items; `tools/compare_drilldown.py` ALL EQUAL against Python on the curated file and the test pack.
+6. **Inspector panel:** counts become buttons; panel with progress, Cancel, "top 20 of N", hidden spaces shown; cached per column; saved profile: "Open the file again to see values"; Excel: explicit "Send the workbook again" with the save-as-CSV note. Values never reach browser storage (test).
+7. **Measure:** the 300 MB synthetic profile before and after (time and peak unchanged), and a drill-down click on it.
+8. **Later steps:** variant groups (whitespace, case, punctuation), main format line in the comment and export, Show rows (CSV/TXT, then Excel), full value list, group by another column, then `profiling-engine.md` and `status.md`.
 
 ## Decisions (2026-12-16)
 1. Show rows for Excel: re-send the workbook, only on an explicit click, with "For sensitive data, save as CSV instead."
@@ -193,3 +188,4 @@ Each step: the failing test first, then the code, then the full suite; `compare_
 4. Placeholders in "not matching the main format": counted and tagged.
 5. No row download in v1.
 6. Drill-down sheet in the Excel export: later, following the values policy.
+7. Compute on click (2026-12-16, after step 1): profiling time and memory stay unchanged; values are computed when a column's drill-down is opened, one scan per column with progress and Cancel, cached for the session. Counts derivable from the profile (main format) stay in it. Saved profiles show counts and "Open the file again to see values". Excel: the workbook is sent again on an explicit click; Python drills only on that path and must equal the browser on the same file.
