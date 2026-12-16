@@ -57,6 +57,17 @@ python tools\compare_engines.py "C:\Users\Mohit\Testing Profiling Tool\OpenProfi
 - **Other options:** `--limit N` (mismatches listed per file, default 50), `--timeout S` (default 600; about 1200 for the 6-lakh file), `--browser path\to\chrome.exe`.
 - **Before shipping a rule change:** run it on the test pack and on a realistic file.
 
+## Drill-down, browser vs Python: `tools/compare_drilldown.py`
+The browser profiles the file and drills into every column (`browser-drilldown.js`) from its own column profile, as the page does. Python runs `drilldown_column` on every column of `profile_csv`. Every item's count, distinct count and listed values are compared; timings are not. Both use the fixed day 2026-12-16 for future dates. Same needs as `compare_engines.py`.
+```powershell
+python tools\compare_drilldown.py tests\fixtures\drilldown_curated.csv --addresses
+python tools\compare_drilldown.py tests\fixtures\drilldown_curated.csv --addresses --multipass
+```
+- **Expected:** `ALL EQUAL` for each file, with and without `--multipass`.
+- **`--addresses`:** also checks a generated file with line breaks inside quoted addresses (CRLF and LF), written to a temporary folder and deleted.
+- **Masked by default:** mismatches show the column, the item kind (`pattern`, `year`, ...) and the field. `--show-values` prints item ids and values: **synthetic files only.**
+- **Proof it can fail:** with the browser's day set to 1950-01-01, `dob.future_date` differs (5 vs 185).
+
 ## Rules
 - **Bugs:** write a failing test first and show it fails, then fix.
 - **ASCII:** JS files stay ASCII-only; `test_browser_profiling` enforces this for `browser-profiler.js`.

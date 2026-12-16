@@ -131,7 +131,7 @@ def find_browser(explicit: str | None) -> str:
     raise SystemExit("Chrome or Edge not found. Pass --browser PATH.")
 
 
-def make_handler(csv_path: Path, outcome: dict, done: threading.Event):
+def make_handler(csv_path: Path, outcome: dict, done: threading.Event, page: str = HARNESS_PAGE):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -148,7 +148,7 @@ def make_handler(csv_path: Path, outcome: dict, done: threading.Event):
             path = urlparse(self.path).path
 
             if path == "/harness.html":
-                self.send_body(HARNESS_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+                self.send_body(page.encode("utf-8"), "text/html; charset=utf-8")
                 return
 
             if path == "/data":
@@ -181,10 +181,10 @@ def make_handler(csv_path: Path, outcome: dict, done: threading.Event):
 
 
 def browser_profile(csv_path: Path, browser: str, engine: str | None, timeout: float,
-                    multipass: str | None = None) -> dict:
+                    multipass: str | None = None, page: str = HARNESS_PAGE) -> dict:
     outcome: dict = {}
     done = threading.Event()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(csv_path, outcome, done))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(csv_path, outcome, done, page))
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     url = f"http://127.0.0.1:{server.server_address[1]}/harness.html?name={quote(csv_path.name)}"
