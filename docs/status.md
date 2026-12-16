@@ -1,11 +1,12 @@
 # Status
 
-**As of 2026-12-12.**
+**As of 2026-12-16.**
 
 ## Latest
 - **Pushed:** everything up to `cbfa8b3` (save and compare, its fixes, the counts-only policy, the saved-profile badge, `.gitattributes`, the sign-in redesign and the login rate-limit fix).
 - **Not pushed:** the commits of 2026-12-11 below (CSV/Excel, docs, warning style, cleanup) and the duplicate-candidates commits of 2026-12-12.
-- **Tests:** 1330 passed, 24 skipped.
+- **Not pushed (2026-12-16):** the five large-file commits (`f49560b` to `69a62f6`).
+- **Tests:** 1376 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
@@ -86,6 +87,16 @@ Design: `docs/design-duplicate-candidates.md` (approved with additions); mock-up
 - `1b1be56` Saved profiles keep only the counts (step 9): "Profile the file again to see the groups."
 - Profile export: one "Duplicates:" line in the summary note (in `b2cc1fc`).
 - **Checked:** curated synthetic totals in Node; the panel at 1280 px and 375 px, light and dark, on a preview page with the real scripts and styles (the app page itself needs sign-in, so the live check is on Render). Not yet run on a real file.
+
+## Done on 2026-12-16: large CSV files in the browser (300 MB - 1 GB), not pushed
+Design and measurements: in the side-session notes (`design-large-csv-browser.md`); summary in `profiling-engine.md`.
+- `f49560b` Relationships: a missing value stays NULL as a hash (DuckDB's `hash(NULL)` is a number, which sent columns to text for nothing). Results identical; 300 MB peak 4.9 -> 4.7 GB.
+- `2bbe53f` Multi-pass engine (`options.multipass`): only row hashes stay in memory; the file is read again per step. Node tests for the planners; `compare_engines --multipass`.
+- `c95300d` Page: files over 300 MB use multi-pass; time range, "Needs about 6 GB of free memory", "Step k of N", Cancel; nothing in browser storage (test).
+- `a22d57a` Rows read again kept by a flag, not `IN (SELECT ...)`: 800 MB peak 5.11 -> 3.19 GB (26 columns), 5.54 -> 4.41 GB (100 columns).
+- `69a62f6` Limit 1000 MB: 1 GB passed (3.93 / 4.86 GB peak), and so did 1.2 GB.
+- **Checked:** `compare_engines` all equal in both modes (curated file, synthetic 20k x 29, edge cases); multi-pass vs one pass on a 300 MB synthetic file: 0 of 3,706 fields differ. Tests: 1376 passed, 24 skipped.
+- **Not yet checked:** a real large file in the browser (the user tests it); the office laptop's time per MB.
 
 ## Next (suggested order)
 0. **Duplicates:** live check on Render; masked validation on real files when named (step 12: counts only, no values).

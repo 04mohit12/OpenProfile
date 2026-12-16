@@ -53,6 +53,7 @@ python tools\compare_engines.py "C:\Users\Mohit\Testing Profiling Tool\OpenProfi
 - **Exit code:** 0 all equal, 1 mismatches, 2 a run failed.
 - **Masked by default:** each mismatch is listed by path only. A path shows only field names the profiler writes and the file's own column names; anything else is `***`. Errors show only the main app's error type and the browser's text before the first colon. This is the mode for real data: report the mismatch count, paths and column names.
 - **`--show-values`:** prints full paths with both values. **Synthetic files only, never real data.**
+- **`--multipass`** (put it after the files): the browser engine profiles in several passes with a tiny memory budget, as for files over 300 MB. Expected: `ALL EQUAL` as without it.
 - **Other options:** `--limit N` (mismatches listed per file, default 50), `--timeout S` (default 600; about 1200 for the 6-lakh file), `--browser path\to\chrome.exe`.
 - **Before shipping a rule change:** run it on the test pack and on a realistic file.
 

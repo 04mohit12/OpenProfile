@@ -2,13 +2,26 @@
 
 ## Two engines, one result
 - **Browser (every CSV/TXT):** the page profiles all CSV and TXT files inside the browser with DuckDB-WASM (`frontend/static/browser-profiler.js`); they are never uploaded. The user can pick the delimiter (auto, comma, semicolon, pipe, tab, space); a one-column result says how to fix the delimiter. The 372 MB, 6-lakh-row test file takes about 17-20 s on the live site.
-  - **Size limits** (`app.js`): up to 300 MB (`BROWSER_LARGE_FILE_BYTES`) normally; 300-500 MB with a warning before starting; above 500 MB (`BROWSER_MAX_FILE_BYTES`) blocked. An out-of-memory error gives the same next steps (split the file or run OpenProfile locally).
-  - **Measured 2026-12-11** (headless Edge, synthetic 26-column file): 300 MB passed (125 s, 2.6 GB), 375 MB passed (324 s, 3.2 GB), 450 MB and above ran out of DuckDB-WASM memory (about 3.1 GiB). The real 390 MB, 15-lakh-row file passed. A 1 MB file takes about 7 s in the browser (engine loading) against 0.9 s on the server.
+  - **Size limits** (`app.js`): up to 300 MB (`BROWSER_LARGE_FILE_BYTES`) the file is read into memory once; 300-1000 MB is profiled in several passes (below); above 1000 MB (`BROWSER_MAX_FILE_BYTES`) blocked. Before a large file starts, the page shows the expected time as a range (`BROWSER_SECONDS_PER_MB` = 1 s/MB, shown as 0.9x-1.2x, e.g. "about 12-16 minutes" for 800 MB) and "Needs about 6 GB of free memory - close other tabs and apps first."; while it runs, "Step k of N", elapsed time and Cancel. An out-of-memory error says to close other tabs and apps, split the file or run OpenProfile locally.
+  - **Measured 2026-12-11** (one pass, headless Edge, synthetic 26-column file): 300 MB passed (125 s, 2.6 GB), 375 MB passed (324 s, 3.2 GB), 450 MB and above ran out of DuckDB-WASM memory (about 3.1 GiB, whatever the RAM; it cannot spill to disk). A 1 MB file takes about 7 s in the browser (engine loading) against 0.9 s on the server.
+  - **Multi-pass (files over 300 MB, `profileFile(file, delimiter, onStatus, { multipass: true })`):** only one 64-bit hash per row (`rh`) stays in memory. The file is read again for each step: (1) read and hash rows, (2) rows whose hash repeats are re-read as text to find exact repeated rows (`dr`), (3..) the columns a group at a time (`R.planColumnGroups`, 700 MB per group), then key and relationship checks. Row numbers come from a `POSITIONAL JOIN` of `rh`/`rk` with the rows read again; rows are kept by a true/false column beside the row numbers (`rk.d`, `rk.k`), never by `IN (SELECT ...)`, which made DuckDB hash the whole file (4.07 GB instead of 1.16 GB for that step at 800 MB). Distinct counts too large for memory are split by hash (`R.aggregatePlan`). Results are the same as one pass on every field. Nothing is written to browser storage (no OPFS, IndexedDB, localStorage): the database is in memory and its tables are dropped at the end (tests check both).
+  - **Measured 2026-12-16** (multi-pass, headless Edge on a 16 GB laptop, synthetic files; peak = renderer private memory):
+
+    | File | Rows x columns | Time | Peak |
+    |---|---|---|---|
+    | 300 MB | 1.0M x 29 | 210 s | 2.57 GB |
+    | 800 MB | 2.84M x 26 | 532 s | 3.19 GB |
+    | 800 MB | 1.09M x 100 | 552 s | 4.41 GB |
+    | 1 GB | 3.55M x 26 | 640 s | 3.93 GB |
+    | 1 GB | 1.36M x 100 | 648 s | 4.86 GB |
+    | 1.2 GB (margin check, above the limit) | 4.26M x 26 / 1.64M x 100 | 866 s / 919 s | 6.14 / 5.23 GB |
+
+    About 0.65 s/MB here; the page shows 1 s/MB because real files with many distinct values are slower. The column steps take most of the time; the extra file reads take about 10 s each. The highest peak is in the relationship step (the `rc` hash table).
 - **Main app (Excel):** workbooks are uploaded and profiled by `backend/app/core/profiler.py`, limit 5 MB (`MAX_EXCEL_UPLOAD_MB`, never above `MAX_UPLOAD_MB`). Measured peaks: 4 MB .xlsx about 310 MB, 8 MB about 440 MB, 16 MB about 680 MB, against 512 MB on Render. The workbook is deleted right after one sheet is profiled, on success or error; another sheet needs a new upload.
 - **Server CSV routes** (`/delimiters/*`, `/profile/csv`) are still in the backend and tested, but the page no longer uses them.
 - **Both engines give identical results on every field.** Shared rules and search logic live in `frontend/static/lab/profile-rules.js` and are cross-checked against Python in Node (see `testing.md`).
 - **Only known difference:** the last binary digit of the mean or stddev for numbers near 2^63.
-- **Engine checks:** `tools/compare_engines.py` runs both engines on the same CSV and compares every field (see `testing.md`). On 2026-12-10 it was all equal on the synthetic test pack and on the real 6-lakh file (0 of 10,890 fields differ). Earlier checks used sandbox harnesses on fuzz files, synthetic key and relationship files and a 600k x 101 wide file.
+- **Engine checks:** `tools/compare_engines.py` runs both engines (with `--multipass`, the browser profiles in several passes on a tiny memory budget, so every multi-pass path is used even on small files) on the same CSV and compares every field (see `testing.md`). On 2026-12-10 it was all equal on the synthetic test pack and on the real 6-lakh file (0 of 10,890 fields differ). Earlier checks used sandbox harnesses on fuzz files, synthetic key and relationship files and a 600k x 101 wide file.
 
 ## Reading CSV files (both engines)
 - **Delimiter:** detected from the first lines (comma, semicolon, pipe, tab, then space).
