@@ -830,3 +830,35 @@ def test_leading_empty_lines_are_skipped_like_the_main_app(text, skipped):
     assert run_js("return rules.leadingEmptyLines(input);", text) == skipped
     header = pl.read_csv(text.encode(), separator="\x1f", infer_schema=False).columns
     assert header == [text.splitlines()[skipped]]
+
+
+# ---------------------------------------------------------------------------
+# Large files in the browser (multi-pass): column groups and distinct counts
+# are sized to a memory budget. Any plan gives the same counts; these check
+# the plans stay inside the budget and cover every column once, in order.
+# ---------------------------------------------------------------------------
+@needs_node
+@pytest.mark.parametrize("costs, budget, groups", [
+    ([10, 20, 30], float("inf"), [[0, 1, 2]]),
+    ([10, 20, 30], 30, [[0, 1], [2]]),
+    ([10, 20, 30], 1000, [[0, 1, 2]]),
+    ([50, 5, 5, 50], 40, [[0], [1, 2], [3]]),   # a column over budget goes alone
+    ([], 100, []),
+])
+def test_column_groups_follow_the_memory_budget(costs, budget, groups):
+    body = "return rules.planColumnGroups(input.costs, input.budget === null ? Infinity : input.budget);"
+    assert run_js(body, {"costs": costs, "budget": None if budget == float("inf") else budget}) == groups
+
+
+@needs_node
+@pytest.mark.parametrize("rows, count, budget, plan", [
+    (1000, 7, None, {"per": 7, "parts": 1}),          # no budget: all at once
+    (0, 0, None, {"per": 1, "parts": 1}),
+    (1000, 7, 48 * 1000 * 3, {"per": 3, "parts": 1}),  # three distinct counts fit at a time
+    (1000, 2, 48 * 1000 * 10, {"per": 2, "parts": 1}),
+    (1000, 5, 48 * 1000 // 4, {"per": 1, "parts": 4}),  # one count split in four by hash
+    (1000, 5, 48 * 1000, {"per": 1, "parts": 1}),
+])
+def test_distinct_counts_follow_the_memory_budget(rows, count, budget, plan):
+    body = "return rules.aggregatePlan(input.rows, input.count, 48, input.budget === null ? Infinity : input.budget);"
+    assert run_js(body, {"rows": rows, "count": count, "budget": budget}) == plan

@@ -7,6 +7,7 @@ and is not tested here; the reporting is.
 """
 import copy
 import importlib.util
+import json
 from pathlib import Path
 
 from fastapi.encoders import jsonable_encoder
@@ -90,3 +91,12 @@ def test_equal_profiles_report_no_paths(tmp_path):
     main = synthetic_profile(tmp_path)
     text, differences = report(main, copy.deepcopy(main), show_values=False)
     assert differences == 0 and text == ""
+
+
+def test_multipass_option_reaches_the_browser_engine():
+    # --multipass runs the browser engine as for large files, so the usual
+    # field-by-field comparison also covers the multi-pass path.
+    assert 'params.get("multipass")' in compare_engines.HARNESS_PAGE
+    assert 'engine.profileFile(file, "auto", () => {}, options)' in compare_engines.HARNESS_PAGE
+    budget = json.loads(compare_engines.SMALL_MULTIPASS_BUDGET)
+    assert budget["groupBytes"] < 100 and budget["aggBytes"] > 0

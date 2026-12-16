@@ -15,8 +15,10 @@ Usage (from the repo root, venv active):
 
 Needs Chrome or Edge installed and, by default, network access to the
 DuckDB-WASM CDN. --engine /static/some/path serves the engine from this site
-instead (see browser-profiler.js). Exit code: 0 all equal, 1 mismatches,
-2 a run failed.
+instead (see browser-profiler.js). --multipass profiles in the browser the
+way large files are (several passes over the file), with budgets small enough
+that every column is a pass and distinct counts are split; --multipass '{}'
+uses the real budgets. Exit code: 0 all equal, 1 mismatches, 2 a run failed.
 
 Not part of the test suite: it needs a browser and takes seconds per file.
 """
@@ -69,6 +71,10 @@ BROWSER_CANDIDATES = [
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
 ]
 
+# Budgets (bytes) small enough that each column is its own pass and distinct
+# counts on a few thousand rows are split by hash, so every multi-pass branch runs.
+SMALL_MULTIPASS_BUDGET = '{"groupBytes": 1, "aggBytes": 250000}'
+
 HARNESS_PAGE = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>OpenProfile engine harness</title>
 <script src="/static/lab/profile-rules.js"></script></head>
@@ -81,7 +87,9 @@ try {
   const file = new File([blob], name);
   const engine = await import("/static/browser-profiler.js");
   await engine.startEngine();
-  const result = await engine.profileFile(file, "auto");
+  const multipass = params.get("multipass");
+  const options = multipass ? { multipass: JSON.parse(multipass) } : {};
+  const result = await engine.profileFile(file, "auto", () => {}, options);
   await post({ ok: true, result });
 } catch (error) {
   await post({ ok: false, error: String((error && error.stack) || error) });
@@ -172,7 +180,8 @@ def make_handler(csv_path: Path, outcome: dict, done: threading.Event):
     return Handler
 
 
-def browser_profile(csv_path: Path, browser: str, engine: str | None, timeout: float) -> dict:
+def browser_profile(csv_path: Path, browser: str, engine: str | None, timeout: float,
+                    multipass: str | None = None) -> dict:
     outcome: dict = {}
     done = threading.Event()
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(csv_path, outcome, done))
@@ -181,6 +190,8 @@ def browser_profile(csv_path: Path, browser: str, engine: str | None, timeout: f
     url = f"http://127.0.0.1:{server.server_address[1]}/harness.html?name={quote(csv_path.name)}"
     if engine:
         url += f"&engine={quote(engine)}"
+    if multipass:
+        url += f"&multipass={quote(json.dumps(json.loads(multipass)))}"
 
     profile_dir = tempfile.mkdtemp(prefix="openprofile-harness-")
     process = subprocess.Popen(
@@ -357,7 +368,7 @@ def run_file(csv_path: Path, args) -> int:
     main_seconds = time.perf_counter() - started
 
     try:
-        browser_result = browser_profile(csv_path, args.browser_path, args.engine, args.timeout)
+        browser_result = browser_profile(csv_path, args.browser_path, args.engine, args.timeout, args.multipass)
     except Exception as exc:  # noqa: BLE001
         browser_result = {"__error__": "refused"}
         message = str(exc) if args.show_values else str(exc).split(":")[0]
@@ -388,6 +399,12 @@ def main() -> int:
     parser.add_argument("--engine", help="same-site DuckDB-WASM path instead of the CDN, e.g. /static/duckdb")
     parser.add_argument("--timeout", type=float, default=600, help="seconds to wait per file (default 600)")
     parser.add_argument("--limit", type=int, default=50, help="mismatches to list per file (default 50)")
+    parser.add_argument(
+        "--multipass",
+        nargs="?",
+        const=SMALL_MULTIPASS_BUDGET,
+        help="profile in the browser in several passes, as large files are; optional JSON budget",
+    )
     parser.add_argument(
         "--show-values",
         action="store_true",

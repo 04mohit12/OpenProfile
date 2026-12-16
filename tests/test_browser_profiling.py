@@ -156,3 +156,25 @@ def test_relationship_hashes_keep_missing_values_missing():
     assert "const hashOrNull = (x) => `CASE WHEN (${x}) IS NULL THEN NULL ELSE hash(${x}) END`;" in engine
     assert "hashOrNull(textOf(name))" in engine
     assert "hash(${textOf(name)})" not in engine
+
+
+def test_large_files_are_profiled_in_passes():
+    # options.multipass: the file is read again for each pass instead of held
+    # in memory; rows are numbered by a POSITIONAL JOIN with the row hashes,
+    # and queries are sized by the planners in profile-rules.js (tested with
+    # Node in test_profile_rules.py). tools/compare_engines.py --multipass
+    # checks the whole result equals the main app.
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    assert 'async function profile(file, chosenDelimiter = "auto", onStatus = () => {}, options = {})' in engine
+    assert "return await profileOnce(file, chosenDelimiter, onStatus, options);" in engine
+    assert "CREATE OR REPLACE TABLE rh AS SELECT hash(${all}) AS h" in engine
+    assert "POSITIONAL JOIN" in engine
+    assert "R.planColumnGroups(costs, budget.groupBytes)" in engine
+    assert "R.aggregatePlan(" in engine
+    # every pass of a large file reports which pass it is
+    assert "onStatus(text, multipass ? { ...progress, pass, passes } : progress)" in engine
+    # the large-file path keeps nothing in browser storage
+    for storage in ("opfs", "navigator.storage", "indexedDB", "localStorage", "sessionStorage"):
+        assert storage.lower() not in engine.lower()
+    # the tables made for passes are dropped at the end
+    assert '["data", "rh", "g", "ut", "nums", "pm", "pv", "dk", "dr", "kc", "ks", "ks2", "rc", "ph", "exy"]' in engine

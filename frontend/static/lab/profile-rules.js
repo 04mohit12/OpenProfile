@@ -695,6 +695,35 @@
     };
   }
 
+  // ------------------------------------------------------------------
+  // Large files in the browser (multi-pass). The counts never depend on the
+  // plan; the plan keeps each query inside a memory budget (bytes).
+  // ------------------------------------------------------------------
+
+  // Consecutive column groups, each costing at most `budget` (a column over
+  // budget goes alone). `costs`: each column's estimated bytes.
+  function planColumnGroups(costs, budget) {
+    const groups = [];
+    let group = [], total = 0;
+    costs.forEach((cost, i) => {
+      if (group.length && total + cost > budget) { groups.push(group); group = []; total = 0; }
+      group.push(i);
+      total += cost;
+    });
+    if (group.length) groups.push(group);
+    return groups;
+  }
+
+  // `count` distinct counts over `rows` rows, each value costing about
+  // `bytesPerEntry`: `per` counts per query, and when even one does not
+  // fit, each split into `parts` hash partitions whose counts add up.
+  function aggregatePlan(rows, count, bytesPerEntry, budget) {
+    if (!Number.isFinite(budget)) return { per: Math.max(1, count), parts: 1 };
+    const need = rows * bytesPerEntry;
+    const per = Math.max(1, Math.min(count, need ? Math.floor(budget / need) : count));
+    return { per, parts: per === 1 && need > budget ? Math.ceil(need / budget) : 1 };
+  }
+
   const api = {
     WHITESPACE_CHARS, leadingEmptyLines, isIdentifierName, isCodeName, isDateName, isFlagName,
     FLAG_PAIRS, FLAG_VALUE_SHARE, FLAG_MAX_DISTINCT, FLAG_OTHER_VALUE_LIMIT, compactName, hasHint,
@@ -712,6 +741,7 @@
     REL_DUMMY_WORDS, REL_REPEATED_DIGIT_MIN, REL_DUMMY_PATTERN, REL_REPEATED_DIGIT_PATTERN, isRelationshipPlaceholder,
     copyTypeFamily, copyTypesCompatible,
     canBeDependent, canBeDeterminant, hasEvidence, findRelationships, nameTokens, isIdentityColumn,
+    planColumnGroups, aggregatePlan,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileRules = api;
