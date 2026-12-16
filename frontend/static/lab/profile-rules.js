@@ -743,7 +743,14 @@
     };
   }
 
+  // ---------------------------------------------------------------- drill-down
+  // Mirrors backend/app/core/drilldown.py: at most DRILL_VALUE_LIMIT values per
+  // item, each cut at DRILL_VALUE_MAX_CHARS characters (code points).
+  const DRILL_VALUE_LIMIT = 20;
+  const DRILL_VALUE_MAX_CHARS = 200;
+
   const api = {
+    DRILL_VALUE_LIMIT, DRILL_VALUE_MAX_CHARS,
     WHITESPACE_CHARS, MAIN_PATTERN_SHARE, mainPattern, leadingEmptyLines, isIdentifierName, isCodeName, isDateName, isFlagName,
     FLAG_PAIRS, FLAG_VALUE_SHARE, FLAG_MAX_DISTINCT, FLAG_OTHER_VALUE_LIMIT, compactName, hasHint,
     POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS, PLACEHOLDER_VALUES, CHARACTER_CHECK_TYPES,

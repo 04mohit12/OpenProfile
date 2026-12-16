@@ -882,3 +882,11 @@ def test_column_groups_follow_the_memory_budget(costs, budget, groups):
 def test_distinct_counts_follow_the_memory_budget(rows, count, budget, plan):
     body = "return rules.aggregatePlan(input.rows, input.count, 48, input.budget === null ? Infinity : input.budget);"
     assert run_js(body, {"rows": rows, "count": count, "budget": budget}) == plan
+
+
+@needs_node
+def test_drilldown_limits_match_python():
+    from backend.app.core import drilldown
+
+    got = run_js("return [rules.DRILL_VALUE_LIMIT, rules.DRILL_VALUE_MAX_CHARS];", None)
+    assert got == [drilldown.DRILL_VALUE_LIMIT, drilldown.DRILL_VALUE_MAX_CHARS] == [20, 200]

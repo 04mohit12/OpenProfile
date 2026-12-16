@@ -1,0 +1,241 @@
+pin_code,email,amount,kyc_flag,dob,full_name
+110001,asha@example.com,106,Y,1985-03-12,RAVI KUMAR
+110001,ravi@example.in,113,N,1990-07-01,O'Brien
+110001,asha@example.com,102,Y,1985-03-12,Asha Rao
+560034,ravi@example.in,115,N,1990-07-01,
+110001,ravi@example.in,112,N,1990-07-01,Zero​Width
+110001,ravi@example.in,114,N,1990-07-01, Padded 
+560034,bad.email,118,N,1900-01-01,
+110001,asha@example.com,100,Y,1985-03-12,Asha Rao
+MMM33444,,,N,,
+110001,asha@example.com,104,Y,1985-03-12,Asha Rao
+560034,  kiran@example.com  ,119,N,,
+560034,,abc,N,,
+560034,x@y,119,N,2099-01-01,
+110001,asha@example.com,104,Y,1985-03-12,Asha Rao
+560034,ravi@example.in,117,N,1990-07-01,
+110001,ravi@example.in,110,Y,1990-07-01,kiran  das
+110001,ravi@example.in,111,Y,1990-07-01,Zoë Fernandes
+110001,asha@example.com,104,Y,1985-03-12,Asha Rao
+110001,asha@example.com,107,Y,1985-03-12,RAVI KUMAR
+560034,ravi@example.in,115,N,1990-07-01,
+560034,ravi@example.in,116,N,1990-07-01,
+110001,asha@example.com,109,Y,1985-03-12,kiran  das
+560034,ravi@example.in,117,N,1990-07-01,
+110001,ravi@example.in,112,N,1990-07-01,Line Break
+ 400001,,,N,,
+110001,ravi@example.in,112,N,1990-07-01,Line Break
+110001,asha@example.com,100,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,112,N,1990-07-01,Meera Iyer
+MMM33444,,,N,,
+110001,asha@example.com,103,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,114,N,1990-07-01, Padded 
+560034,ravi@example.in,115,N,1990-07-01,
+,,,,,
+110001,asha@example.com,100,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,110,Y,1990-07-01,kiran  das
+110001,asha@example.com,106,Y,1985-03-12,RAVI KUMAR
+   ,,,X,,
+110001,ravi@example.in,114,N,1990-07-01, Padded 
+ 400001,,,N,,
+   ,,,Maybe,,
+,,,X,,
+110001,asha@example.com,108,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,108,Y,1985-03-12,RAVI KUMAR
+560034,x@y,119,N,2099-01-01,
+110001,asha@example.com,107,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,107,Y,1985-03-12,RAVI KUMAR
+560034,bad.email,118,N,1900-01-01,
+110001,ravi@example.in,110,Y,1990-07-01,kiran  das
+110001,asha@example.com,102,Y,1985-03-12,Asha Rao
+110001,asha@example.com,104,Y,1985-03-12,Asha Rao
+N/A,,,y,,
+560034,ravi@example.in,116,N,1990-07-01,
+110001,asha@example.com,107,Y,1985-03-12,RAVI KUMAR
+,,,,,
+110001,asha@example.com,105,Y,1985-03-12,RAVI KUMAR
+560034,ravi@example.in,116,N,1990-07-01,
+11000,,,Maybe,,
+560034,ravi@example.in,117,N,1990-07-01,
+560034,  kiran@example.com  ,119,N,2099-01-01,
+110001,ravi@example.in,113,N,1990-07-01,Agent 007
+110001,asha@example.com,103,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,111,Y,1990-07-01,Zoë Fernandes
+110001,asha@example.com,103,Y,1985-03-12,Asha Rao
+560034,ravi@example.in,117,N,1990-07-01,
+11000,,,Maybe,,
+560034,ravi@example.in,116,N,1990-07-01,
+110001,asha@example.com,108,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,108,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,100,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,110,Y,1990-07-01,kiran  das
+110001,ravi@example.in,110,Y,1990-07-01,kiran  das
+560034,,abc,N,,
+560034,ravi@example.in,117,N,1990-07-01,
+110001,asha@example.com,108,Y,1985-03-12,RAVI KUMAR
+110001,ravi@example.in,113,N,1990-07-01,O'Brien
+110001,asha@example.com,101,Y,1985-03-12,Asha Rao
+110001,asha@example.com,109,Y,1985-03-12,kiran  das
+560034,,5000,N,,
+110001,asha@example.com,103,Y,1985-03-12,Asha Rao
+,,,,,
+110001,asha@example.com,109,Y,1985-03-12,kiran  das
+ 400001,,,N,,
+110001,asha@example.com,102,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,113,N,1990-07-01,Agent 007
+110001,asha@example.com,106,Y,1985-03-12,RAVI KUMAR
+   ,,,X,,
+110001,asha@example.com,106,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,102,Y,1985-03-12,Asha Rao
+110001,asha@example.com,102,Y,1985-03-12,Asha Rao
+110001,asha@example.com,106,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,106,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,107,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,108,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,109,Y,1985-03-12,kiran  das
+110001,ravi@example.in,114,N,1990-07-01,TBD
+110001,asha@example.com,108,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,102,Y,1985-03-12,Asha Rao
+   ,,,Maybe,,
+110001,asha@example.com,103,Y,1985-03-12,Asha Rao
+110001,asha@example.com,105,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,100,Y,1985-03-12,Asha Rao
+MMM33444,,,y,,
+560034,ravi@example.in,117,N,1990-07-01,
+110001,asha@example.com,105,Y,1985-03-12,RAVI KUMAR
+,,,,,
+560034,bad.email,118,N,1900-01-01,
+110001,ravi@example.in,114,N,1990-07-01,TBD
+560034,bad.email,118,N,1900-01-01,
+110001,ravi@example.in,113,N,1990-07-01,O'Brien
+110001,asha@example.com,109,Y,1985-03-12,kiran  das
+560034,,5000,N,,
+110001,ravi@example.in,110,Y,1990-07-01,kiran  das
+110001,asha@example.com,108,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,107,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,102,Y,1985-03-12,Asha Rao
+110001,asha@example.com,101,Y,1985-03-12,Asha Rao
+   ,,,Maybe,,
+560034,,abc,N,,
+560034,ravi@example.in,117,N,1990-07-01,
+110001,asha@example.com,102,Y,1985-03-12,Asha Rao
+110001,asha@example.com,100,Y,1985-03-12,Asha Rao
+N/A,,,y,,
+110001,asha@example.com,105,Y,1985-03-12,RAVI KUMAR
+110001,ravi@example.in,111,Y,1990-07-01,Zoë Fernandes
+110001,ravi@example.in,112,N,1990-07-01,Meera Iyer
+110001,asha@example.com,106,Y,1985-03-12,RAVI KUMAR
+11000,,,Maybe,,
+560034,bad.email,118,N,1900-01-01,
+560034,ravi@example.in,117,N,1990-07-01,
+N/A,,,y,,
+110001,asha@example.com,106,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,101,Y,1985-03-12,Asha Rao
+560034,ravi@example.in,116,N,1990-07-01,
+560034,  kiran@example.com  ,119,N,,
+110001,asha@example.com,105,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,107,Y,1985-03-12,RAVI KUMAR
+560034,,-900,N,,
+ 400001,,,N,,
+560034,ravi@example.in,115,N,1990-07-01,
+560034,x@y,119,N,1850-05-05,
+560034,bad.email,118,N,1900-01-01,
+110001,asha@example.com,100,Y,1985-03-12,Asha Rao
+110001,asha@example.com,106,Y,1985-03-12,RAVI KUMAR
+560034,ravi@example.in,115,N,1990-07-01,
+110001,ravi@example.in,113,N,1990-07-01,O'Brien
+110001,asha@example.com,105,Y,1985-03-12,RAVI KUMAR
+560034,bad.email,118,N,1900-01-01,
+110001,asha@example.com,103,Y,1985-03-12,Asha Rao
+560034,ravi@example.in,116,N,1990-07-01,
+110001,asha@example.com,107,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,105,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,104,Y,1985-03-12,Asha Rao
+560034,,inf,N,,
+110001,ravi@example.in,110,Y,1990-07-01,kiran  das
+110001,asha@example.com,101,Y,1985-03-12,Asha Rao
+110001,asha@example.com,100,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,114,N,1990-07-01,TBD
+560034,ravi@example.in,115,N,1990-07-01,
+ 400001,,,N,,
+110001,ravi@example.in,113,N,1990-07-01,Agent 007
+110001,asha@example.com,109,Y,1985-03-12,kiran  das
+110001,ravi@example.in,111,Y,1990-07-01,Zoë Fernandes
+110001,ravi@example.in,112,N,1990-07-01,Meera Iyer
+560034,ravi@example.in,116,N,1990-07-01,
+110001,asha@example.com,104,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,111,Y,1990-07-01,Zoë Fernandes
+110001,ravi@example.in,110,Y,1990-07-01,kiran  das
+110001,asha@example.com,103,Y,1985-03-12,Asha Rao
+110001,asha@example.com,104,Y,1985-03-12,Asha Rao
+110001,asha@example.com,109,Y,1985-03-12,kiran  das
+110001,asha@example.com,100,Y,1985-03-12,Asha Rao
+560034,,abc,N,,
+110001,asha@example.com,109,Y,1985-03-12,kiran  das
+110001,asha@example.com,107,Y,1985-03-12,RAVI KUMAR
+110001,asha@example.com,104,Y,1985-03-12,Asha Rao
+560034,ravi@example.in,115,N,1990-07-01,
+560034,,5000,N,,
+560034,x@y,119,N,1850-05-05,
+110001,ravi@example.in,114,N,1990-07-01,TBD
+110001,asha@example.com,101,Y,1985-03-12,Asha Rao
+110001,asha@example.com,101,Y,1985-03-12,Asha Rao
+110001,asha@example.com,109,Y,1985-03-12,kiran  das
+560034,bad.email,118,N,1900-01-01,
+110001,asha@example.com,109,Y,1985-03-12,kiran  das
+110001,ravi@example.in,113,N,1990-07-01,O'Brien
+110001,asha@example.com,105,Y,1985-03-12,RAVI KUMAR
+N/A,,,y,,
+110001,asha@example.com,105,Y,1985-03-12,RAVI KUMAR
+110001,ravi@example.in,111,Y,1990-07-01,Zoë Fernandes
+110001,asha@example.com,102,Y,1985-03-12,Asha Rao
+110001,asha@example.com,102,Y,1985-03-12,Asha Rao
+110001,asha@example.com,101,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,110,Y,1990-07-01,kiran  das
+110001,ravi@example.in,114,N,1990-07-01, Padded 
+560034,bad.email,118,N,1900-01-01,
+560034,  kiran@example.com  ,119,N,2099-01-01,
+560034,ravi@example.in,117,N,1990-07-01,
+110001,ravi@example.in,113,N,1990-07-01,Agent 007
+110001,asha@example.com,104,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,112,N,1990-07-01,Meera Iyer
+,,,,,
+110001,asha@example.com,103,Y,1985-03-12,Asha Rao
+110001,asha@example.com,103,Y,1985-03-12,Asha Rao
+110001,asha@example.com,108,Y,1985-03-12,RAVI KUMAR
+560034,ravi@example.in,115,N,1990-07-01,
+110001,asha@example.com,103,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,111,Y,1990-07-01,Zoë Fernandes
+MMM33444,,,N,,
+110001,ravi@example.in,111,Y,1990-07-01,Zoë Fernandes
+560034,ravi@example.in,116,N,1990-07-01,
+560034,ravi@example.in,116,N,1990-07-01,
+110001,asha@example.com,100,Y,1985-03-12,Asha Rao
+110001,asha@example.com,108,Y,1985-03-12,RAVI KUMAR
+   ,,,X,,
+110001,ravi@example.in,110,Y,1990-07-01,kiran  das
+110001,ravi@example.in,114,N,1990-07-01,TBD
+560034,  kiran@example.com  ,119,N,,
+110001,asha@example.com,107,Y,1985-03-12,RAVI KUMAR
+MMM33444,,,N,,
+110001,ravi@example.in,112,N,1990-07-01,Zero​Width
+110001,ravi@example.in,111,Y,1990-07-01,Zoë Fernandes
+110001,asha@example.com,101,Y,1985-03-12,Asha Rao
+560034,ravi@example.in,117,N,1990-07-01,
+560034,ravi@example.in,115,N,1990-07-01,
+110001,asha@example.com,101,Y,1985-03-12,Asha Rao
+110001,asha@example.com,106,Y,1985-03-12,RAVI KUMAR
+560034,ravi@example.in,115,N,1990-07-01,
+110001,asha@example.com,104,Y,1985-03-12,Asha Rao
+110001,ravi@example.in,112,N,1990-07-01,Meera Iyer
+MMM33444,,,N,,
+110001,ravi@example.in,112,N,1990-07-01,Line Break
+560034,bad.email,118,N,1900-01-01,
+560034,,-900,N,,
+560034,ravi@example.in,116,N,1990-07-01,
+110001,ravi@example.in,113,N,1990-07-01,Agent 007
+110001,ravi@example.in,114,N,1990-07-01, Padded 
+560034,x@y,119,N,2099-01-01,
+110001,asha@example.com,105,Y,1985-03-12,RAVI KUMAR
+110001,ravi@example.in,111,Y,1990-07-01,Zoë Fernandes
+110001,asha@example.com,101,Y,1985-03-12,Asha Rao
