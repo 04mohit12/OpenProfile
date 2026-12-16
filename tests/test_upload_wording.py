@@ -1,6 +1,6 @@
 """What the page and the server tell users about where their file goes.
 
-CSV/TXT are profiled in the browser and never uploaded (up to 500 MB);
+CSV/TXT are profiled in the browser and never uploaded (up to 800 MB);
 Excel workbooks are uploaded, profiled and deleted right afterwards.
 """
 import json
@@ -20,7 +20,7 @@ HARNESS = ROOT / "tests" / "js" / "saved_profile_harness.js"
 NODE = shutil.which("node")
 MB = 1024 * 1024
 
-CSV_NOTE = "CSV and TXT files are profiled in this browser and never uploaded (up to 500 MB)."
+CSV_NOTE = "CSV and TXT files are profiled in this browser and never uploaded (up to 800 MB)."
 EXCEL_NOTE = (
     "Excel workbooks are uploaded to the server to be profiled and deleted right "
     "afterwards. For sensitive data, save the sheet as CSV first."
@@ -53,7 +53,7 @@ def test_signin_panel_says_where_files_go():
 
 
 def test_signin_limit_matches_the_browser_limit():
-    assert "const BROWSER_MAX_FILE_BYTES = 500 * 1024 * 1024;" in app_js()
+    assert "const BROWSER_MAX_FILE_BYTES = 800 * 1024 * 1024;" in app_js()
 
 
 def test_upload_hint_no_longer_mentions_a_local_api():

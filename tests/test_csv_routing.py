@@ -19,12 +19,13 @@ NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
 
 MB = 1024 * 1024
-LARGE_WARNING = (
-    "Large file: it may run out of browser memory (about 400 MB is the usual limit, "
-    "depending on the data). If it fails, split the file or run OpenProfile locally."
+LARGE_NOTICE = (
+    "Large file: it will be profiled in several passes over the file, which takes about {time}. "
+    "Needs about 6 GB of free memory - close other tabs and apps first. "
+    "Nothing is uploaded or stored. Click Analyze dataset to start; you can cancel at any time."
 )
 TOO_LARGE = (
-    "This file is too large to profile in the browser (limit 500 MB). "
+    "This file is too large to profile in the browser (limit 800 MB). "
     "Split it, or run OpenProfile locally."
 )
 
@@ -82,14 +83,15 @@ def test_excel_still_goes_to_the_server(name):
 
 def test_size_limit_constants():
     out = run_page("return [BROWSER_LARGE_FILE_BYTES, BROWSER_MAX_FILE_BYTES, typeof LARGE_BROWSER_FILE_BYTES];")
-    assert out == [300 * MB, 500 * MB, "undefined"]
+    assert out == [300 * MB, 800 * MB, "undefined"]
 
 
 @pytest.mark.parametrize("size, expected", [
     (300 * MB, "ok"),
     (300 * MB + 1, "large"),
     (500 * MB, "large"),
-    (500 * MB + 1, "too-large"),
+    (800 * MB, "large"),
+    (800 * MB + 1, "too-large"),
 ])
 def test_browser_size_boundaries(size, expected):
     assert run_page(f"return browserFileSize({{ name: 'a.csv', size: {size} }});") == expected
@@ -101,10 +103,12 @@ def test_exactly_300_mb_profiles_without_warning():
     assert "Large file" not in out["selected"]["text"]
 
 
-@pytest.mark.parametrize("size", [300 * MB + 1, 390 * MB, 500 * MB])
-def test_300_to_500_mb_is_allowed_with_a_warning_before_starting(size):
+@pytest.mark.parametrize("size, time", [
+    (300 * MB + 1, "4-7 minutes"), (390 * MB, "5-8 minutes"), (800 * MB, "12-16 minutes"),
+])
+def test_300_to_800_mb_is_allowed_with_a_notice_before_starting(size, time):
     out = select_and_analyze("big.csv", size)
-    assert LARGE_WARNING in out["selected"]["text"]
+    assert out["selected"]["text"] == LARGE_NOTICE.format(time=time)
     assert out["selected"]["cls"] == "warning"   # amber, not the red error style
     assert out["selected"]["disabled"] is False
     assert out["calls"] == ["browser"]
@@ -121,8 +125,8 @@ return [first, el.uploadMessage.className];
 
 
 @pytest.mark.parametrize("name", ["huge.csv", "huge.txt"])
-def test_above_500_mb_is_blocked(name):
-    out = select_and_analyze(name, 500 * MB + 1)
+def test_above_800_mb_is_blocked(name):
+    out = select_and_analyze(name, 800 * MB + 1)
     assert out["selected"]["text"] == TOO_LARGE
     assert out["selected"]["cls"] == "error"
     assert out["selected"]["disabled"] is True
@@ -140,7 +144,7 @@ return [
     oom, buffer, other = out
     for text in (oom, buffer):
         assert text.startswith("The browser ran out of memory for this file")
-        assert "about 400 MB is the usual limit, depending on the data" in text
+        assert "Close other tabs and apps and try again" in text
         assert "split the file or run OpenProfile locally" in text
     assert "ran out of memory" not in other and "Some other problem" in other
 
@@ -217,7 +221,7 @@ setFile({ name: "a.txt", size: 10 });
 const txt = row();
 setFile({ name: "a.xlsx", size: 10 });
 const xlsx = row();
-setFile({ name: "huge.csv", size: 600 * 1048576 });
+setFile({ name: "huge.csv", size: 900 * 1048576 });
 const huge = row();
 return { csv, txt, xlsx, huge };
 """)
@@ -277,3 +281,67 @@ def test_server_csv_routes_are_kept():
     paths = {route.path for route in main.app.routes}
     assert {"/api/v1/delimiters/detect", "/api/v1/delimiters/confirm-and-profile",
             "/api/v1/profile/csv"} <= paths
+
+
+# ---- Large files (300-800 MB): several passes, progress by step, no storage ----
+
+# A fake engine for the large-file path: reports two steps of a multi-pass run
+# and records the options it was given and any use of browser storage.
+LARGE_ENGINE = """
+globalThis.performance = { now: () => 0 };
+globalThis.setInterval = () => 0;
+globalThis.clearInterval = () => {};
+const optionsGiven = [];
+const statuses = [];
+const stored = [];
+const realSetItem = localStorage.setItem;
+localStorage.setItem = (k, v) => { stored.push("localStorage:" + k); };
+globalThis.sessionStorage = { setItem: (k) => stored.push("sessionStorage:" + k) };
+globalThis.indexedDB = { open: (name) => { stored.push("indexedDB:" + name); return {}; } };
+navigator.storage = { getDirectory: async () => { stored.push("opfs"); return {}; } };
+loadBrowserEngine = async () => ({
+  startEngine: async () => {},
+  cancel: async () => {},
+  profileFile: async (file, delimiter, onStatus, options) => {
+    optionsGiven.push(options || null);
+    onStatus("Looking for repeated rows\u2026", { step: "read", done: 0, total: 3, pass: 2, passes: 6 });
+    statuses.push(el.uploadMessage.textContent);
+    onStatus("Profiling columns\u2026 1 of 3", { step: "columns", done: 1, total: 3, pass: 3, passes: 6 });
+    statuses.push(el.uploadMessage.textContent);
+    statuses.push([el.browserProgress.value, el.browserProgress.max]);
+    return RESULT;
+  },
+});
+renderResults = () => {};
+navigateTo = () => {};
+"""
+
+
+def run_large_profile(size):
+    return run_page(f"""
+const RESULT = {json.dumps(engine_result(3, ","))};
+{LARGE_ENGINE}
+setFile({{ name: "big.csv", size: {size} }});
+await realProfileTextFileInBrowser();
+return {{ optionsGiven, statuses, stored, cancel: el.cancelBrowserButton.className }};
+""")
+
+
+def test_large_file_is_profiled_in_several_passes_with_step_progress():
+    out = run_large_profile(500 * MB)
+    assert out["optionsGiven"] == [{"multipass": True}]
+    assert out["statuses"][0].startswith("Step 2 of 6: Looking for repeated rows")
+    assert out["statuses"][1].startswith("Step 3 of 6: Profiling columns")
+    assert "of about 7-10 minutes" in out["statuses"][1]
+    assert out["statuses"][2] == [2, 6]   # steps finished, of all steps
+
+
+def test_large_file_path_writes_nothing_to_browser_storage():
+    # Data stays in memory: no OPFS, IndexedDB, localStorage or sessionStorage.
+    out = run_large_profile(800 * MB)
+    assert out["stored"] == []
+
+
+def test_files_up_to_300_mb_are_profiled_in_one_pass():
+    out = run_large_profile(300 * MB)
+    assert out["optionsGiven"] == [{}]

@@ -68,20 +68,34 @@ function isTextType(fileType) {
   return fileType === "csv" || fileType === "txt";
 }
 
-// Measured in Edge on a synthetic 26-column file: 375 MB passed and 450 MB ran
-// out of memory (the engine is capped at about 3.1 GiB, whatever the RAM). A
-// real 390 MB file passed, so files up to 500 MB may be tried, with a warning.
+// Files up to 300 MB are read into memory once. Above that the engine reads
+// the file again for each step (multi-pass), keeping far less in memory; the
+// engine is capped at about 3.1 GiB whatever the RAM. Measured in headless
+// Edge on synthetic files: see docs/profiling-engine.md.
 const BROWSER_LARGE_FILE_BYTES = 300 * 1024 * 1024;
-const BROWSER_MAX_FILE_BYTES = 500 * 1024 * 1024;
-const BROWSER_MEMORY_NOTE = "about 400 MB is the usual limit, depending on the data";
-const BROWSER_LARGE_FILE_WARNING =
-  `Large file: it may run out of browser memory (${BROWSER_MEMORY_NOTE}). ` +
-  "If it fails, split the file or run OpenProfile locally.";
+const BROWSER_MAX_FILE_BYTES = 800 * 1024 * 1024;
+const BROWSER_SECONDS_PER_MB = 1;   // multi-pass, measured
+const BROWSER_FREE_MEMORY_NOTE = "Needs about 6 GB of free memory - close other tabs and apps first.";
 const BROWSER_TOO_LARGE_MESSAGE =
   "This file is too large to profile in the browser " +
   `(limit ${BROWSER_MAX_FILE_BYTES / (1024 * 1024)} MB). Split it, or run OpenProfile locally.`;
 
-// "ok", "large" (allowed, with a warning) or "too-large" (refused).
+// Expected time for a large file, as a range: "about 12-16 minutes".
+function browserTimeEstimate(bytes) {
+  const seconds = bytes / (1024 * 1024) * BROWSER_SECONDS_PER_MB;
+  const low = Math.max(1, Math.floor(seconds * 9 / 600));
+  const high = Math.max(low + 1, Math.ceil(seconds * 12 / 600));
+  return `about ${low}-${high} minutes`;
+}
+
+// Shown when a large file is chosen, before it is profiled.
+function browserLargeFileNotice(file) {
+  return `Large file: it will be profiled in several passes over the file, which takes ${browserTimeEstimate(file.size)}. ` +
+    `${BROWSER_FREE_MEMORY_NOTE} Nothing is uploaded or stored. ` +
+    "Click Analyze dataset to start; you can cancel at any time.";
+}
+
+// "ok", "large" (allowed, in several passes) or "too-large" (refused).
 function browserFileSize(file) {
   if (file.size > BROWSER_MAX_FILE_BYTES) return "too-large";
   return file.size > BROWSER_LARGE_FILE_BYTES ? "large" : "ok";
@@ -91,8 +105,8 @@ function browserFileSize(file) {
 function browserFailureMessage(text) {
   const outOfMemory = /out of memory|memory access out of bounds|allocation|Array buffer/i.test(text);
   return outOfMemory
-    ? `The browser ran out of memory for this file (${BROWSER_MEMORY_NOTE}). ` +
-      "To profile it, split the file or run OpenProfile locally."
+    ? "The browser ran out of memory for this file. Close other tabs and apps and try again; " +
+      "or split the file or run OpenProfile locally."
     : `${textFileLabel()} profiling in the browser failed: ${text}`;
 }
 
@@ -607,7 +621,7 @@ function setFile(file) {
   showMessage(
     el.uploadMessage,
     large
-      ? `${BROWSER_LARGE_FILE_WARNING} Close other tabs first, then click Analyze dataset.`
+      ? browserLargeFileNotice(file)
       : inBrowser
         ? "File selected. It will be profiled in this browser and not uploaded. " +
           "Click Analyze dataset to continue."
@@ -667,16 +681,23 @@ async function profileTextFileInBrowser() {
   const file = state.file;
   const chosenDelimiter = el.browserDelimiterSelect.value || "auto";
   const started = performance.now();
+  // Large files: several passes, progress by step, the expected time shown.
+  const large = browserFileSize(file) === "large";
+  const estimate = large ? ` of ${browserTimeEstimate(file.size)}` : "";
   let lastText = "Loading the in-browser engine (about 34 MB the first time, then cached)...";
   let engine = null;
 
   // Status line with elapsed time, refreshed every second.
   const elapsed = () => `${Math.round((performance.now() - started) / 1000)} s`;
-  const show = () => showMessage(el.uploadMessage, `${lastText} | ${elapsed()}`);
+  const show = () => showMessage(el.uploadMessage, `${lastText} | ${elapsed()}${estimate}`);
   const timer = setInterval(show, 1000);
   const onStatus = (text, progress) => {
     lastText = text;
-    if (progress && progress.total) {
+    if (progress && progress.passes) {
+      lastText = `Step ${progress.pass} of ${progress.passes}: ${text}`;
+      el.browserProgress.max = progress.passes;
+      el.browserProgress.value = progress.pass - 1;   // steps finished
+    } else if (progress && progress.total) {
       el.browserProgress.max = progress.total + 1;   // the last step counts duplicate rows
       el.browserProgress.value = progress.step === "rows" ? progress.total : progress.done;
     }
@@ -705,7 +726,7 @@ async function profileTextFileInBrowser() {
   try {
     engine = await loadBrowserEngine();
     const outcome = await Promise.race([
-      engine.startEngine().then(() => engine.profileFile(file, chosenDelimiter, onStatus)),
+      engine.startEngine().then(() => engine.profileFile(file, chosenDelimiter, onStatus, large ? { multipass: true } : {})),
       cancelled,
     ]);
     if (outcome && outcome.cancelled) {

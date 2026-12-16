@@ -64,7 +64,7 @@ def test_engine_can_be_cancelled_and_reports_progress_per_column():
 def test_very_large_files_get_a_memory_warning_and_a_clear_error():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "const BROWSER_LARGE_FILE_BYTES = 300 * 1024 * 1024;" in js
-    assert "const BROWSER_MAX_FILE_BYTES = 500 * 1024 * 1024;" in js
+    assert "const BROWSER_MAX_FILE_BYTES = 800 * 1024 * 1024;" in js
     assert "The browser ran out of memory for this file" in js
     # The app does not wait for a cancelled run: it races the run against Cancel.
     assert "Promise.race([" in js
