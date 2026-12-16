@@ -713,16 +713,26 @@ const COPY_BATCH = 150;   // column pairs compared per pass over the rows
 // Rows numbered by position in the file, as `data`: all() every row,
 // distinct(upTo) the first row of each distinct row (dr), only up to row
 // upTo when given.
+// Multi-pass: the rows read again are kept by a true/false column read with
+// the row numbers (rk.k), never by "IN (SELECT ...)": DuckDB would build a
+// hash table of the whole file for that (4 GB instead of 1.2 GB at 800 MB).
 function rowSources(multipass, src) {
-  const numbered = (upTo) => {
-    if (!multipass) return `(SELECT rowid AS ${ROW}, * FROM data)`;
+  const numbered = (upTo, distinct) => {
     const limit = upTo === null ? "" : ` LIMIT ${upTo + 1}`;
-    return `(SELECT f.r AS ${ROW}, data.* FROM (SELECT rowid AS r FROM rh${limit}) f
-      POSITIONAL JOIN (SELECT * FROM ${src}${limit}) data)`;
+    const rows = distinct ? `SELECT r, k FROM rk${limit}` : `SELECT rowid AS r FROM rh${limit}`;
+    return `(SELECT f.r AS ${ROW}, data.* FROM (${rows}) f
+      POSITIONAL JOIN (SELECT * FROM ${src}${limit}) data${distinct ? " WHERE f.k" : ""})`;
   };
+  if (multipass) {
+    return {
+      all: () => `${numbered(null, false)} data`,
+      distinct: (upTo = null) => `${numbered(upTo, true)} data`,
+    };
+  }
+  const table = `(SELECT rowid AS ${ROW}, * FROM data)`;
   return {
-    all: () => `${numbered(null)} data`,
-    distinct: (upTo = null) => `(SELECT * FROM ${numbered(upTo)}
+    all: () => `${table} data`,
+    distinct: (upTo = null) => `(SELECT * FROM ${table}
       WHERE ${ROW} IN (SELECT first_row FROM dr)${upTo === null ? "" : ` AND ${ROW} <= ${upTo}`}) data`,
   };
 }
@@ -1151,13 +1161,20 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
       // hash are read again as text and grouped on every column.
       pass = 2;
       report("Looking for repeated rows\u2026", { step: "read", done: 0, total: columns.length });
+      // Rows read again are kept by a flag beside the row numbers (d, in
+      // file order), not by an IN filter: see rowSources.
       await conn.query("CREATE OR REPLACE TEMP TABLE dh AS SELECT h, min(rowid) AS first_row, count(*) AS n FROM rh GROUP BY h");
+      await conn.query(`CREATE OR REPLACE TEMP TABLE rk AS
+        SELECT rowid AS r, h IN (SELECT h FROM dh WHERE n > 1) AS d FROM rh ORDER BY r`);
       await conn.query(`CREATE OR REPLACE TEMP TABLE dv AS SELECT f.r AS ${ROW}, data.*
-        FROM (SELECT rowid AS r, h FROM rh) f POSITIONAL JOIN ${src} data WHERE f.h IN (SELECT h FROM dh WHERE n > 1)`);
+        FROM (SELECT r, d FROM rk) f POSITIONAL JOIN ${src} data WHERE f.d`);
       await conn.query(`CREATE OR REPLACE TEMP TABLE dr AS SELECT first_row FROM dh WHERE n = 1
         UNION ALL SELECT min(${ROW}) FROM dv GROUP BY ${all}`);
       await conn.query("DROP TABLE dh");
       await conn.query("DROP TABLE dv");
+      // rk.k: the row is the first of its distinct row (rowSources.distinct).
+      await conn.query(`CREATE OR REPLACE TEMP TABLE rk AS
+        SELECT rowid AS r, rowid IN (SELECT first_row FROM dr) AS k FROM rh ORDER BY r`);
     } else {
       await conn.query(`CREATE OR REPLACE TEMP TABLE dr AS SELECT min(rowid) AS first_row FROM data GROUP BY ${all}`);
     }
@@ -1310,7 +1327,7 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
       columns: profiledColumns,
     };
     await conn.query("DROP VIEW IF EXISTS u");
-    for (const table of ["data", "rh", "g", "ut", "nums", "pm", "pv", "dk", "dr", "kc", "ks", "ks2", "rc", "ph", "exy"]) {
+    for (const table of ["data", "rh", "rk", "g", "ut", "nums", "pm", "pv", "dk", "dr", "kc", "ks", "ks2", "rc", "ph", "exy"]) {
       await conn.query(`DROP TABLE IF EXISTS ${table}`);
     }
     return result;

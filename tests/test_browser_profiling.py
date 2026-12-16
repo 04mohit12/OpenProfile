@@ -177,4 +177,17 @@ def test_large_files_are_profiled_in_passes():
     for storage in ("opfs", "navigator.storage", "indexedDB", "localStorage", "sessionStorage"):
         assert storage.lower() not in engine.lower()
     # the tables made for passes are dropped at the end
-    assert '["data", "rh", "g", "ut", "nums", "pm", "pv", "dk", "dr", "kc", "ks", "ks2", "rc", "ph", "exy"]' in engine
+    assert '["data", "rh", "rk", "g", "ut", "nums", "pm", "pv", "dk", "dr", "kc", "ks", "ks2", "rc", "ph", "exy"]' in engine
+
+
+def test_rows_read_again_are_kept_by_a_flag_not_an_in_filter():
+    # Measured on a synthetic 800 MB file: filtering the rows read again with
+    # "IN (SELECT ...)" made DuckDB build a hash table of the whole file
+    # (peak 4.07 GB); a true/false column next to the row numbers is read
+    # with them and keeps the peak at 1.16 GB. Results are the same.
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    assert "h IN (SELECT h FROM dh WHERE n > 1) AS d FROM rh ORDER BY r" in engine
+    assert "POSITIONAL JOIN ${src} data WHERE f.d" in engine
+    assert "rowid IN (SELECT first_row FROM dr) AS k FROM rh ORDER BY r" in engine
+    assert 'POSITIONAL JOIN (SELECT * FROM ${src}${limit}) data${distinct ? " WHERE f.k" : ""}' in engine
+    assert "WHERE f.h IN (SELECT h FROM dh" not in engine
