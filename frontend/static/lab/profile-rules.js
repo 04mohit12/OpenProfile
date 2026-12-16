@@ -724,8 +724,27 @@
     return { per, parts: per === 1 && need > budget ? Math.ceil(need / budget) : 1 };
   }
 
+  // ---------------------------------------------------------------- main format
+  // Mirrors main_pattern(): the most common mask is the main format when it
+  // covers at least MAIN_PATTERN_SHARE percent of the non-blank values, but
+  // not all of them. Derived from fields the profile already has.
+  const MAIN_PATTERN_SHARE = 80;
+
+  function mainPattern(topPatterns, total, distinctPatternCount) {
+    if (!topPatterns || !topPatterns.length || !total) return null;
+    const top = topPatterns[0];
+    const count = Number(top.count);
+    if (count >= total || count * 100 < MAIN_PATTERN_SHARE * total) return null;
+    return {
+      pattern: top.pattern,
+      percentage: top.percentage,
+      other_count: total - count,
+      other_patterns: distinctPatternCount - 1,
+    };
+  }
+
   const api = {
-    WHITESPACE_CHARS, leadingEmptyLines, isIdentifierName, isCodeName, isDateName, isFlagName,
+    WHITESPACE_CHARS, MAIN_PATTERN_SHARE, mainPattern, leadingEmptyLines, isIdentifierName, isCodeName, isDateName, isFlagName,
     FLAG_PAIRS, FLAG_VALUE_SHARE, FLAG_MAX_DISTINCT, FLAG_OTHER_VALUE_LIMIT, compactName, hasHint,
     POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS, PLACEHOLDER_VALUES, CHARACTER_CHECK_TYPES,
     DATE_FORMATS, DATETIME_FORMATS, COMPACT_DATE_FORMAT, formatShape, MONTH_NAMES, describeDateFormat,

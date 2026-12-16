@@ -701,6 +701,41 @@ def test_patterns_ignore_nulls_and_blanks():
     ]
 
 
+def test_main_pattern_when_one_mask_covers_80_percent_or_more():
+    # 8 of 10 non-blank values share 999999; nulls and blanks are not counted.
+    values = ["110001"] * 6 + ["560034"] * 2 + ["MMM33444", "N/A", None, "  "]
+    column = _column(values, "pin")
+
+    assert column["main_pattern"] == {
+        "pattern": "999999",
+        "percentage": 80.0,
+        "other_count": 2,
+        "other_patterns": 2,
+    }
+
+
+def test_no_main_pattern_below_80_percent_or_when_every_value_matches():
+    below = _column(["110001"] * 79 + ["AB"] * 21, "pin")
+    every = _column(["110001", "560034"], "pin")
+    empty = _column([None, " "], "pin")
+
+    assert below["main_pattern"] is None
+    assert every["main_pattern"] is None
+    assert empty["main_pattern"] is None
+
+
+def test_main_pattern_share_is_a_named_constant():
+    from backend.app.core import profiler
+
+    assert profiler.MAIN_PATTERN_SHARE == 80
+    top = [{"pattern": "99", "count": 4, "percentage": 80.0}]
+    assert profiler.main_pattern(top, 5, 2) == {
+        "pattern": "99", "percentage": 80.0, "other_count": 1, "other_patterns": 1,
+    }
+    assert profiler.main_pattern(top, 6, 2) is None
+    assert profiler.main_pattern([], 0, 0) is None
+
+
 def test_empty_column_has_no_patterns():
     column = _column([None, None], "value")
 

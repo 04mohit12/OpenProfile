@@ -225,6 +225,26 @@ def test_placeholder_values_and_character_check_types_match_python():
 
 
 @needs_node
+def test_main_pattern_matches_python():
+    rng = random.Random(11)
+    cases = [[[], 0, 0], [[{"pattern": "9", "count": 5, "percentage": 100.0}], 5, 1]]
+    for _ in range(3000):
+        total = rng.randint(1, 400)
+        top = rng.randint(1, total)
+        distinct = 1 if top == total else rng.randint(2, 30)
+        percentage = round(top / total * 100, 2)
+        cases.append([[{"pattern": "A9", "count": top, "percentage": percentage}], total, distinct])
+    got = run_js(
+        "return [rules.MAIN_PATTERN_SHARE, input.map(([t, n, d]) => rules.mainPattern(t, n, d))];",
+        cases,
+    )
+    assert got[0] == profiler.MAIN_PATTERN_SHARE
+    assert got[1] == [profiler.main_pattern(*case) for case in cases]
+    assert any(result is not None for result in got[1])
+    assert any(result is None for result in got[1])
+
+
+@needs_node
 def test_calendar_helpers_match_python_dates():
     from datetime import date
 

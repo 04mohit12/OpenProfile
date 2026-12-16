@@ -497,6 +497,9 @@ def calculate_distinct_variants(
 
 
 TOP_PATTERN_LIMIT = 10
+# A column has a main format when its most common mask covers at least this
+# share (percent) of the non-blank values, but not all of them.
+MAIN_PATTERN_SHARE = 80
 
 
 def _ranked_counts(series: pl.Series, key: str, total: int, limit: int) -> list[dict[str, Any]]:
@@ -517,6 +520,29 @@ def _ranked_counts(series: pl.Series, key: str, total: int, limit: int) -> list[
     ]
 
 
+def main_pattern(
+    top_patterns: list[dict[str, Any]], total: int, distinct_pattern_count: int
+) -> dict[str, Any] | None:
+    """The main format and how many values do not match it, or None.
+
+    Derived from fields calculate_patterns already has: the most common mask,
+    the number of non-blank values and the number of distinct masks.
+    """
+
+    if not top_patterns or not total:
+        return None
+    top = top_patterns[0]
+    count = int(top["count"])
+    if count >= total or count * 100 < MAIN_PATTERN_SHARE * total:
+        return None
+    return {
+        "pattern": top["pattern"],
+        "percentage": top["percentage"],
+        "other_count": total - count,
+        "other_patterns": distinct_pattern_count - 1,
+    }
+
+
 def calculate_patterns(values: pl.Series | None) -> dict[str, Any]:
     """Character types, length distribution and format masks.
 
@@ -530,6 +556,7 @@ def calculate_patterns(values: pl.Series | None) -> dict[str, Any]:
         "distinct_length_count": 0,
         "top_patterns": [],
         "distinct_pattern_count": 0,
+        "main_pattern": None,
     }
 
     if values is None or values.dtype != pl.String:
@@ -580,6 +607,9 @@ def calculate_patterns(values: pl.Series | None) -> dict[str, Any]:
         "top_patterns": _ranked_counts(masks, "pattern", total, TOP_PATTERN_LIMIT),
         "distinct_pattern_count": masks.n_unique(),
     })
+    result["main_pattern"] = main_pattern(
+        result["top_patterns"], total, result["distinct_pattern_count"]
+    )
 
     return result
 

@@ -451,7 +451,7 @@ async function numericStatistics(conn, inferredType, name) {
 const TOP_PATTERN_LIMIT = 10;
 const EMPTY_PATTERNS = {
   character_class_counts: null, length_distribution: [], distinct_length_count: 0,
-  top_patterns: [], distinct_pattern_count: 0,
+  top_patterns: [], distinct_pattern_count: 0, main_pattern: null,
 };
 const MASK_SQL = `regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
   t, '\\p{N}', '9', 'g'), '\\p{M}', '', 'g'), '\\p{Lu}', 'A', 'g'), '\\p{Ll}', 'a', 'g'), '[^\\P{L}Aa]', 'A', 'g')`;
@@ -490,12 +490,15 @@ async function calculatePatterns(conn) {
   const lengths = await top(`SELECT length(val) AS k, sum(n) AS n FROM g
     WHERE val IS NOT NULL AND trim(val, ${WS}) <> '' GROUP BY k`);
   const numeric = Number(totals.numeric), alphabetic = Number(totals.alphabetic), alphanumeric = Number(totals.alphanumeric);
+  const topPatterns = ranked(patterns, "pattern");
+  const distinctPatterns = Number(patterns[0]?.distinct_keys ?? 0);
   return {
     character_class_counts: { numeric, alphabetic, alphanumeric, other: total - numeric - alphabetic - alphanumeric },
     length_distribution: ranked(lengths, "length"),
     distinct_length_count: Number(lengths[0]?.distinct_keys ?? 0),
-    top_patterns: ranked(patterns, "pattern"),
-    distinct_pattern_count: Number(patterns[0]?.distinct_keys ?? 0),
+    top_patterns: topPatterns,
+    distinct_pattern_count: distinctPatterns,
+    main_pattern: R.mainPattern(topPatterns, total, distinctPatterns),
   };
 }
 
