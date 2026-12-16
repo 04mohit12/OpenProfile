@@ -146,3 +146,13 @@ def test_duplicate_check_reads_the_file_as_profiling_does():
     assert 'if (cancelled) throw new Error("Cancelled.");' in body
     assert "if (opened && !cancelled) await closeCsv(opened);" in body
 
+
+def test_relationship_hashes_keep_missing_values_missing():
+    # DuckDB's hash(NULL) is a number, not NULL. A column with missing values
+    # then has one hash more than it has values, looks like a hash collision,
+    # and the whole relationship table is built again with text (exact, but
+    # slow and memory-hungry). Missing values must stay NULL as hashes.
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    assert "const hashOrNull = (x) => `CASE WHEN (${x}) IS NULL THEN NULL ELSE hash(${x}) END`;" in engine
+    assert "hashOrNull(textOf(name))" in engine
+    assert "hash(${textOf(name)})" not in engine

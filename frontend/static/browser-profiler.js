@@ -840,8 +840,11 @@ async function relationships(conn, profiled, totalRows, distinctRows) {
   // rc: one row per distinct row (r = its first row), each value as a 64-bit
   // hash; a column whose hashes are fewer than its values (two values share
   // a hash) keeps its text instead, so every count is exact.
+  // A missing value stays NULL (DuckDB's hash(NULL) is a number, which would
+  // count as one more value and send the column to text for nothing).
+  const hashOrNull = (x) => `CASE WHEN (${x}) IS NULL THEN NULL ELSE hash(${x}) END`;
   const build = async (textFor) => conn.query(`CREATE OR REPLACE TEMP TABLE rc AS
-    SELECT data.rowid AS r${considered.map((name, i) => `, ${textFor.has(i) ? textOf(name) : `hash(${textOf(name)})`} AS h${i}`).join("")}
+    SELECT data.rowid AS r${considered.map((name, i) => `, ${textFor.has(i) ? textOf(name) : hashOrNull(textOf(name))} AS h${i}`).join("")}
     FROM data WHERE data.rowid IN (SELECT first_row FROM dr)`);
   await build(new Set());
   const hashed = (await conn.query(`SELECT ${considered.map((_, i) => `count(DISTINCT h${i}) AS c${i}`).join(", ")} FROM rc`))
