@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up: drill-down (synthetic data)</title>
+<!-- Mock-up for docs/design-drilldown.md. Synthetic data only, generated in this page
+     with a fixed seed. Uses the app's own stylesheet, so the tokens are the current ones. -->
+<link rel="stylesheet" href="../../frontend/static/styles.css">
+<style>
+  /* Proposed new rules: tokens only, so the dark theme follows. */
+  .mock-page { max-width: 1280px; margin: 0 auto; padding: var(--sp-6) var(--sp-5); }
+  .mock-banner { margin-bottom: var(--sp-4); padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--muted); font-size: var(--fs-sm); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-3); }
+  .mock-banner label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+  .mock-caption { margin: var(--sp-6) 0 var(--sp-2); color: var(--muted); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; }
+  .dd-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--sp-4); align-items: start; }
+  .dd-cols { display: grid; gap: 2px; }
+  .dd-cols button { text-align: left; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); padding: 4px 8px; cursor: pointer; display: flex; justify-content: space-between; gap: var(--sp-2); }
+  .dd-cols button:hover { background: var(--sunken); }
+  .dd-cols button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  .dd-cols small { color: var(--muted); font-weight: 400; }
+  .dd-item { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto 14px; align-items: center; gap: var(--sp-2); border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); padding: 5px 4px; text-align: left; cursor: pointer; }
+  .dd-item:hover { background: var(--sunken); }
+  .dd-item[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
+  .dd-item .n { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; }
+  .dd-item .go { color: var(--muted); }
+  .dd-item.is-issue .n { color: var(--warn); }
+  .dd-item .lbl { overflow-wrap: anywhere; }
+  .dd-table .tag, .dd-item .tag { margin-left: 6px; font-size: var(--fs-xs); color: var(--warn); font-weight: 600; }
+  .dd-panel { position: sticky; top: var(--sp-3); }
+  .dd-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); }
+  .dd-head h3 { margin: 0; font-size: var(--fs-lg); }
+  .dd-sub { color: var(--muted); font-size: var(--fs-sm); margin: 4px 0 var(--sp-3); }
+  .dd-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .dd-table th { text-align: left; color: var(--muted); font-weight: 600; font-size: var(--fs-xs); padding: 4px 6px; border-bottom: 1px solid var(--border-strong); position: sticky; top: 0; background: var(--surface); }
+  .dd-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .dd-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .dd-table td.val { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .dd-table td.hit { background: var(--warn-bg); }
+  .dd-bar { height: 6px; border-radius: 3px; background: var(--accent); opacity: .55; min-width: 2px; }
+  .dd-group { border: 1px solid var(--border); border-radius: var(--radius); padding: 6px var(--sp-2); margin-bottom: 6px; }
+  .dd-group b { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; }
+  .dd-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-top: var(--sp-3); }
+  .dd-actions .note { color: var(--muted); font-size: var(--fs-xs); }
+  .dd-rows { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+  .dd-scroll { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+  .dd-rows .dd-table td { white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-xs); }
+  .dd-progress { height: 4px; background: var(--sunken); border-radius: 2px; overflow: hidden; margin: 6px 0; }
+  .dd-progress div { height: 100%; background: var(--accent); width: 0; transition: width .15s; }
+  .dd-empty { color: var(--muted); font-size: var(--fs-sm); padding: var(--sp-5) 0; text-align: center; }
+  .dd-withheld { padding: var(--sp-3); border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--text-2); font-size: var(--fs-sm); background: var(--sunken); }
+  .dd-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-3); font-size: var(--fs-sm); color: var(--text-2); }
+  .dd-tools input[type="search"] { min-width: 180px; }
+  .dd-tools input[type="number"] { width: 70px; }
+  .dd-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius); overflow: hidden; }
+  .dd-seg button { border: 0; border-left: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2); font: inherit; font-size: var(--fs-sm); padding: 3px 9px; cursor: pointer; }
+  .dd-seg button:first-child { border-left: 0; }
+  .dd-seg button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  .dd-states { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: var(--sp-4); }
+  .dd-tabs { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+  .warn-text { color: var(--warn); }
+  .mark-legend { color: var(--muted); font-size: var(--fs-xs); margin-top: 6px; }
+  @media (max-width: 1000px) {
+    .dd-layout { grid-template-columns: minmax(0, 1fr); }
+    .dd-cols { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+    .dd-panel { position: static; }
+  }
+</style>
+</head>
+<body>
+<div class="mock-page">
+  <div class="mock-banner">
+    <span>Mock-up only. <b id="rowCountText">5,000</b> synthetic doctor-master rows made in this page (fixed seed). Every count and list below is computed from them with the rules in the design.</span>
+    <span style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <label><input type="checkbox" id="savedToggle"> View as a saved profile (counts only)</label>
+      <button class="button button-secondary button-small" id="themeToggle" type="button">Dark theme</button>
+    </span>
+  </div>
+
+  <div class="mock-caption">1. Column inspector with drill-down (CSV in the browser)</div>
+  <div class="dd-layout">
+    <section class="panel" aria-label="Columns">
+      <div class="section-kicker">COLUMNS</div>
+      <div class="dd-cols" id="colList"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="inspTitle">
+      <div class="section-kicker">INSPECTOR</div>
+      <h3 id="inspTitle" style="margin:4px 0 0"></h3>
+      <div class="type-label" id="inspType"></div>
+      <div id="inspBody"></div>
+      <div class="dd-actions"><button class="button button-secondary button-small" type="button" id="allValuesBtn">All values in this column</button></div>
+    </section>
+
+    <section class="panel dd-panel" aria-live="polite" id="drillPanel">
+      <div class="dd-empty">Click any count in the inspector to see the values behind it.</div>
+    </section>
+  </div>
+
+  <div class="mock-caption">2. Other states</div>
+  <div class="dd-states">
+    <section class="panel">
+      <div class="section-kicker">EXCEL FILE - SHOW ROWS</div>
+      <p class="dd-sub" style="margin-top:8px">The workbook was deleted from the server after profiling. The page still holds the file you picked.</p>
+      <div class="dd-withheld">Show rows sends <b>doctors.xlsx</b> (3.1 MB) to the server again. It is read, the matching rows are sent back, and the file is deleted straight away. For sensitive data, save as CSV instead.</div>
+      <div class="dd-actions"><button class="button button-primary button-small" type="button">Send and show rows</button><button class="button button-secondary button-small" type="button">Cancel</button></div>
+    </section>
+    <section class="panel">
+      <div class="section-kicker">EXCEL FILE - AFTER A RELOAD</div>
+      <p class="dd-sub" style="margin-top:8px">The page no longer holds the workbook.</p>
+      <div class="dd-withheld">Pick <b>doctors.xlsx</b> again to show rows. The examples above still work: they came with the profile. All values: save the sheet as CSV to see all values.</div>
+      <div class="dd-actions"><button class="button button-secondary button-small" type="button">Pick file</button></div>
+    </section>
+    <section class="panel">
+      <div class="section-kicker">FILE CHANGED</div>
+      <p class="dd-sub" style="margin-top:8px">Checked before rows are shown: size, last modified and row total.</p>
+      <div class="dd-withheld"><span class="warn-text"><b>doctors.csv has changed since it was profiled</b></span> (5,000 rows then, 5,214 now). Rows may not match the counts. <a href="#" onclick="return false">Profile again</a> or show rows anyway.</div>
+      <div class="dd-actions"><button class="button button-secondary button-small" type="button">Show rows anyway</button></div>
+    </section>
+    <section class="panel">
+      <div class="section-kicker">LARGE FILE (MULTI-PASS) - SHOW ROWS</div>
+      <p class="dd-sub" style="margin-top:8px">Values came with the profile. Rows need one more read of the file, stopping at 1,000 matches.</p>
+      <div class="dd-progress"><div style="width:42%"></div></div>
+      <div class="type-label">Reading the file again: 3.1 lakh of 7.4 lakh rows, 212 matches so far (worst case about 10 s per GB)</div>
+      <div class="dd-actions"><button class="button button-secondary button-small" type="button">Cancel</button></div>
+    </section>
+    <section class="panel">
+      <div class="section-kicker">SAVED PROFILE - IDENTITY COLUMN</div>
+      <p class="dd-sub" style="margin-top:8px">pan_no in a saved profile (identity columns never keep values).</p>
+      <button class="dd-item is-issue" type="button" aria-pressed="false"><span class="lbl">Not matching main format AAAAA9999A</span><span class="n">63</span><span class="go">&rsaquo;</span></button>
+      <div class="dd-withheld" style="margin-top:8px">63 values do not match AAAAA9999A. Values are not kept for identity columns. Open the file again to see them.</div>
+    </section>
+  </div>
+</div>
+
+<script src="../../frontend/static/value-display.js"></script>
+<script>
+(function () {
+  "use strict";
+  // ---------- synthetic data (fixed seed) ----------
+  var seed = 7;
+  function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+  function pick(a) { return a[Math.floor(rnd() * a.length)]; }
+  function digits(n) { var s = ""; for (var i = 0; i < n; i++) s += Math.floor(rnd() * 10); return s; }
+  function letters(n) { var s = ""; for (var i = 0; i < n; i++) s += String.fromCharCode(65 + Math.floor(rnd() * 26)); return s; }
+  function pad(n, w) { n = String(n); while (n.length < w) n = "0" + n; return n; }
+  function chance(p) { return rnd() < p; }
+
+  var NBSP = "\u00a0";
+  var FIRST = ["Arun", "Priya", "Karthik", "Meena", "Suresh", "Lakshmi", "Vijay", "Anitha", "Ravi", "Deepa", "Ganesh", "Kavitha", "Mohan", "Revathi", "Senthil"];
+  var LAST = ["Kumar", "Raman", "Iyer", "Natarajan", "Pillai", "Reddy", "Sharma", "Menon", "Rao", "Krishnan"];
+  var DEVA = ["\u0930\u093e\u091c\u0947\u0936 \u0936\u0930\u094d\u092e\u093e", "\u0938\u0941\u0928\u0940\u0924\u093e \u0930\u093e\u0935"];
+  var STREETS = ["Anna Salai", "Mount Road", "Gandhi Nagar", "MG Road", "Nehru Street", "Lake View Road"];
+  var CITIES = ["Chennai", "Madurai", "Coimbatore", "Trichy"];
+  var COLUMNS = ["doctor_id", "doctor_name", "mobile", "email", "pan_no", "pin", "dob", "consult_fee", "active_flag", "address", "remarks"];
+  var KIND = { doctor_id: "id", doctor_name: "text", mobile: "phone", email: "email", pan_no: "id", pin: "text", dob: "date", consult_fee: "number", active_flag: "flag", address: "text", remarks: "text" };
+  var IDENTITY = { pan_no: true, mobile: true, email: true };
+
+  function makeRow(i) {
+    var f = pick(FIRST), l = pick(LAST), r = {};
+    r.doctor_id = chance(0.004) ? "d" + pad(i + 1, 6) : chance(0.004) ? "D" + pad(i + 1, 6) + " " : "D" + pad(i + 1, 6);
+    var name = "Dr. " + f + " " + l;
+    if (chance(0.05)) name = name.toUpperCase();
+    else if (chance(0.03)) name = "Dr " + f + " " + l;
+    else if (chance(0.02)) name = "Dr.  " + f + " " + l;
+    else if (chance(0.004)) name = "Dr. " + pick(DEVA);
+    else if (chance(0.003)) name = "TEST";
+    else if (chance(0.006)) name = "";
+    r.doctor_name = name;
+    var m = pick(["9", "8", "7", "6"]) + digits(9);
+    if (chance(0.04)) m = "+91 " + m; else if (chance(0.01)) m = "9999999999"; else if (chance(0.01)) m = "NA";
+    else if (chance(0.006)) m = digits(5); else if (chance(0.01)) m = "";
+    r.mobile = m;
+    var e = (f + "." + l).toLowerCase() + pick(["@gmail.com", "@yahoo.co.in", "@hospital.org"]);
+    if (chance(0.02)) e = "noemail"; else if (chance(0.006)) e = "doc@"; else if (chance(0.01)) e = "NA"; else if (chance(0.02)) e = e.toUpperCase(); else if (chance(0.03)) e = "";
+    r.email = e;
+    var pan = letters(5) + digits(4) + letters(1);
+    if (chance(0.006)) pan = pan.toLowerCase(); else if (chance(0.004)) pan = letters(5) + digits(5); else if (chance(0.003)) pan = "NA"; else if (chance(0.02)) pan = "";
+    r.pan_no = pan;
+    var pin = "6000" + pad(1 + Math.floor(rnd() * 99), 2);
+    if (chance(0.006)) pin = "600 042"; else if (chance(0.004)) pin = "60004"; else if (chance(0.003)) pin = "MMM33444"; else if (chance(0.003)) pin = "N/A"; else if (chance(0.02)) pin = "999999";
+    r.pin = pin;
+    var y = 1950 + Math.floor(rnd() * 50), mo = 1 + Math.floor(rnd() * 12), d = 1 + Math.floor(rnd() * 28);
+    var dob = pad(d, 2) + "-" + pad(mo, 2) + "-" + y;
+    if (chance(0.01)) dob = "01-01-1900"; else if (chance(0.004)) dob = pad(d, 2) + "-" + pad(mo, 2) + "-2031"; else if (chance(0.003)) dob = "31-02-1985"; else if (chance(0.003)) dob = "1985/07/14"; else if (chance(0.02)) dob = "";
+    r.dob = dob;
+    var fee = String(300 + 50 * Math.floor(rnd() * 25));
+    if (chance(0.006)) fee = "free"; else if (chance(0.004)) fee = pick(["25000", "15000", "99999"]); else if (chance(0.004)) fee = "0"; else if (chance(0.01)) fee = "";
+    r.consult_fee = fee;
+    var flag = chance(0.8) ? "Y" : "N";
+    if (chance(0.01)) flag = "y"; else if (chance(0.006)) flag = "Yes"; else if (chance(0.004)) flag = "1"; else if (chance(0.01)) flag = "";
+    r.active_flag = flag;
+    var ad = (1 + Math.floor(rnd() * 200)) + ", " + pick(STREETS) + ", " + pick(CITIES);
+    if (chance(0.02)) ad = ad.replace(", ", "," + NBSP); else if (chance(0.03)) ad = ad.replace(", ", ",  "); else if (chance(0.02)) ad = ad + " "; else if (chance(0.004)) ad = ad + ", \u091a\u0947\u0928\u094d\u0928\u0908";
+    else if (chance(0.003)) ad = ad.replace(", ", ",\n"); else if (chance(0.03)) ad = "";
+    r.address = ad;
+    var rem = chance(0.6) ? "" : pick(["Verified", "Verified", "Verified", "VERIFIED", "verified", "Verified.", "Re-verified", "Re verified", "re-verified", "Pending KYC", "Pending  KYC", "N/A", "-", "Moved to Madurai"]);
+    r.remarks = rem;
+    return r;
+  }
+  var N = 5000, ROWS = [];
+  for (var i = 0; i < N; i++) ROWS.push(makeRow(i));
+
+  // ---------- rules (as in the design; the app keeps these in both engines) ----------
+  var PLACEHOLDERS = { "NA": 1, "N/A": 1, "NULL": 1, "NONE": 1, "-": 1, "--": 1, "TEST": 1, "UNKNOWN": 1, "NIL": 1, "XX": 1, "NOEMAIL": 1 };
+  var TOP = 20, MAIN_PATTERN_SHARE = 0.8, TODAY = "2026-12-16";
+  var EMAIL = /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
+  function maskOf(t) {
+    var out = "";
+    Array.from(t).forEach(function (ch) {
+      if (/\p{M}/u.test(ch)) return;
+      if (/\p{N}/u.test(ch)) out += "9"; else if (/\p{Lu}/u.test(ch)) out += "A"; else if (/\p{Ll}/u.test(ch)) out += "a"; else if (/\p{L}/u.test(ch)) out += "A"; else out += ch;
+    });
+    return out;
+  }
+  function len(t) { return Array.from(t).length; }
+  function isPlaceholder(t) { return PLACEHOLDERS[t.toUpperCase()] === 1; }
+  function parseDate(t) {
+    var m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(t); if (!m) return null;
+    var iso = m[3] + "-" + m[2] + "-" + m[1], d = new Date(iso + "T00:00:00Z");
+    return isNaN(d) || d.toISOString().slice(0, 10) !== iso ? null : iso;
+  }
+  function isNum(t) { return /^-?\d+(\.\d+)?$/.test(t); }
+  function quantile(sorted, q) { var p = (sorted.length - 1) * q, lo = Math.floor(p), hi = Math.ceil(p); return sorted[lo] + (sorted[hi] - sorted[lo]) * (p - lo); }
+  function cmpVal(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+  function ranked(map) { return Object.keys(map).map(function (k) { return [k, map[k]]; }).sort(function (a, b) { return b[1] - a[1] || cmpVal(a[0], b[0]); }); }
+
+  // Build the inspector items for one column: id, section, label, predicate on (stored, trimmed).
+  function buildItems(col) {
+    var vals = ROWS.map(function (r) { return r[col]; });
+    var nonBlank = vals.filter(function (v) { return v.trim() !== ""; });
+    var items = [], kind = KIND[col];
+    function add(section, id, label, test, opts) { items.push({ section: section, id: id, label: label, test: test, issue: !!(opts && opts.issue), groups: opts && opts.groups, tag: opts && opts.tag }); }
+
+    var masks = {}; nonBlank.forEach(function (v) { var m = maskOf(v.trim()); masks[m] = (masks[m] || 0) + 1; });
+    var mr = ranked(masks), main = mr.length && mr[0][1] / nonBlank.length >= MAIN_PATTERN_SHARE && mr[0][1] < nonBlank.length ? mr[0][0] : null;
+    if (main) add("Patterns", "not_main_pattern", "Not matching main format " + main, function (s, t) { return t !== "" && maskOf(t) !== main; }, { issue: true, tag: "new" });
+    mr.slice(0, 10).forEach(function (p) { add("Patterns", "pattern:" + p[0], p[0], function (s, t) { return t !== "" && maskOf(t) === p[0]; }); });
+
+    var lens = {}; nonBlank.forEach(function (v) { var n = len(v.trim()); lens[n] = (lens[n] || 0) + 1; });
+    ranked(lens).slice(0, 10).forEach(function (p) { add("Lengths", "length:" + p[0], p[0] + " characters", function (s, t) { return t !== "" && String(len(t)) === p[0]; }); });
+
+    add("Character classes", "class:digits", "Digits only", function (s, t) { return /^\p{N}+$/u.test(t); });
+    add("Character classes", "class:letters", "Letters only", function (s, t) { return /^[\p{L}\p{M}]+$/u.test(t); });
+    add("Character classes", "class:alnum", "Letters and digits", function (s, t) { return /^[\p{L}\p{M}\p{N}]+$/u.test(t) && /\p{L}/u.test(t) && /\p{N}/u.test(t); });
+    add("Character classes", "class:other", "Has spaces or symbols", function (s, t) { return t !== "" && /[^\p{L}\p{M}\p{N}]/u.test(t); });
+
+    add("Text quality", "placeholder", "Placeholder values", function (s, t) { return t !== "" && isPlaceholder(t); }, { issue: true });
+    add("Text quality", "leading_trailing_space", "Leading or trailing spaces", function (s, t) { return t !== "" && s !== t; }, { issue: true });
+    add("Text quality", "double_space", "Repeated spaces", function (s, t) { return / {2,}/.test(t); }, { issue: true });
+    add("Text quality", "non_breaking_space", "Non-breaking spaces", function (s) { return s.indexOf(NBSP) >= 0; }, { issue: true });
+    add("Text quality", "line_break", "Line breaks", function (s) { return /[\r\n]/.test(s); }, { issue: true });
+    add("Text quality", "non_ascii", "Non-ASCII characters", function (s, t) { return /[^\x00-\x7f]/.test(t.replace(/\u00a0/g, "")); });
+    add("Text quality", "case:upper", "All upper case", function (s, t) { return /\p{Lu}/u.test(t) && !/\p{Ll}/u.test(t); });
+    add("Text quality", "case:lower", "All lower case", function (s, t) { return /\p{Ll}/u.test(t) && !/\p{Lu}/u.test(t); });
+    add("Text quality", "case:mixed", "Mixed case", function (s, t) { return /\p{Ll}/u.test(t) && /\p{Lu}/u.test(t); });
+
+    function variantItem(id, label, keyFn, valFn) {
+      var byKey = {};
+      vals.forEach(function (s) { var t = s.trim(); if (t === "") return; var k = keyFn(s, t), v = valFn(s, t); (byKey[k] = byKey[k] || {})[v] = (byKey[k][v] || 0) + 1; });
+      var groups = [];
+      Object.keys(byKey).forEach(function (k) { var members = ranked(byKey[k]); if (members.length > 1) groups.push({ key: k, members: members, total: members.reduce(function (a, m) { return a + m[1]; }, 0) }); });
+      groups.sort(function (a, b) { return b.total - a.total || cmpVal(a.key, b.key); });
+      var inGroup = {}; groups.forEach(function (g) { g.members.forEach(function (m) { inGroup[m[0]] = true; }); });
+      add("Uniqueness", id, label, function (s, t) { return t !== "" && inGroup[valFn(s, t)] === true; }, { issue: true, groups: groups });
+    }
+    variantItem("case_variants", "Case variants", function (s, t) { return t.toLowerCase(); }, function (s, t) { return t; });
+    variantItem("whitespace_variants", "Whitespace variants", function (s) { return s.replace(/\s+/g, " ").trim(); }, function (s) { return s; });
+    variantItem("punctuation_variants", "Punctuation variants", function (s, t) { return t.replace(/[\p{P}\p{S}\s]+/gu, "").toLowerCase(); }, function (s, t) { return t; });
+
+    if (kind === "email") add("Validation", "invalid", "Not a valid email", function (s, t) { return t !== "" && !EMAIL.test(t); }, { issue: true });
+    if (kind === "phone") add("Validation", "invalid", "Not a valid phone number", function (s, t) { return t !== "" && !/^\+?[0-9]{7,15}$/.test(t.replace(/[\s().-]/g, "")); }, { issue: true });
+    if (kind === "number") {
+      var nums = nonBlank.map(function (v) { return v.trim(); }).filter(isNum).map(Number).sort(function (a, b) { return a - b; });
+      var q1 = quantile(nums, 0.25), q3 = quantile(nums, 0.75), lo = q1 - 1.5 * (q3 - q1), hi = q3 + 1.5 * (q3 - q1);
+      add("Numbers", "numeric_invalid", "Not a number", function (s, t) { return t !== "" && !isNum(t); }, { issue: true });
+      add("Numbers", "outlier_low", "Below " + lo, function (s, t) { return isNum(t) && Number(t) < lo; }, { issue: true });
+      add("Numbers", "outlier_high", "Above " + hi, function (s, t) { return isNum(t) && Number(t) > hi; }, { issue: true });
+    }
+    if (kind === "date") {
+      add("Dates", "unparsed_date", "Not a date (DD-MM-YYYY)", function (s, t) { return t !== "" && parseDate(t) === null; }, { issue: true });
+      add("Dates", "future_date", "In the future", function (s, t) { var d = parseDate(t); return d !== null && d > TODAY; }, { issue: true });
+      add("Dates", "dummy_date", "Dummy dates (1900-01-01, 9999-12-31)", function (s, t) { var d = parseDate(t); return d === "1900-01-01" || d === "9999-12-31"; }, { issue: true });
+    }
+    if (kind === "flag") {
+      var fr = ranked(nonBlank.reduce(function (m, v) { var t = v.trim(); m[t] = (m[t] || 0) + 1; return m; }, {}));
+      var main2 = fr.slice(0, 2).map(function (p) { return p[0]; });
+      add("Validation", "flag_other", "Not " + main2.join(" or "), function (s, t) { return t !== "" && main2.indexOf(t) < 0; }, { issue: true });
+    }
+    add("Completeness", "blank", "Blank (Show rows only)", function (s, t) { return t === ""; });
+
+    // Count and collect the top 20 for every item, as the engines would while the column is loaded.
+    items.forEach(function (it) {
+      var counts = {}, n = 0;
+      vals.forEach(function (s) { var t = s.trim(); if (it.test(s, t)) { n++; var key = (it.id.indexOf("_space") >= 0 || it.id === "line_break" || it.id === "whitespace_variants") ? s : t; counts[key] = (counts[key] || 0) + 1; } });
+      var r = ranked(counts);
+      it.count = n; it.distinct = r.length; it.values = r.slice(0, TOP);
+    });
+    return { items: items.filter(function (it) { return it.count > 0; }), nonBlank: nonBlank.length, main: main };
+  }
+
+  // ---------- rendering ----------
+  var current = { col: "pin", item: null, saved: false };
+  var cache = {};
+  function info(col) { return cache[col] || (cache[col] = buildItems(col)); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function fmt(n) { return n.toLocaleString("en-IN"); }
+  function shown(v) { var d = window.OpenProfileDisplay ? window.OpenProfileDisplay.showSpaces(v) : { text: v }; return d.text; }
+  function withheld() { return current.saved && true; }
+
+  function renderCols() {
+    var list = document.getElementById("colList"); list.innerHTML = "";
+    COLUMNS.forEach(function (c) {
+      var b = el("button"); b.type = "button"; b.setAttribute("aria-pressed", String(c === current.col));
+      b.appendChild(el("span", "", c)); b.appendChild(el("small", "", KIND[c]));
+      b.addEventListener("click", function () { current.col = c; current.item = null; renderAll(); });
+      list.appendChild(b);
+    });
+  }
+
+  function renderInspector() {
+    var data = info(current.col);
+    document.getElementById("inspTitle").textContent = current.col;
+    document.getElementById("inspType").textContent = KIND[current.col] + " - " + fmt(data.nonBlank) + " filled of " + fmt(N) + (IDENTITY[current.col] ? " - identity column" : "");
+    var body = document.getElementById("inspBody"); body.innerHTML = "";
+    var section = null;
+    data.items.forEach(function (it) {
+      if (it.section !== section) { section = it.section; body.appendChild(el("div", "subsection-title", section)); }
+      var b = el("button", "dd-item" + (it.issue ? " is-issue" : "")); b.type = "button";
+      b.setAttribute("aria-pressed", String(current.item === it.id));
+      var lbl = el("span", "lbl", section === "Patterns" && it.id !== "not_main_pattern" ? shown(it.label) : it.label);
+      if (section === "Patterns" && it.id !== "not_main_pattern") lbl.classList.add("mono");
+      if (it.tag) lbl.appendChild(el("span", "tag", "NEW"));
+      b.appendChild(lbl); b.appendChild(el("span", "n", fmt(it.count))); b.appendChild(el("span", "go", "\u203a"));
+      b.addEventListener("click", function () { current.item = it.id; renderInspector(); renderDrill(); });
+      body.appendChild(b);
+    });
+  }
+
+  function valueTable(rows, total, tagPlaceholders) {
+    var t = el("table", "dd-table"), h = el("tr");
+    ["Value", "Rows", ""].forEach(function (x) { h.appendChild(el("th", "", x)); });
+    t.appendChild(h);
+    var max = rows.length ? rows[0][1] : 1;
+    rows.forEach(function (r) {
+      var tr = el("tr"), vc = el("td", "val", shown(r[0])); if (tagPlaceholders && isPlaceholder(r[0])) vc.appendChild(el("span", "tag", " placeholder")); tr.appendChild(vc); tr.appendChild(el("td", "num", fmt(r[1]) + "  (" + (100 * r[1] / total).toFixed(1) + "%)"));
+      var bc = el("td"); bc.style.width = "70px"; var bar = el("div", "dd-bar"); bar.style.width = Math.max(2, 70 * r[1] / max) + "px"; bc.appendChild(bar); tr.appendChild(bc);
+      t.appendChild(tr);
+    });
+    return t;
+  }
+
+  function renderDrill() {
+    var panel = document.getElementById("drillPanel"); panel.innerHTML = "";
+    var data = info(current.col), it = data.items.filter(function (x) { return x.id === current.item; })[0];
+    if (!it) { panel.appendChild(el("div", "dd-empty", "Click any count in the inspector to see the values behind it.")); return; }
+    panel.appendChild(el("div", "section-kicker", current.col.toUpperCase() + " - " + it.section.toUpperCase()));
+    var head = el("div", "dd-head"); head.appendChild(el("h3", it.section === "Patterns" && it.id !== "not_main_pattern" ? "mono" : "", it.section === "Patterns" && it.id !== "not_main_pattern" ? shown(it.label) : it.label)); panel.appendChild(head);
+    var isGroups = !!it.groups, saved = withheld(), identitySaved = saved;
+    var sub = fmt(it.count) + " rows, " + fmt(it.distinct) + " distinct values";
+    if (it.id === "blank") sub = fmt(it.count) + " rows are blank. Show rows lists them.";
+    panel.appendChild(el("p", "dd-sub", sub));
+
+    if (it.id === "blank") {
+      // no values to list
+    } else if (identitySaved) {
+      panel.appendChild(el("div", "dd-withheld", "Counts only: this saved profile keeps no values. Open " + "doctors.csv" + " again to see the " + fmt(it.distinct) + " values and the rows."));
+    } else if (isGroups) {
+      panel.appendChild(el("p", "type-label", "Top " + Math.min(20, it.groups.length) + " of " + fmt(it.groups.length) + " groups, 5 spellings each"));
+      it.groups.slice(0, 20).forEach(function (g) {
+        var box = el("div", "dd-group"); box.appendChild(el("b", "", fmt(g.total) + " rows, " + g.members.length + " spellings"));
+        box.appendChild(valueTable(g.members.slice(0, 5), g.total)); panel.appendChild(box);
+      });
+    } else {
+      panel.appendChild(el("p", "type-label", it.distinct > TOP ? "Top 20 of " + fmt(it.distinct) + " values (most rows first). All values: use All values in this column." : "All " + fmt(it.distinct) + " values"));
+      panel.appendChild(valueTable(it.values, it.count, it.id === "not_main_pattern"));
+      panel.appendChild(el("div", "mark-legend", "Spaces you could not see are shown as \u00b7 (space), \u237d (other space), \u21b5 (line break)."));
+    }
+
+    var acts = el("div", "dd-actions");
+    var sr = el("button", "button button-primary button-small", "Show rows"); sr.type = "button";
+    acts.appendChild(sr);
+    acts.appendChild(el("span", "note", saved ? "Needs the file: open doctors.csv again." : "Reads the file again in this browser. Up to 1,000 rows, nothing is saved."));
+    if (saved) sr.disabled = true;
+    panel.appendChild(acts);
+    var rowsBox = el("div", "dd-rows hidden"); panel.appendChild(rowsBox);
+    sr.addEventListener("click", function () { showRows(it, rowsBox); });
+  }
+
+  function showRows(it, box) {
+    box.classList.remove("hidden"); box.innerHTML = "";
+    box.appendChild(el("div", "section-kicker", "ROWS"));
+    var prog = el("div", "dd-progress"), bar = el("div"); prog.appendChild(bar); box.appendChild(prog);
+    var status = el("div", "type-label", "Reading doctors.csv again..."); box.appendChild(status);
+    var cancel = el("button", "button button-secondary button-small", "Cancel"); cancel.type = "button"; box.appendChild(cancel);
+    var stop = false; cancel.addEventListener("click", function () { stop = true; });
+    var hits = [], i = 0, step = 500;
+    function chunk() {
+      if (stop) { status.textContent = "Stopped after " + fmt(i) + " rows, " + fmt(hits.length) + " matches."; cancel.remove(); return draw(); }
+      for (var end = Math.min(N, i + step); i < end && hits.length < 1000; i++) { var s = ROWS[i][current.col]; if (it.test(s, s.trim())) hits.push(i); }
+      bar.style.width = (100 * i / N) + "%";
+      if (i < N && hits.length < 1000) { status.textContent = "Reading the file again: " + fmt(i) + " of " + fmt(N) + " rows, " + fmt(hits.length) + " matches"; return setTimeout(chunk, 40); }
+      cancel.remove();
+      status.textContent = fmt(hits.length) + " of " + fmt(it.count) + " matching rows" + (hits.length < it.count ? " (first 1,000)" : "") + ". On screen only.";
+      draw();
+    }
+    function draw() {
+      var wrap = el("div", "dd-scroll"), t = el("table", "dd-table"), h = el("tr");
+      h.appendChild(el("th", "", "Row"));
+      COLUMNS.forEach(function (c) { h.appendChild(el("th", "", c)); });
+      t.appendChild(h);
+      hits.forEach(function (ri) {
+        var tr = el("tr"); tr.appendChild(el("td", "num", fmt(ri + 2)));
+        COLUMNS.forEach(function (c) { tr.appendChild(el("td", c === current.col ? "hit" : "", shown(ROWS[ri][c]))); });
+        t.appendChild(tr);
+      });
+      wrap.appendChild(t); box.appendChild(wrap);
+      box.appendChild(el("div", "mark-legend", "Row = line number in the file (header is line 1). The drilled column is highlighted."));
+    }
+    chunk();
+  }
+
+  // ---------- all values ----------
+  var av = { search: "", sort: "count", dir: "desc", n: 50, singles: false, trimmed: true, groupBy: "" };
+  function renderAllValues() {
+    current.item = null; renderInspector();
+    var panel = document.getElementById("drillPanel"); panel.innerHTML = "";
+    panel.appendChild(el("div", "section-kicker", current.col.toUpperCase() + " - ALL VALUES"));
+    if (withheld()) { panel.appendChild(el("div", "dd-withheld", "Counts only: this saved profile keeps no values. Open doctors.csv again to list them.")); return; }
+    panel.appendChild(el("p", "dd-sub", "Built on request from the file in this browser (a fresh read). Not saved."));
+    var tools = el("div", "dd-tools");
+    tools.innerHTML =
+      '<input type="search" id="avSearch" placeholder="Search values" aria-label="Search values">' +
+      '<span class="dd-seg" id="avSort"><button type="button" data-s="count">Most rows</button><button type="button" data-s="countAsc">Fewest rows</button><button type="button" data-s="value">A-Z</button><button type="button" data-s="valueDesc">Z-A</button></span>' +
+      '<label>Show <input type="number" id="avN" min="1" max="1000"></label>' +
+      '<label><input type="checkbox" id="avSingles"> Only values seen once</label>' +
+      '<span class="dd-seg" id="avTrim"><button type="button" data-t="1">Trimmed</button><button type="button" data-t="0">As stored</button></span>' +
+      '<label>Group by <select id="avGroup"><option value="">(none)</option></select></label>';
+    panel.appendChild(tools);
+    var out = el("div"); panel.appendChild(out);
+    var sel = tools.querySelector("#avGroup");
+    COLUMNS.forEach(function (c) { if (c !== current.col) { var o = el("option", "", c); o.value = c; sel.appendChild(o); } });
+    tools.querySelector("#avSearch").value = av.search; tools.querySelector("#avN").value = av.n; tools.querySelector("#avSingles").checked = av.singles; sel.value = av.groupBy;
+    function seg() {
+      tools.querySelectorAll("#avSort button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.s === av.sort)); });
+      tools.querySelectorAll("#avTrim button").forEach(function (b) { b.setAttribute("aria-pressed", String((b.dataset.t === "1") === av.trimmed)); });
+    }
+    function draw() {
+      seg(); out.innerHTML = "";
+      var counts = {}, col = current.col, g = av.groupBy;
+      ROWS.forEach(function (r) {
+        var v = av.trimmed ? r[col].trim() : r[col]; if (v.trim() === "") return;
+        var k = g ? v + "\u0000" + (r[g].trim() === "" ? "(blank)" : r[g].trim()) : v; counts[k] = (counts[k] || 0) + 1;
+      });
+      var list = ranked(counts), distinctAll = list.length;
+      if (av.search) { var q = av.search.toLowerCase(); list = list.filter(function (p) { return p[0].split("\u0000")[0].toLowerCase().indexOf(q) >= 0; }); }
+      if (av.singles) list = list.filter(function (p) { return p[1] === 1; });
+      if (av.sort === "countAsc") list.sort(function (a, b) { return a[1] - b[1] || cmpVal(a[0], b[0]); });
+      if (av.sort === "value") list.sort(function (a, b) { return cmpVal(a[0], b[0]); });
+      if (av.sort === "valueDesc") list.sort(function (a, b) { return cmpVal(b[0], a[0]); });
+      var total = list.reduce(function (a, p) { return a + p[1]; }, 0);
+      out.appendChild(el("p", "type-label", fmt(list.length) + " of " + fmt(distinctAll) + (g ? " value pairs" : " distinct values") + ", " + fmt(total) + " rows. Showing " + fmt(Math.min(av.n, list.length)) + "."));
+      var t = el("table", "dd-table"), h = el("tr");
+      h.appendChild(el("th", "", "Value")); if (g) h.appendChild(el("th", "", g)); h.appendChild(el("th", "", "Rows"));
+      t.appendChild(h);
+      list.slice(0, av.n).forEach(function (p) {
+        var parts = p[0].split("\u0000"), tr = el("tr");
+        tr.appendChild(el("td", "val", shown(parts[0]))); if (g) tr.appendChild(el("td", "val", shown(parts[1]))); tr.appendChild(el("td", "num", fmt(p[1])));
+        t.appendChild(tr);
+      });
+      var wrap = el("div", "dd-scroll"); wrap.appendChild(t); out.appendChild(wrap);
+    }
+    tools.querySelector("#avSearch").addEventListener("input", function () { av.search = this.value; draw(); });
+    tools.querySelector("#avN").addEventListener("change", function () { av.n = Math.max(1, Math.min(1000, Number(this.value) || 50)); draw(); });
+    tools.querySelector("#avSingles").addEventListener("change", function () { av.singles = this.checked; draw(); });
+    sel.addEventListener("change", function () { av.groupBy = this.value; draw(); });
+    tools.querySelectorAll("#avSort button").forEach(function (b) { b.addEventListener("click", function () { av.sort = b.dataset.s; draw(); }); });
+    tools.querySelectorAll("#avTrim button").forEach(function (b) { b.addEventListener("click", function () { av.trimmed = b.dataset.t === "1"; draw(); }); });
+    draw();
+  }
+
+  function renderAll() { renderCols(); renderInspector(); renderDrill(); }
+  document.getElementById("allValuesBtn").addEventListener("click", renderAllValues);
+  document.getElementById("savedToggle").addEventListener("change", function () { current.saved = this.checked; renderAll(); });
+  document.getElementById("themeToggle").addEventListener("click", function () {
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+    this.textContent = dark ? "Dark theme" : "Light theme";
+  });
+  document.getElementById("rowCountText").textContent = fmt(N);
+  current.item = "not_main_pattern";
+  renderAll();
+})();
+</script>
+</body>
+</html>
