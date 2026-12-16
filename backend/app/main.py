@@ -9,7 +9,7 @@ import uuid
 
 import polars as pl
 import psycopg
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,7 +22,7 @@ from backend.app.services import auth_service
 from backend.app.services.delimiter_detector import (
     detect_delimiter_from_file,
 )
-from backend.app.services.file_profiler import profile_csv, profile_excel
+from backend.app.services.file_profiler import drilldown_excel, profile_csv, profile_excel
 from backend.app.core.profiler import profile_dataframe
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").strip().lower() == "true"
 
@@ -754,6 +754,70 @@ def profile_excel_worksheet(
 
     finally:
         delete_stored_source(safe_id)
+
+
+@app.post("/api/v1/excel/drilldown")
+async def drilldown_excel_column(
+    file: UploadFile = File(...),
+    sheet_name: str = Form(...),
+    column: str = Form(...),
+    email: str = Depends(get_authenticated_email),
+):
+    """Values behind one column's counts, from a workbook sent again.
+
+    The page sends the workbook only on an explicit click. It is deleted
+    right afterwards, whether the drill-down succeeded or not.
+    """
+
+    if not file.filename or Path(file.filename).suffix.lower() not in {".xlsx", ".xls"}:
+        await file.close()
+        raise HTTPException(status_code=400, detail="Please send an .xlsx or .xls file.")
+
+    extension = Path(file.filename).suffix.lower()
+    source_id = str(uuid.uuid4())
+
+    try:
+        STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        source_path = STORAGE_DIR / f"{source_id}{extension}"
+        limit = excel_upload_limit()
+
+        with source_path.open("wb") as destination:
+            await save_upload(
+                file,
+                destination,
+                limit=limit,
+                too_large_detail=(
+                    "This workbook is too large for the server "
+                    f"(limit {megabytes_label(limit)} MB). "
+                    "Save it as CSV to see values in the browser."
+                ),
+            )
+
+        started = time.perf_counter()
+        result = await run_in_threadpool(
+            drilldown_excel, str(source_path), sheet_name, column
+        )
+        result["seconds"] = round(time.perf_counter() - started, 2)
+
+        return {
+            "filename": Path(file.filename).name,
+            "sheet_name": sheet_name,
+            "column": column,
+            "drilldown": result,
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unable to read values from the worksheet: {exc}",
+        ) from exc
+
+    finally:
+        await file.close()
+        delete_stored_source(source_id)
 
 
 # --------------------------------------------------

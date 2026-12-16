@@ -163,6 +163,25 @@ def profile_excel(
     sheet_name: str | None = None,
 ) -> dict:
     """Profile an Excel worksheet while preserving mixed values."""
+    return profile_dataframe(read_excel_sheet(file_path, sheet_name))
+
+
+def drilldown_excel(file_path: str, sheet_name: str, column: str) -> dict:
+    """Drill-down of one worksheet column: the column is profiled on its own
+    (every column field is column-local, so it equals the whole-sheet
+    profile) and its items computed with the same rules as the browser."""
+    from backend.app.core.drilldown import drilldown_column
+
+    df = read_excel_sheet(file_path, sheet_name)
+    if column not in df.columns:
+        raise ValueError(f"Column '{column}' was not found in worksheet '{sheet_name}'.")
+    series = df[column]
+    column_profile = profile_dataframe(series.to_frame())["columns"][0]
+    return drilldown_column(series, column_profile)
+
+
+def read_excel_sheet(file_path: str, sheet_name: str | None = None) -> pl.DataFrame:
+    """One worksheet as text columns, as Excel shows the values."""
 
     path = Path(file_path)
     extension = path.suffix.lower()
@@ -208,9 +227,7 @@ def profile_excel(
             for name in pandas_df.columns
         }
 
-        df = pl.DataFrame(columns)
-
-        return profile_dataframe(df)
+        return pl.DataFrame(columns)
 
     finally:
         excel_file.close()
