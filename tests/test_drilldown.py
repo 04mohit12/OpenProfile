@@ -47,10 +47,15 @@ def _item(count, distinct, *pairs):
     return {"count": count, "distinct": distinct, "values": _vals(*pairs)}
 
 
-def test_fixture_is_what_the_script_writes():
+def _fixture_script():
     spec = importlib.util.spec_from_file_location("make_fixture", ROOT / "tools" / "make_drilldown_fixture.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def test_fixture_is_what_the_script_writes():
+    module = _fixture_script()
     written = CURATED.read_bytes().decode("utf-8").replace("\r\n", "\n")
     assert written == module.render().replace("\r\n", "\n")
 
@@ -216,3 +221,33 @@ def test_non_text_column_has_no_items():
     series = pl.Series("n", [1, 2, 3])
     column = profile_dataframe(series.to_frame())["columns"][0]
     assert drilldown_column(series, column, today=TODAY)["items"] == {}
+
+
+@pytest.mark.parametrize("line_ending", ["\r\n", "\n"], ids=["crlf", "lf"])
+def test_line_break_inside_a_quoted_address(tmp_path, line_ending):
+    """A quoted address over two or three lines is one value in one row.
+
+    Written at test time: a stored fixture would have the line endings
+    inside its quotes changed by Git. tools/compare_drilldown.py checks the
+    browser on the same file.
+    """
+    from backend.app.services.file_profiler import profile_csv
+
+    path = tmp_path / "addresses.csv"
+    path.write_bytes(_fixture_script().address_csv(line_ending))
+
+    profile = profile_csv(str(path))
+    assert profile["total_rows"] == 30
+    assert profile["delimiter_character"] == ","
+    columns = {c["name"]: c for c in profile["columns"]}
+    assert columns["address"]["line_break_count"] == 22
+    assert columns["city"]["line_break_count"] == 0
+
+    df = pl.read_csv(path, infer_schema=False)
+    result = drilldown_column(df["address"], columns["address"], today=TODAY)
+    assert result["items"]["line_break"] == _item(
+        22, 3,
+        ("Flat 4\nRiver View\nMG Road", 8),
+        ('Block "C", Sector 5\nNoida', 7),
+        ("Door 7\r\nAnna Nagar", 7),
+    )

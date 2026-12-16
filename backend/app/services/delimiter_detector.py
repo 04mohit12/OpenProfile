@@ -40,6 +40,34 @@ def is_single_column(sample: str, candidates: dict[str, str]) -> bool:
     return True
 
 
+def first_records(text: str, max_rows: int) -> list[str]:
+    """The first max_rows records of text, one string each.
+
+    A line that ends inside a quoted value (an address over two lines) is
+    joined to the next, as the browser's firstRecords does. At most
+    10 x max_rows lines are read, so a stray quote cannot pull in the
+    whole sample.
+    """
+
+    records: list[str] = []
+    current: str | None = None
+
+    for line in text.splitlines()[: max_rows * 10]:
+        current = line if current is None else current + "\n" + line
+
+        if current.count('"') % 2 == 0:
+            records.append(current)
+            current = None
+
+            if len(records) >= max_rows:
+                break
+
+    if current is not None and len(records) < max_rows:
+        records.append(current)
+
+    return records
+
+
 def detect_delimiter(
     text: str,
     max_rows: int = 20,
@@ -64,8 +92,10 @@ def detect_delimiter(
         candidates.update(custom_delimiters)
 
     # Inspect only the initial rows supplied to this function.
-    sample_lines = text.splitlines()[:max_rows]
+    # A quoted value may hold line breaks, so rows are records, not lines.
+    sample_lines = first_records(text, max_rows)
     sample = "\n".join(sample_lines)
+    preview_lines = text.splitlines()[:PREVIEW_ROW_LIMIT]
 
     best_delimiter = None
     best_score = 0.0
@@ -116,7 +146,7 @@ def detect_delimiter(
             "confidence": 0.0,
             "needs_confirmation": True,
             "sample_rows": len(sample_lines),
-            "preview_rows": sample_lines[:PREVIEW_ROW_LIMIT],
+            "preview_rows": preview_lines,
             "single_column": is_single_column(sample, candidates),
         }
 
@@ -126,7 +156,7 @@ def detect_delimiter(
         "confidence": round(best_score * 100, 2),
         "needs_confirmation": best_score < 0.75,
         "sample_rows": best_row_count,
-        "preview_rows": sample_lines[:PREVIEW_ROW_LIMIT],
+        "preview_rows": preview_lines,
         "single_column": False,
     }
 

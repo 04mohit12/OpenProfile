@@ -5,6 +5,7 @@ with counts that are easy to check by hand; rows are shuffled with a fixed
 seed so the file is the same on every run.
 
     python tools/make_drilldown_fixture.py
+    python tools/make_drilldown_fixture.py --addresses PATH   (quoted line breaks)
 """
 from __future__ import annotations
 
@@ -71,7 +72,35 @@ def render() -> str:
     return out.getvalue()
 
 
+# Addresses with line breaks inside quoted values: LF, CRLF and a quote.
+# Not stored in the repo (Git would change the line endings inside the
+# quotes): tests and tools/compare_drilldown.py write it at run time.
+ADDRESS_ROWS = 30
+ADDRESSES = [
+    "12 Park Street",
+    "Flat 4\nRiver View\nMG Road",
+    "Door 7\r\nAnna Nagar",
+    'Block "C", Sector 5\nNoida',
+]
+
+
+def address_csv(line_ending: str = "\r\n") -> bytes:
+    """id, address, city; records end with line_ending. The first 20 lines
+    end inside a quoted address."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator=line_ending)
+    writer.writerow(["id", "address", "city"])
+    for i in range(ADDRESS_ROWS):
+        writer.writerow([f"C{i:03d}", ADDRESSES[i % 4], ["Chennai", "Pune", "Delhi"][i % 3]])
+    return out.getvalue().encode("utf-8")
+
+
 def main() -> None:
+    # --addresses PATH: write the address file there instead (outside the repo).
+    if sys.argv[1:2] == ["--addresses"] and len(sys.argv) == 3:
+        Path(sys.argv[2]).write_bytes(address_csv())
+        print(f"wrote {sys.argv[2]} ({ADDRESS_ROWS} rows)", file=sys.stderr)
+        return
     OUT.write_bytes(render().encode("utf-8"))
     print(f"wrote {OUT} ({ROWS} rows)", file=sys.stderr)
 

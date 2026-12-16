@@ -180,5 +180,19 @@ def test_detected_delimiter_is_not_single_column():
     assert detect_delimiter("id,name\n1,A\n2,B\n")["single_column"] is False
 
 
+def test_line_breaks_inside_quoted_values_do_not_hide_the_delimiter():
+    # 20 physical lines end inside a quoted address: the sample must end
+    # at a record boundary, not in the middle of a quoted value.
+    address = '"Flat 4\nRiver View\nMG Road"'
+    rows = ["id,address,city"] + [f"C{i:03d},{address},Pune" for i in range(12)]
+    text = "\r\n".join(rows) + "\r\n"
+    assert text.splitlines()[19] == 'C006,"Flat 4'  # 20th line ends inside quotes
+
+    result = detect_delimiter(text)
+
+    assert result["delimiter"] == ","
+    assert result["sample_rows"] == 13
+
+
 def test_empty_text_is_not_single_column():
     assert detect_delimiter("")["single_column"] is False
