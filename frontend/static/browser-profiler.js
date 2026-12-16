@@ -299,10 +299,10 @@ async function dateFormatMix(conn, name) {
   return { ...EMPTY_DATES, date_format_mix: mix, unparsed_date_count: unparsed };
 }
 
-async function dateStatistics(conn, inferred, name) {
-  if (inferred.type === "String") return dateFormatMix(conn, name);
-  if (!["Date", "Datetime"].includes(inferred.type) || !inferred.format) return EMPTY_DATES;
-  const { regex, parts } = R.formatShape(inferred.format);
+// SQL over t for a value in temporalFormat: its days since 1970, seconds
+// into the day (60 for a leap second) and microseconds. Needs defineMacros().
+function temporalPartsSql(temporalFormat) {
+  const { regex, parts } = R.formatShape(temporalFormat);
   const re = sqlString(regex);
   const part = (name) => name === "year" ? `(${yearSql(parts, re, "CAST")})::BIGINT`
     : parts[name] ? `CAST(regexp_extract(t, ${re}, ${parts[name]}) AS BIGINT)` : "0";
@@ -313,14 +313,31 @@ async function dateStatistics(conn, inferred, name) {
     ? `CASE WHEN regexp_extract(t, ${re}, ${parts.fraction}) = '' THEN 0
         ELSE CAST(rpad(substr(regexp_extract(t, ${re}, ${parts.fraction}), 2, 6), 6, '0') AS BIGINT) END`
     : "0";
+  return {
+    days: `op_days(${part("year")}, ${month}, ${part("day")})`,
+    secs: `${part("hour")} * 3600 + ${part("minute")} * 60 + ${part("second")}`,
+    micros,
+  };
+}
+
+// Dummy dates: before 1900-01-01, or exactly 1900-01-01 or 9999-12-31 (days since 1970).
+const DUMMY_DAYS = [R.daysFromCivil(1900, 1, 1), R.daysFromCivil(9999, 12, 31)];
+const localToday = () => {
   const now = new Date();
-  const today = R.daysFromCivil(now.getFullYear(), now.getMonth() + 1, now.getDate());
-  const dummyDays = [R.daysFromCivil(1900, 1, 1), R.daysFromCivil(9999, 12, 31)];
+  return R.daysFromCivil(now.getFullYear(), now.getMonth() + 1, now.getDate());
+};
+
+async function dateStatistics(conn, inferred, name) {
+  if (inferred.type === "String") return dateFormatMix(conn, name);
+  if (!["Date", "Datetime"].includes(inferred.type) || !inferred.format) return EMPTY_DATES;
+  const sql = temporalPartsSql(inferred.format);
+  const today = localToday();
+  const dummyDays = DUMMY_DAYS;
   // dk: per distinct value, its day (after any leap-second roll-over) and moment.
   await conn.query(`CREATE OR REPLACE TEMP TABLE dk AS
-    WITH p AS (SELECT n, op_days(${part("year")}, ${month}, ${part("day")}) AS days,
-                      ${part("hour")} * 3600 + ${part("minute")} * 60 + ${part("second")} AS secs,
-                      ${micros} AS micros FROM u)
+    WITH p AS (SELECT n, ${sql.days} AS days,
+                      ${sql.secs} AS secs,
+                      ${sql.micros} AS micros FROM u)
     SELECT n, days + secs // 86400 AS day, (days * 86400 + secs) * 1000000 + micros AS moment FROM p`);
   const row = (await conn.query(`SELECT min(moment) AS mn, max(moment) AS mx,
       coalesce(sum(n) FILTER (WHERE day > ${today}), 0) AS future,
@@ -1340,4 +1357,12 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
   }
 }
 
-export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile, withCsv };
+// What the drill-down (browser-drilldown.js) needs to use the same rules as
+// the profile: the same SQL conditions, type detection and date parsing.
+const profileSql = Object.freeze({
+  R, sqlString, sqlIdent, keepLeadingBom, WS, WS_CLASS, PHONE_STRIP, PHONE_SHAPE, EMAIL_SHAPE,
+  DECIMAL_VALUE, MASK_SQL, PLACEHOLDER_VALUES, DUMMY_DAYS, localToday,
+  defineMacros, inferType, temporalPartsSql,
+});
+
+export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile, withCsv, profileSql };

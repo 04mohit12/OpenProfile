@@ -54,7 +54,7 @@ def test_upload_card_has_progress_and_cancel_hidden_by_default():
 
 def test_engine_can_be_cancelled_and_reports_progress_per_column():
     engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
-    assert "export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile, withCsv };" in engine
+    assert "export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile, withCsv, profileSql };" in engine
     # Progress after every column, with counts the page can show as a bar.
     assert '{ step: "columns", done: i + 1, total: columns.length }' in engine
     # After a cancel the stopped engine is not used again for clean-up.
