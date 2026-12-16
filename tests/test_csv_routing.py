@@ -25,7 +25,7 @@ LARGE_NOTICE = (
     "Nothing is uploaded or stored. Click Analyze dataset to start; you can cancel at any time."
 )
 TOO_LARGE = (
-    "This file is too large to profile in the browser (limit 800 MB). "
+    "This file is too large to profile in the browser (limit 1000 MB). "
     "Split it, or run OpenProfile locally."
 )
 
@@ -83,7 +83,7 @@ def test_excel_still_goes_to_the_server(name):
 
 def test_size_limit_constants():
     out = run_page("return [BROWSER_LARGE_FILE_BYTES, BROWSER_MAX_FILE_BYTES, typeof LARGE_BROWSER_FILE_BYTES];")
-    assert out == [300 * MB, 800 * MB, "undefined"]
+    assert out == [300 * MB, 1000 * MB, "undefined"]
 
 
 @pytest.mark.parametrize("size, expected", [
@@ -91,7 +91,8 @@ def test_size_limit_constants():
     (300 * MB + 1, "large"),
     (500 * MB, "large"),
     (800 * MB, "large"),
-    (800 * MB + 1, "too-large"),
+    (1000 * MB, "large"),
+    (1000 * MB + 1, "too-large"),
 ])
 def test_browser_size_boundaries(size, expected):
     assert run_page(f"return browserFileSize({{ name: 'a.csv', size: {size} }});") == expected
@@ -104,9 +105,9 @@ def test_exactly_300_mb_profiles_without_warning():
 
 
 @pytest.mark.parametrize("size, time", [
-    (300 * MB + 1, "4-7 minutes"), (390 * MB, "5-8 minutes"), (800 * MB, "12-16 minutes"),
+    (300 * MB + 1, "4-7 minutes"), (390 * MB, "5-8 minutes"), (800 * MB, "12-16 minutes"), (1000 * MB, "15-20 minutes"),
 ])
-def test_300_to_800_mb_is_allowed_with_a_notice_before_starting(size, time):
+def test_300_to_1000_mb_is_allowed_with_a_notice_before_starting(size, time):
     out = select_and_analyze("big.csv", size)
     assert out["selected"]["text"] == LARGE_NOTICE.format(time=time)
     assert out["selected"]["cls"] == "warning"   # amber, not the red error style
@@ -125,8 +126,8 @@ return [first, el.uploadMessage.className];
 
 
 @pytest.mark.parametrize("name", ["huge.csv", "huge.txt"])
-def test_above_800_mb_is_blocked(name):
-    out = select_and_analyze(name, 800 * MB + 1)
+def test_above_1000_mb_is_blocked(name):
+    out = select_and_analyze(name, 1000 * MB + 1)
     assert out["selected"]["text"] == TOO_LARGE
     assert out["selected"]["cls"] == "error"
     assert out["selected"]["disabled"] is True
@@ -221,7 +222,7 @@ setFile({ name: "a.txt", size: 10 });
 const txt = row();
 setFile({ name: "a.xlsx", size: 10 });
 const xlsx = row();
-setFile({ name: "huge.csv", size: 900 * 1048576 });
+setFile({ name: "huge.csv", size: 1100 * 1048576 });
 const huge = row();
 return { csv, txt, xlsx, huge };
 """)

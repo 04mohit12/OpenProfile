@@ -73,7 +73,7 @@ function isTextType(fileType) {
 // engine is capped at about 3.1 GiB whatever the RAM. Measured in headless
 // Edge on synthetic files: see docs/profiling-engine.md.
 const BROWSER_LARGE_FILE_BYTES = 300 * 1024 * 1024;
-const BROWSER_MAX_FILE_BYTES = 800 * 1024 * 1024;
+const BROWSER_MAX_FILE_BYTES = 1000 * 1024 * 1024;
 const BROWSER_SECONDS_PER_MB = 1;   // multi-pass, measured
 const BROWSER_FREE_MEMORY_NOTE = "Needs about 6 GB of free memory - close other tabs and apps first.";
 const BROWSER_TOO_LARGE_MESSAGE =
