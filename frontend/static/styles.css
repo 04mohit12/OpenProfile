@@ -815,3 +815,11 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 .dd-none { color: var(--muted); font-family: var(--font-ui); font-style: italic; }
 .dd-table td.dd-act { width: 1%; white-space: nowrap; }
 .dd-rows-table td.val { min-width: 6em; }
+.dd-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); margin: var(--sp-2) 0; min-width: 0; }
+.dd-search { display: flex; flex: 1 1 100%; gap: var(--sp-2); min-width: 0; }
+.dd-search input { flex: 1 1 auto; min-width: 0; min-height: 32px; padding: 0 var(--sp-2); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+.dd-control { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--text-2); }
+.dd-control select { max-width: 100%; font: inherit; }
+.dd-check { flex-direction: row; align-items: center; gap: var(--sp-1); }
+.dd-group-item { display: inline-block; margin-right: var(--sp-2); }
+.dd-group-more { display: inline-block; color: var(--muted); font-family: var(--font-ui); }

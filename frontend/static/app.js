@@ -1558,7 +1558,8 @@ function showColumnDetails(column) {
     drillValue(el.detailBlankCount, formatNumber(column.blankCount),
       { items: "blank", label: "Blank values", count: column.blankCount, rows: true });
   }
-  el.detailDistinctCount.textContent = formatNumber(column.distinctCount);
+  drillValue(el.detailDistinctCount, formatNumber(column.distinctCount),
+    { items: "all", label: "All values", count: column.distinctCount, values: true });
   el.detailNonNullCount.textContent = formatNumber(column.nonNullCount);
 
   // Duplicate count and length statistics
@@ -2879,11 +2880,11 @@ async function downloadDuplicateSheet(result, options) {
 // ---- Drill-down
 // The values behind one count of one column. Computed only on a click, one
 // scan per opened column, kept in memory for this profile only.
-const drill = { cache: new Map(), button: null, view: 0, placed: false };
+const drill = { cache: new Map(), button: null, view: 0, placed: false, values: null };
 
 let loadDrillEngine = async () => {
   const [engine, dd] = await Promise.all([loadBrowserEngine(), import("/static/browser-drilldown.js")]);
-  return { drillColumn: dd.drillColumn, showRows: dd.showRows, cancel: engine.cancel };
+  return { drillColumn: dd.drillColumn, showRows: dd.showRows, openValues: dd.openValues, cancel: engine.cancel };
 };
 
 function drillHost() {
@@ -2899,7 +2900,9 @@ function drillButton(text, spec) {
   button.setAttribute("aria-expanded", "false");
   button.setAttribute("aria-controls", "ddPanel");
   button.title = spec.rows ? "Show the rows behind this count" : "Show the values behind this count";
+  if (spec.values) button.title = "Show all values of this column";
   if (spec.rows) button.dataset.ddRows = "1";
+  if (spec.values) button.dataset.ddValues = "1";
   button.dataset.ddItems = spec.items;
   button.dataset.ddLabel = spec.label || "";
   button.dataset.ddExpected = String(spec.count);
@@ -2967,6 +2970,8 @@ function openDrill(button) {
       send: () => runDrill(button, column),
     });
   };
+  if (button.dataset.ddValues) return openAllValues(button, column);
+  closeValues();
   if (button.dataset.ddRows) {
     return openRows(button, column, { item: button.dataset.ddItems }, Number(button.dataset.ddExpected), null);
   }
@@ -3010,7 +3015,7 @@ async function runInPanel(button, column, task) {
   } };
   state.drillRun = run;
   const shown = OpenProfileDrillPanel.render(document, host,
-    drillView(button, column, { kind: "running", rows: task.rows, status: lastText, label: task.label }),
+    drillView(button, column, { kind: "running", rows: task.rows, all: task.all, status: lastText, label: task.label }),
     { cancel: () => cancelDrillRun() });
   const tick = () => {
     if (view === drill.view) shown.status.textContent = `${lastText} | ${Math.round((Date.now() - started) / 1000)} s`;
@@ -3140,6 +3145,91 @@ function runRows(button, column, target, total, back) {
   });
 }
 
+// All values (CSV in the browser only): every distinct value of the column,
+// listed from a table kept in the engine while the panel shows them. The
+// table is dropped when the panel closes or another count opens; Show rows
+// and Cancel restart the engine, and the next query reads the file again.
+const FIRST_VALUES_QUERY = { basis: "stored", search: "", sort: "most", once: false, offset: 0 };
+
+function openAllValues(button, column) {
+  closeValues();
+  const show = (kind, extra = {}) => {
+    drill.view += 1;
+    OpenProfileDrillPanel.render(document, drillHost(), drillView(button, column, { kind, all: true, ...extra }),
+      { close: closeDrill });
+  };
+  const profile = state.profile;
+  if (state.savedProfile && state.savedProfile.profile === profile) return show("saved");
+  if (profiledOnServer()) return show("values-excel");
+  if (!state.dupSource) return show("no-file");
+  if (state.dupRun) return show("busy");
+  if (state.browserProfiling) {
+    return show("busy", { message: "A file is being profiled. Wait for it to finish, then try again." });
+  }
+  drill.values = { column: column.name, handle: null, query: { ...FIRST_VALUES_QUERY }, group: "", page: null, groups: null };
+  return valuesQuery(button, column, drill.values.query);
+}
+
+function valuesQuery(button, column, query) {
+  const values = drill.values;
+  if (!values) return undefined;
+  return runInPanel(button, column, {
+    all: true,
+    status: "Loading the engine",
+    work: async (onStatus, run) => {
+      run.engine = await loadDrillEngine();
+      if (!values.handle || !values.handle.alive()) {
+        const source = state.dupSource;
+        values.handle = await run.engine.openValues(source.file, source.delimiter, column.raw, onStatus,
+          { totalRows: state.profile.total_rows });
+      }
+      onStatus("Listing the values");
+      const page = await values.handle.page(query);
+      const groups = values.group
+        ? await values.handle.groups(page.values.map((v) => v.key), query.basis, values.group)
+        : null;
+      return { page, groups };
+    },
+    done: (outcome, shown) => {
+      if (drill.values !== values) return;
+      values.query = query;
+      values.page = outcome.page;
+      values.groups = outcome.groups;
+      if (shown) showValues(button, column);
+    },
+  });
+}
+
+function showValues(button, column) {
+  const values = drill.values;
+  const back = () => valuesQuery(button, column, values.query);
+  back.label = "Back to all values";
+  drill.view += 1;
+  OpenProfileDrillPanel.render(document, drillHost(), drillView(button, column, {
+    kind: "values",
+    page: values.page,
+    query: values.query,
+    group: values.group,
+    groups: values.groups,
+    columns: state.columns.map((c) => c.name).filter((name) => name !== column.name),
+    totalRows: state.profile ? state.profile.total_rows : 0,
+  }), {
+    close: closeDrill,
+    query: (q) => valuesQuery(button, column, q),
+    group: (name) => {
+      values.group = name;
+      return valuesQuery(button, column, values.query);
+    },
+    rows: (entry) => openRows(button, column, { value: entry.key, basis: values.query.basis }, entry.count, back),
+  });
+}
+
+function closeValues() {
+  const values = drill.values;
+  drill.values = null;
+  if (values && values.handle) values.handle.close().catch(() => {});
+}
+
 async function cancelDrillRun() {
   const run = state.drillRun;
   if (run) await run.cancel();
@@ -3148,6 +3238,7 @@ async function cancelDrillRun() {
 function closeDrill() {
   drill.view += 1;
   cancelDrillRun();
+  closeValues();
   const host = drillHost();
   if (drill.button) {
     drill.button.setAttribute("aria-expanded", "false");

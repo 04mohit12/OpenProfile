@@ -658,6 +658,188 @@ def test_rows_are_never_downloaded_or_stored():
             assert word not in source, word
 
 
+# --------------------------------------------------------------- All values
+
+def values_page(matching=3, too_many=False):
+    """One page as openValues(...).page returns it; synthetic values only."""
+    values = [] if too_many else [
+        {"value": " Ravi", "count": 2, "key": " Ravi"},
+        {"value": "x" * 200, "truncated": True, "count": 1, "key": "x" * 250},
+        {"value": "Asha", "count": 1, "key": "Asha"},
+    ]
+    return {"column": "doctor_name", "pageSize": 100, "matching": matching, "distinct": 8, "onceCount": 5,
+            "nulls": 0, "tooMany": too_many, "values": values}
+
+
+# A browser profile whose engine also has openValues; every call is kept.
+VALUES = ROWS.replace("cancel: async () => { cancelled += 1; },", """cancel: async () => { cancelled += 1; alive = false; },
+    openValues: async (file, delimiter, column, onStatus, options) => {
+      valueCalls.push([file.name, delimiter, column.name, options.totalRows]);
+      alive = true;
+      onStatus("Listing the values");
+      return {
+        page: async (q) => { pageCalls.push(q); return { ...VP, ...q }; },
+        groups: async (keys, basis, other) => { groupCalls.push([keys, basis, other]);
+          return keys.map((key) => ({ key, top: [{ value: "Pune", count: 3 }, { value: null, count: 1 }], more: 2 })); },
+        alive: () => alive,
+        close: async () => { closes += 1; alive = false; },
+      }; },""").replace(
+    "let calls = [], cancelled = 0, rowCalls = [];",
+    "let calls = [], cancelled = 0, rowCalls = [], valueCalls = [], pageCalls = [], groupCalls = [], closes = 0, alive = false;"
+).replace("onStatus(\"Reading the file\"); return ROWS_RESULT; }", "alive = false; onStatus(\"Reading the file\"); return ROWS_RESULT; }")
+
+OPEN_ALL = """
+  const panel = () => document.getElementById("ddPanel");
+  const control = (name) => find(panel(), (n) => n.name === name);
+  const distinct = find(document.getElementById("detailDistinctCount"), (n) => n.tagName === "BUTTON");
+  await openDrill(distinct);
+  await settle();
+"""
+FIRST = {"basis": "stored", "search": "", "sort": "most", "once": False, "offset": 0}
+
+
+def test_values_stub_replaces_the_engine():
+    assert "openValues" in VALUES and "closes = 0" in VALUES and "alive = false; onStatus" in VALUES
+
+
+@needs_node
+def test_distinct_count_opens_all_values():
+    value = page(VALUES + OPEN_ALL + """
+      const head = findAll(panel(), (n) => n.tagName === "TH").map((n) => n.textContent);
+      const rowsButtons = findAll(panel(), (n) => n.tagName === "BUTTON" && n.textContent === "Rows").length;
+      return { text: distinct && distinct.textContent, values: distinct && distinct.dataset.ddValues,
+               valueCalls, pageCalls, calls: calls.length, texts: panelTexts(), head, rowsButtons,
+               controls: ["dd-search", "dd-sort", "dd-once", "dd-basis", "dd-group"].map((n) => Boolean(control(n))) };
+    """, P=profile(), R=result(), ROWS_RESULT=rows_result(), VP=values_page())
+    assert value["text"] == "8" and value["values"] == "1"
+    assert value["calls"] == 0                                   # no item scan
+    assert value["valueCalls"] == [["doctors.csv", ",", "doctor_name", 10]]
+    assert value["pageCalls"] == [FIRST]
+    joined = " ".join(value["texts"])
+    assert "All values - doctor_name" in joined
+    assert "Values 1-3 of 3" in joined
+    assert "Shown here only: nothing is stored or saved." in joined
+    assert "\u00b7Ravi" in joined and "cut at 200 characters" in joined
+    assert "Only values seen once (5)" in joined
+    assert value["head"][:2] == ["Value", "Rows"]
+    assert value["rowsButtons"] == 3                             # a cut value has its full key for Rows
+    assert value["controls"] == [True] * 5
+
+
+@needs_node
+def test_all_values_controls_ask_the_open_table_again():
+    value = page(VALUES + OPEN_ALL + """
+      control("dd-search").value = "Ra";
+      fire(byText(panel(), "Search"), "click"); await settle();
+      control("dd-sort").value = "fewest"; fire(control("dd-sort"), "change"); await settle();
+      control("dd-once").checked = true; fire(control("dd-once"), "change"); await settle();
+      control("dd-basis").value = "trimmed"; fire(control("dd-basis"), "change"); await settle();
+      const search = control("dd-search").value;
+      return { valueCalls: valueCalls.length, pageCalls, search, texts: panelTexts() };
+    """, P=profile(), R=result(), ROWS_RESULT=rows_result(), VP=values_page())
+    assert value["valueCalls"] == 1                              # one scan, then the open table
+    assert value["pageCalls"][1:] == [
+        {**FIRST, "search": "Ra"},
+        {**FIRST, "search": "Ra", "sort": "fewest"},
+        {**FIRST, "search": "Ra", "sort": "fewest", "once": True},
+        {**FIRST, "search": "Ra", "sort": "fewest", "once": True, "basis": "trimmed"},
+    ]
+    assert value["search"] == "Ra"                               # the controls keep their state
+    assert "trimmed" in " ".join(value["texts"])
+
+
+@needs_node
+def test_all_values_pages_of_100():
+    value = page(VALUES + OPEN_ALL + """
+      const first = { next: Boolean(byText(panel(), "Next 100")), prev: Boolean(byText(panel(), "Previous 100")) };
+      fire(byText(panel(), "Next 100"), "click"); await settle();
+      const second = panelTexts();
+      fire(byText(panel(), "Previous 100"), "click"); await settle();
+      return { first, second, offsets: pageCalls.map((q) => q.offset) };
+    """, P=profile(), R=result(), ROWS_RESULT=rows_result(), VP=values_page(matching=250))
+    assert value["first"] == {"next": True, "prev": False}
+    assert value["offsets"] == [0, 100, 0]
+    assert "Values 101-103 of 250" in " ".join(value["second"])
+
+
+@needs_node
+def test_too_many_values_ask_for_a_search():
+    value = page(VALUES + OPEN_ALL + "return panelTexts();",
+                 P=profile(), R=result(), ROWS_RESULT=rows_result(), VP=values_page(matching=2_500_000, too_many=True))
+    assert "Too many values to list in the browser; search narrows it." in " ".join(value)
+
+
+@needs_node
+def test_all_values_group_by_another_column():
+    value = page(VALUES + OPEN_ALL + """
+      const options = findAll(control("dd-group"), (n) => n.tagName === "OPTION").map((n) => n.textContent);
+      control("dd-group").value = "city"; fire(control("dd-group"), "change"); await settle();
+      const head = findAll(panel(), (n) => n.tagName === "TH").map((n) => n.textContent);
+      return { options, groupCalls, head, texts: panelTexts(), group: control("dd-group").value };
+    """, P=profile(), R=result(), ROWS_RESULT=rows_result(), VP=values_page())
+    assert value["options"] == ["No grouping", "city"]
+    assert value["groupCalls"] == [[[" Ravi", "x" * 250, "Asha"], "stored", "city"]]
+    assert "Top city values" in value["head"]
+    joined = " ".join(value["texts"])
+    assert "Pune 3" in joined and "(null) 1" in joined and "+2 more" in joined
+    assert value["group"] == "city"
+
+
+@needs_node
+def test_all_values_rows_and_back():
+    value = page(VALUES + OPEN_ALL + """
+      control("dd-search").value = "a"; fire(byText(panel(), "Search"), "click"); await settle();
+      const rows = findAll(panel(), (n) => n.tagName === "BUTTON" && n.textContent === "Rows");
+      fire(rows[1], "click"); await settle();
+      const shown = panelTexts();
+      fire(byText(panel(), "Back to all values"), "click"); await settle();
+      return { rowCalls, shown, valueCalls: valueCalls.length, last: pageCalls[pageCalls.length - 1], texts: panelTexts() };
+    """, P=profile(), R=result(), ROWS_RESULT=rows_result(2), VP=values_page())
+    assert value["rowCalls"] == [["doctors.csv", ",", "doctor_name", {"value": "x" * 250, "basis": "stored"}, 10]]
+    assert "All 2 rows" in " ".join(value["shown"])
+    assert value["valueCalls"] == 2                               # Show rows restarted the engine: opened again
+    assert value["last"] == {**FIRST, "search": "a"}              # with the same query
+    assert "Values 1-3 of 3" in " ".join(value["texts"])
+
+
+@needs_node
+def test_closing_all_values_drops_the_table():
+    value = page(VALUES + OPEN_ALL + """
+      fire(byText(panel(), "Close"), "click"); await settle();
+      const afterClose = closes;
+      await openDrill(distinct); await settle();
+      await openDrill(countIn("textQualityList", "Leading or trailing spaces")); await settle();
+      return { afterClose, closes, hidden: panel().classList.contains("hidden") };
+    """, P=profile(), R=result(), ROWS_RESULT=rows_result(), VP=values_page())
+    assert value["afterClose"] == 1
+    assert value["closes"] == 2                                  # also when another count is opened
+
+
+@needs_node
+def test_all_values_of_an_excel_file_is_csv_only():
+    value = page(EXCEL + """
+      const distinct = find(document.getElementById("detailDistinctCount"), (n) => n.tagName === "BUTTON");
+      await openDrill(distinct);
+      await settle();
+      return { posts: posts.length, texts: panelTexts(),
+               send: findAll(document.getElementById("ddPanel"), (n) => n.tagName === "BUTTON").map((n) => n.textContent) };
+    """, P=profile(), R=result(), ROWS_RESULT=rows_result())
+    assert value["posts"] == 0
+    assert "Save the sheet as CSV to see all values." in " ".join(value["texts"])
+    assert value["send"] == ["Close"]
+
+
+@needs_node
+def test_saved_profile_all_values_need_the_file():
+    value = page(VALUES + """
+      state.savedProfile = { profile: state.profile, values_policy: "counts_only", source_file: "doctors.csv" };
+      showColumnDetails(state.columns[0]);
+    """ + OPEN_ALL + "return { valueCalls: valueCalls.length, texts: panelTexts() };",
+                 P=profile(), R=result(), ROWS_RESULT=rows_result(), VP=values_page())
+    assert value["valueCalls"] == 0
+    assert "All values need the file. Profile it again to see them." in " ".join(value["texts"])
+
+
 # --------------------------------------------------------------- styles
 
 def _blocks(selector):

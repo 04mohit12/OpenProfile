@@ -146,8 +146,139 @@
     return { wrap, flagged };
   }
 
+  // A labelled select: options [[value, text]], current value, onChange(value).
+  function select(doc, name, label, options, value, onChange) {
+    const wrap = node(doc, "label", "dd-control");
+    wrap.append(node(doc, "span", "", label));
+    const s = node(doc, "select");
+    s.name = name;
+    options.forEach(([v, text]) => {
+      const o = node(doc, "option", "", text);
+      o.value = v;
+      s.append(o);
+    });
+    s.value = value;
+    s.addEventListener("change", () => onChange(s.value));
+    wrap.append(s);
+    return { wrap, input: s };
+  }
+
+  // All values: controls, then one page of values; with view.group, the top
+  // values of that column beside each value.
+  function allValues(doc, host, view, actions) {
+    const page = view.page;
+    const query = view.query;
+    const ask = actions.query || (() => {});
+    const controls = node(doc, "div", "dd-controls");
+    const searchWrap = node(doc, "div", "dd-search");
+    const search = node(doc, "input");
+    search.type = "search";
+    search.name = "dd-search";
+    search.value = query.search || "";
+    search.setAttribute("aria-label", "Search values (case ignored)");
+    search.placeholder = "Search values";
+    searchWrap.append(search);
+    const current = () => ({ basis: basis.input.value, search: search.value, sort: sort.input.value,
+      once: Boolean(once.checked), offset: 0 });
+    search.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); ask(current()); }
+    });
+    searchWrap.append(button(doc, "Search", "button-secondary", () => ask(current())));
+    const sort = select(doc, "dd-sort", "Order", [["most", "Most rows first"], ["fewest", "Fewest rows first"]],
+      query.sort, () => ask(current()));
+    const basis = select(doc, "dd-basis", "Values", [["stored", "As stored"], ["trimmed", "Trimmed"]],
+      query.basis, () => ask(current()));
+    const group = select(doc, "dd-group", "Group by", [["", "No grouping"]].concat(view.columns.map((c) => [c, c])),
+      view.group || "", (value) => (actions.group || (() => {}))(value));
+    const onceWrap = node(doc, "label", "dd-control dd-check");
+    const once = node(doc, "input");
+    once.type = "checkbox";
+    once.name = "dd-once";
+    once.checked = Boolean(query.once);
+    once.addEventListener("change", () => ask(current()));
+    onceWrap.append(once, node(doc, "span", "", `Only values seen once (${fmt(page.onceCount)})`));
+    controls.append(searchWrap, sort.wrap, basis.wrap, group.wrap, onceWrap);
+    host.append(controls);
+
+    const n = page.values.length;
+    const how = `${query.basis === "trimmed" ? "trimmed" : "as stored"}, ${query.sort === "fewest" ? "fewest" : "most"} rows first`;
+    let caption;
+    if (page.tooMany) caption = `${fmt(page.matching)} values match`;
+    else if (n) caption = `Values ${fmt(query.offset + 1)}-${fmt(query.offset + n)} of ${fmt(page.matching)} (${how})`;
+    else caption = "No values match";
+    host.append(node(doc, "p", "dd-sub", `${caption}. Shown here only: nothing is stored or saved.`));
+    if (page.tooMany) {
+      host.append(node(doc, "div", "dd-withheld", "Too many values to list in the browser; search narrows it."));
+      return;
+    }
+    if (!n) return;
+
+    const show = root.OpenProfileDisplay ? root.OpenProfileDisplay.showSpaces : (v) => ({ text: String(v), flagged: false });
+    let flagged = false;
+    const filled = Math.max(0, Number(view.totalRows || 0) - Number(page.nulls || 0));
+    const groups = new Map((view.groups || []).map((g) => [g.key, g]));
+    const wrap = node(doc, "div", "dd-scroll");
+    const t = node(doc, "table", "dd-table dd-values-table");
+    const thead = node(doc, "thead");
+    const hr = node(doc, "tr");
+    hr.append(node(doc, "th", "", "Value"), node(doc, "th", "num", "Rows"));
+    if (view.group) hr.append(node(doc, "th", "", `Top ${view.group} values`));
+    if (actions.rows) hr.append(node(doc, "th", "", ""));
+    thead.append(hr);
+    const body = node(doc, "tbody");
+    page.values.forEach((item) => {
+      const tr = node(doc, "tr");
+      const shown = show(item.value);
+      if (shown.flagged) flagged = true;
+      const val = node(doc, "td", "val");
+      val.append(node(doc, "span", "", shown.text));
+      if (shown.flagged) val.title = shown.note;
+      if (item.truncated) val.append(node(doc, "small", "dd-cut", "cut at 200 characters"));
+      tr.append(val, node(doc, "td", "num", `${fmt(item.count)} \u00b7 ${share(item.count, filled)}`));
+      if (view.group) {
+        const cell = node(doc, "td", "val dd-group-cell");
+        const g = groups.get(item.key);
+        if (g) {
+          g.top.forEach((o) => {
+            let text = "(null)";
+            if (o.value !== null && o.value !== undefined) {
+              const s = show(o.value);
+              if (s.flagged) flagged = true;
+              text = s.text;
+            }
+            cell.append(node(doc, "span", "dd-group-item", `${text} ${fmt(o.count)}`));
+          });
+          if (g.more) cell.append(node(doc, "span", "dd-group-more", `+${fmt(g.more)} more`));
+        }
+        tr.append(cell);
+      }
+      if (actions.rows) {
+        const act = node(doc, "td", "dd-act");
+        const b = button(doc, "Rows", "button-secondary dd-rows", () => actions.rows(item));
+        b.setAttribute("aria-label", `Show the rows with ${shown.text}`);
+        act.append(b);
+        tr.append(act);
+      }
+      body.append(tr);
+    });
+    t.append(thead, body);
+    wrap.append(t);
+    host.append(wrap);
+    if (flagged) host.append(node(doc, "p", "dd-legend", LEGEND));
+    const size = Number(page.pageSize) || 100;
+    const pager = node(doc, "div", "dd-actions");
+    if (query.offset > 0) {
+      pager.append(button(doc, `Previous ${fmt(size)}`, "button-secondary",
+        () => ask(Object.assign({}, query, { offset: Math.max(0, query.offset - size) }))));
+    }
+    if (query.offset + n < page.matching) {
+      pager.append(button(doc, `Next ${fmt(size)}`, "button-secondary", () => ask(Object.assign({}, query, { offset: query.offset + size }))));
+    }
+    if (pager.children.length) host.append(pager);
+  }
+
   // view: { kind, label, and fields per kind } - see each case.
-  // actions: { close, cancel, send, rows, back }; actions.back.label
+  // actions: { close, cancel, send, rows, back, query, group }; actions.back.label
   // names the back button (default "Back to values").
   function backButton(doc, back) {
     return button(doc, back.label || "Back to values", "button-secondary", back);
@@ -162,6 +293,7 @@
     if (view.kind === "running") {
       let reading = "the values behind this count";
       if (view.rows) reading = "the rows behind this count";
+      if (view.all) reading = "all values of this column";
       host.append(node(doc, "p", "dd-sub", `Reading the file again for ${reading}. Nothing is stored.`));
       const progress = node(doc, "progress", "dd-progress");
       host.append(progress);
@@ -174,6 +306,10 @@
     }
 
     if (view.kind === "saved") {
+      if (view.all) {
+        host.append(node(doc, "div", "dd-withheld", "All values need the file. Profile it again to see them."));
+        return parts;
+      }
       if (view.rows) {
         host.append(node(doc, "div", "dd-withheld", "Rows need the file. Profile it again to see them."));
         return parts;
@@ -204,6 +340,17 @@
       acts.append(button(doc, "Send and show rows", "button-primary", actions.send),
         button(doc, "Cancel", "button-secondary", actions.back || close));
       host.append(acts);
+      return parts;
+    }
+
+    if (view.kind === "values-excel") {
+      host.append(node(doc, "div", "dd-withheld", "Save the sheet as CSV to see all values."));
+      return parts;
+    }
+
+    // kind "values": { page, query, group, groups, columns (the others), totalRows }
+    if (view.kind === "values") {
+      allValues(doc, host, view, actions);
       return parts;
     }
 
