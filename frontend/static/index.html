@@ -7,6 +7,7 @@
   <title>OpenProfile | Data Quality Workspace</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/value-display.js" defer></script>
+  <script src="/static/drilldown-panel.js" defer></script>
   <script src="/static/xlsx-writer.js" defer></script>
   <script src="/static/profile-export.js" defer></script>
   <script src="/static/lab/profile-rules.js" defer></script>
@@ -422,6 +423,7 @@
                   <div class="detail-card"><span>Invalid numeric values</span><strong id="numericInvalidCount">—</strong></div>
                 </div>
               </section>
+              <div id="ddPanel" class="dd-panel hidden" aria-live="polite" role="region" aria-label="Values behind the count"></div>
               <div class="detail-note"><strong>Data quality note</strong><p id="detailNote">Select a column to see its available profiling information.</p></div>
               <div class="value-list-section"><h4 id="topValuesTitle">Top values</h4><div id="topValues" class="top-values"><p class="muted-copy">No value distribution available.</p></div></div>
             </div>

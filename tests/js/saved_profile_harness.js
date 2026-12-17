@@ -165,7 +165,7 @@ context.globalThis = context;
 vm.createContext(context);
 
 for (const file of ["value-display.js", "xlsx-writer.js", "profile-export.js", "lab/profile-rules.js",
-  "profile-store.js", "profile-compare.js", "duplicate-rules.js", "duplicate-panel.js", "app.js"]) {
+  "profile-store.js", "profile-compare.js", "duplicate-rules.js", "duplicate-panel.js", "drilldown-panel.js", "app.js"]) {
   vm.runInContext(fs.readFileSync(path.join(staticDir, file), "utf8"), context, { filename: file });
 }
 

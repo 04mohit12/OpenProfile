@@ -44,6 +44,9 @@ const state = {
   dupSource: null,          // { file, delimiter } of the CSV/TXT profiled in this browser
   duplicates: null,         // the last duplicate check, in memory only
   dupRun: null,             // { cancel } while a duplicate check runs
+  excelSheet: null,         // the worksheet on screen (drill-down sends it again)
+  drillRun: null,           // { cancel } while a drill-down reads the file
+  browserProfiling: false,  // a CSV/TXT is being profiled in this browser
 };
 
 // Load the server's upload limits so oversized files are refused in the
@@ -651,6 +654,7 @@ async function analyzeSelectedFile() {
   }
 
   await cancelDuplicateRun();   // a running duplicate check belongs to the old profile
+  await cancelDrillRun();       // so does a drill-down
   if (isTextType(state.fileType)) {
     await profileTextFileInBrowser();
   } else {
@@ -714,6 +718,7 @@ async function profileTextFileInBrowser() {
   };
 
   setBusy(el.detectButton, true, "Profiling...");
+  state.browserProfiling = true;
   el.browserDelimiterSelect.disabled = true;
   el.browserProgress.value = 0;
   el.browserProgress.removeAttribute("value");          // indeterminate until columns start
@@ -772,6 +777,7 @@ async function profileTextFileInBrowser() {
     el.cancelBrowserButton.classList.add("hidden");
     el.browserProgress.classList.add("hidden");
     el.browserDelimiterSelect.disabled = false;
+    state.browserProfiling = false;
     setBusy(el.detectButton, false);
   }
 }
@@ -883,6 +889,7 @@ async function profileExcel() {
       }),
     });
 
+    state.excelSheet = data.sheet_name || sheetName;
     renderResults(
       data.profiling || data,
       `${data.filename || state.excelFilename} - ${data.sheet_name || sheetName}`
@@ -1198,6 +1205,8 @@ function normalizeColumn(raw, index, totalRows) {
 
 function renderResults(data, filename) {
   clearComparison();   // a new profile clears the comparison
+  drill.cache.clear(); // and the drill-down values of the old one
+  closeDrill();
   state.profile = data;
   state.profileFileName = filename || "Dataset";
 
@@ -1506,6 +1515,7 @@ function refreshSelectedColumn() {
 }
 
 function showColumnDetails(column) {
+  closeDrill();
   state.selectedColumnName = column.name;
   highlightSelectedRow();
   el.detailsEmpty.classList.add("hidden");
@@ -1646,7 +1656,8 @@ function renderValidation(column) {
 
   el.validationTitle.textContent = `${column.validationType} format validation`;
   el.validationValid.textContent = formatNumber(column.validCount);
-  el.validationInvalid.textContent = formatNumber(column.invalidCount);
+  drillValue(el.validationInvalid, formatNumber(column.invalidCount),
+    { items: "invalid", label: `Invalid ${column.validationType} values`, count: column.invalidCount });
   el.validationPercent.textContent = formatPercent(column.validityPercentage);
 }
 
@@ -1654,7 +1665,7 @@ function shareOf(count, total) {
   return total ? ` (${formatPercent((count / total) * 100)})` : "";
 }
 
-function appendCheckRow(list, label, valueText, state, detail = "") {
+function appendCheckRow(list, label, valueText, state, detail = "", drillSpec = null) {
   const row = document.createElement("div");
   row.className = `check-row check-${state}`;
 
@@ -1663,7 +1674,7 @@ function appendCheckRow(list, label, valueText, state, detail = "") {
   name.textContent = label;
 
   const value = document.createElement("strong");
-  value.textContent = valueText;
+  drillValue(value, valueText, drillSpec && { label, ...drillSpec });
 
   row.append(name, value);
 
@@ -1676,6 +1687,7 @@ function appendCheckRow(list, label, valueText, state, detail = "") {
   }
 
   list.appendChild(row);
+  return value;
 }
 
 function renderDates(column) {
@@ -1707,11 +1719,11 @@ function renderDates(column) {
 
   appendCheckRow(el.dateChecks, "Future dates",
     dates.future ? formatNumber(dates.future) : "None",
-    dates.future ? "issue" : "ok");
+    dates.future ? "issue" : "ok", "", { items: "future_date", count: dates.future });
   appendCheckRow(el.dateChecks, "Dummy dates",
     dates.dummy ? formatNumber(dates.dummy) : "None",
     dates.dummy ? "issue" : "ok",
-    "Before 1900, or 1900-01-01 / 9999-12-31");
+    "Before 1900, or 1900-01-01 / 9999-12-31", { items: "dummy_date", count: dates.dummy });
   appendCheckRow(el.dateChecks, "Day and month order",
     dates.ambiguous ? "Unclear, read as day-first" : "Clear",
     dates.ambiguous ? "issue" : "ok");
@@ -1773,14 +1785,15 @@ function renderTextQuality(column) {
   el.textQualityCaption.textContent =
     `Checked ${formatNumber(checked)} non-blank value${checked === 1 ? "" : "s"}.`;
 
-  const issue = (label, count, detail = "") => {
+  const issue = (label, count, detail = "", items = "") => {
     if (count === null || count === undefined) return;
     appendCheckRow(
       el.textQualityList,
       label,
       count === 0 ? "None" : `${formatNumber(count)}${shareOf(count, checked)}`,
       count === 0 ? "ok" : "issue",
-      detail
+      detail,
+      items ? { items, count } : null
     );
   };
 
@@ -1790,19 +1803,20 @@ function renderTextQuality(column) {
     .map(item => `${item.value} \u00d7${formatNumber(item.count)}`)
     .join(", ") || (tq.placeholder ? withheldText(column, "placeholder_values") || "" : "");
 
-  issue("Placeholder values", tq.placeholder, placeholderDetail);
-  issue("Leading or trailing spaces", tq.leadingTrailing);
-  issue("Repeated spaces inside", tq.doubleSpace);
-  issue("Special characters", tq.special);
-  issue("Non-ASCII characters", tq.nonAscii);
+  issue("Placeholder values", tq.placeholder, placeholderDetail, "placeholder");
+  issue("Leading or trailing spaces", tq.leadingTrailing, "", "leading_trailing_space");
+  issue("Repeated spaces inside", tq.doubleSpace, "", "double_space");
+  issue("Special characters", tq.special, "", "special_character");
+  issue("Non-ASCII characters", tq.nonAscii, "", "non_ascii");
   // Invisible characters that look like spaces; Excel's TRIM leaves them in.
-  issue("Line breaks inside values", tq.lineBreaks);
-  issue("Non-breaking spaces", tq.nonBreakingSpaces);
-  issue("Zero-width characters", tq.zeroWidth);
+  issue("Line breaks inside values", tq.lineBreaks, "", "line_break");
+  issue("Non-breaking spaces", tq.nonBreakingSpaces, "", "non_breaking_space");
+  issue("Zero-width characters", tq.zeroWidth, "", "zero_width");
   if (tq.flagPair) {
     issue(`Values other than ${tq.flagPair.replace("/", " / ")}`, tq.flagOther,
       tq.flagOtherValues.slice(0, 6)
-        .map(item => `${OpenProfileDisplay.showSpaces(item.value).text} \u00d7${formatNumber(item.count)}`).join(", "));
+        .map(item => `${OpenProfileDisplay.showSpaces(item.value).text} \u00d7${formatNumber(item.count)}`).join(", "),
+      "flag_other");
   }
 
   if (tq.cleanedMax !== null) {
@@ -1820,19 +1834,21 @@ function renderTextQuality(column) {
       el.textQualityList,
       "Contains digits",
       `${formatNumber(tq.digits)}${shareOf(tq.digits, checked)}`,
-      "info"
+      "info",
+      "",
+      { items: "contains_digit", count: tq.digits }
     );
   }
 
   if (tq.upper !== null && tq.upper !== undefined) {
     const parts = [
-      [tq.upper, "upper"],
-      [tq.lower, "lower"],
-      [tq.mixed, "mixed or title"],
+      [tq.upper, "upper", "case:upper"],
+      [tq.lower, "lower", "case:lower"],
+      [tq.mixed, "mixed or title", "case:mixed"],
     ].filter(([count]) => count > 0);
 
     // More than one casing style usually means inconsistent entry.
-    appendCheckRow(
+    const value = appendCheckRow(
       el.textQualityList,
       "Letter case",
       parts.length
@@ -1840,10 +1856,19 @@ function renderTextQuality(column) {
         : "No letters",
       parts.length > 1 ? "issue" : "info"
     );
+    // One button per casing style, same text as before.
+    if (parts.length) {
+      value.replaceChildren();
+      parts.forEach(([count, label, items], index) => {
+        if (index) value.append(" \u00b7 ");
+        value.append(drillButton(`${formatNumber(count)} ${label}`,
+          { items, label: `Letter case: ${label}`, count }));
+      });
+    }
   }
 }
 
-function appendFrequencyRow(list, label, count, percentage, monospace = false) {
+function appendFrequencyRow(list, label, count, percentage, monospace = false, drillSpec = null) {
   const row = document.createElement("div");
   row.className = "top-value-row";
 
@@ -1853,7 +1878,8 @@ function appendFrequencyRow(list, label, count, percentage, monospace = false) {
   name.title = label;
 
   const value = document.createElement("strong");
-  value.textContent = `${formatNumber(count)} \u00b7 ${formatPercent(percentage)}`;
+  drillValue(value, `${formatNumber(count)} \u00b7 ${formatPercent(percentage)}`,
+    drillSpec && { count, ...drillSpec });
 
   row.append(name, value);
   list.appendChild(row);
@@ -1873,15 +1899,24 @@ function renderPatterns(column) {
   const total = ["numeric", "alphabetic", "alphanumeric", "other"]
     .reduce((sum, key) => sum + (Number(classes[key]) || 0), 0);
 
+  // Values not in the main format (one mask covers most values).
+  const main = column.raw && column.raw.main_pattern;
+  if (main && main.other_count > 0) {
+    appendCheckRow(el.characterClassList, `Not matching main format ${main.pattern}`,
+      `${formatNumber(main.other_count)}${shareOf(main.other_count, total)}`, "issue",
+      `${main.pattern} is the format of ${formatPercent(main.percentage)} of values`,
+      { items: "not_main_pattern", count: main.other_count });
+  }
+
   [
-    ["Digits only", classes.numeric],
-    ["Letters only", classes.alphabetic],
-    ["Letters and digits", classes.alphanumeric],
-    ["Other characters", classes.other],
-  ].forEach(([label, count]) => {
+    ["Digits only", classes.numeric, "class:numeric"],
+    ["Letters only", classes.alphabetic, "class:alphabetic"],
+    ["Letters and digits", classes.alphanumeric, "class:alphanumeric"],
+    ["Other characters", classes.other, "class:other"],
+  ].forEach(([label, count, items]) => {
     if (!count) return;
     appendCheckRow(el.characterClassList, label,
-      `${formatNumber(count)}${shareOf(count, total)}`, "info");
+      `${formatNumber(count)}${shareOf(count, total)}`, "info", "", { items, count });
   });
 
   const shownFormats = patterns.formats.length;
@@ -1889,7 +1924,8 @@ function renderPatterns(column) {
     ? `Formats (top ${shownFormats} of ${formatNumber(patterns.distinctFormats)})`
     : `Formats (${formatNumber(patterns.distinctFormats)})`;
   patterns.formats.forEach(item =>
-    appendFrequencyRow(el.formatList, item.pattern, item.count, item.percentage, true));
+    appendFrequencyRow(el.formatList, item.pattern, item.count, item.percentage, true,
+      { items: `pattern:${item.pattern}`, label: `Format ${item.pattern}` }));
 
   const shownLengths = patterns.lengths.length;
   el.lengthTitle.textContent = patterns.distinctLengths > shownLengths
@@ -1898,7 +1934,8 @@ function renderPatterns(column) {
   patterns.lengths.forEach(item =>
     appendFrequencyRow(el.lengthList,
       `${formatNumber(item.length)} character${item.length === 1 ? "" : "s"}`,
-      item.count, item.percentage));
+      item.count, item.percentage, false,
+      { items: `length:${item.length}`, label: `Length ${formatNumber(item.length)}` }));
 }
 
 // Why a saved profile has no value for this statistic ("Withheld (counts only)"),
@@ -1932,6 +1969,10 @@ function renderNumericStats(column) {
     const missing = value === null || value === undefined;
     el[elementId].textContent = (missing && field && withheldText(column, field)) || formatNumber(value);
   });
+  drillValue(el.numericOutlierCount, formatNumber(column.numericOutlierCount),
+    { items: "outlier_low outlier_high", label: "Numeric outliers", count: column.numericOutlierCount });
+  drillValue(el.numericInvalidCount, formatNumber(column.numericInvalidCount),
+    { items: "numeric_invalid", label: "Invalid numeric values", count: column.numericInvalidCount });
 }
 
 // Row key: the smallest column set that identifies every row, or the
@@ -2752,6 +2793,7 @@ async function runDuplicateCheck(settings) {
   const source = state.dupSource;
   const profile = state.profile;
   if (!source || !profile || state.dupRun) return;
+  await cancelDrillRun();   // both use the one engine
   const view = (state.dupView = (state.dupView || 0) + 1);
   const info = state.dupInfo || (await duplicateInfo());
   state.dupInfo = info;
@@ -2832,6 +2874,190 @@ async function downloadDuplicateSheet(result, options) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// ---- Drill-down
+// The values behind one count of one column. Computed only on a click, one
+// scan per opened column, kept in memory for this profile only.
+const drill = { cache: new Map(), button: null, view: 0, placed: false };
+
+let loadDrillEngine = async () => {
+  const [engine, dd] = await Promise.all([loadBrowserEngine(), import("/static/browser-drilldown.js")]);
+  return { drillColumn: dd.drillColumn, cancel: engine.cancel };
+};
+
+function drillHost() {
+  return document.getElementById("ddPanel");
+}
+
+// A count that opens the values behind it. Same text as the plain count.
+function drillButton(text, spec) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "dd-count";
+  button.textContent = text;
+  button.setAttribute("aria-expanded", "false");
+  button.setAttribute("aria-controls", "ddPanel");
+  button.title = "Show the values behind this count";
+  button.dataset.ddItems = spec.items;
+  button.dataset.ddLabel = spec.label || "";
+  button.dataset.ddExpected = String(spec.count);
+  button.addEventListener("click", () => openDrill(button));
+  return button;
+}
+
+// Put the count into target: a button when there is something to show.
+function drillValue(target, text, spec) {
+  target.replaceChildren();
+  if (spec && Number(spec.count) > 0) target.appendChild(drillButton(text, spec));
+  else target.textContent = text;
+}
+
+function selectedDrillColumn() {
+  return state.columns.find((column) => column.name === state.selectedColumnName) || null;
+}
+
+function drillView(button, column, extra) {
+  return { label: `${button.dataset.ddLabel} - ${column.name}`, ...extra };
+}
+
+function showDrillResult(button, column, result) {
+  const ids = button.dataset.ddItems.split(" ").filter(Boolean);
+  const expected = Number(button.dataset.ddExpected);
+  OpenProfileDrillPanel.render(document, drillHost(), drillView(button, column, {
+    kind: "result",
+    item: OpenProfileDrillPanel.combine(result, ids),
+    expected: Number.isFinite(expected) ? expected : null,
+    rows: result.rows,
+    profileRows: state.profile ? state.profile.total_rows : undefined,
+    filename: state.file ? state.file.name : "",
+  }), { close: closeDrill });
+}
+
+function openDrill(button) {
+  const column = selectedDrillColumn();
+  const host = drillHost();
+  if (!column || !host) return;
+  if (drill.button && drill.button !== button) drill.button.setAttribute("aria-expanded", "false");
+  drill.button = button;
+  button.setAttribute("aria-expanded", "true");
+  const row = button.closest(".check-row, .top-value-row, .detail-card");
+  if (row) {
+    row.after(host);
+    drill.placed = true;
+  }
+  const show = (kind, extra = {}) => {
+    drill.view += 1;
+    OpenProfileDrillPanel.render(document, host, drillView(button, column, { kind, ...extra }), {
+      close: closeDrill,
+      send: () => runDrill(button, column),
+    });
+  };
+  const profile = state.profile;
+  if (state.savedProfile && state.savedProfile.profile === profile) return show("saved");
+  if (drill.cache.has(column.name)) {
+    drill.view += 1;
+    return showDrillResult(button, column, drill.cache.get(column.name));
+  }
+  if (isExcelType(state.fileType) && profile && !profile.profiled_in_browser) {
+    if (!state.file) return show("excel-missing");
+    return show("excel", { filename: state.file.name, size: state.file.size });
+  }
+  if (!state.dupSource) return show("no-file");
+  if (state.dupRun) return show("busy");
+  if (state.browserProfiling) {
+    return show("busy", { message: "A file is being profiled. Wait for it to finish, then try again." });
+  }
+  return runDrill(button, column);
+}
+
+async function runDrill(button, column) {
+  await cancelDrillRun();
+  const host = drillHost();
+  const profile = state.profile;
+  const excel = isExcelType(state.fileType) && profile && !profile.profiled_in_browser;
+  const view = (drill.view += 1);
+  const started = Date.now();
+  let lastText = excel ? "Sending the workbook" : "Loading the engine";
+  let engine = null;
+  let controller = null;
+  let cancelRun;
+  const cancelled = new Promise((resolve) => { cancelRun = resolve; });
+  const run = { cancel: async () => {
+    try {
+      if (controller) controller.abort();
+      if (engine) await engine.cancel();
+    } finally {
+      cancelRun({ cancelled: true });
+    }
+  } };
+  state.drillRun = run;
+  const shown = OpenProfileDrillPanel.render(document, host,
+    drillView(button, column, { kind: "running", status: lastText }), { cancel: () => cancelDrillRun() });
+  const tick = () => {
+    if (view === drill.view) shown.status.textContent = `${lastText} | ${Math.round((Date.now() - started) / 1000)} s`;
+  };
+  const timer = setInterval(tick, 1000);
+  const onStatus = (text) => { lastText = text; tick(); };
+  const current = () => view === drill.view && state.profile === profile;
+  try {
+    let work;
+    if (excel) {
+      const body = new FormData();
+      body.append("file", state.file, state.file.name);
+      body.append("sheet_name", state.excelSheet || "");
+      body.append("column", column.name);
+      controller = typeof AbortController === "function" ? new AbortController() : null;
+      work = apiRequest("/excel/drilldown", { method: "POST", body, signal: controller ? controller.signal : undefined })
+        .then((data) => data.drilldown);
+    } else {
+      engine = await loadDrillEngine();
+      const source = state.dupSource;
+      work = engine.drillColumn(source.file, source.delimiter, column.raw, onStatus);
+    }
+    const outcome = await Promise.race([work, cancelled]);
+    if (outcome && outcome.cancelled) {
+      if (current()) {
+        OpenProfileDrillPanel.render(document, host, drillView(button, column, { kind: "cancelled" }), { close: closeDrill });
+      }
+      return;
+    }
+    if (state.profile !== profile) return;   // another file was profiled meanwhile
+    drill.cache.set(column.name, outcome);
+    if (view === drill.view) showDrillResult(button, column, outcome);
+  } catch (error) {
+    if (current()) {
+      OpenProfileDrillPanel.render(document, host, drillView(button, column, {
+        kind: "error", message: (error && error.message) || String(error),
+      }), { close: closeDrill });
+    }
+  } finally {
+    clearInterval(timer);
+    if (state.drillRun === run) state.drillRun = null;
+  }
+}
+
+async function cancelDrillRun() {
+  const run = state.drillRun;
+  if (run) await run.cancel();
+}
+
+function closeDrill() {
+  drill.view += 1;
+  cancelDrillRun();
+  const host = drillHost();
+  if (drill.button) {
+    drill.button.setAttribute("aria-expanded", "false");
+    drill.button = null;
+  }
+  if (!host) return;
+  host.replaceChildren();
+  host.classList.add("hidden");
+  if (drill.placed) {
+    el.detailsContent.appendChild(host);
+    drill.placed = false;
+  }
+}
+// ---- End of drill-down
+
 // ------------------------------------------------------------
 // Reset workspace
 // ------------------------------------------------------------
@@ -2842,6 +3068,7 @@ function resetWorkspace() {
   state.profileInBrowser = false;
   state.excelSourceId = null;
   state.excelFilename = null;
+  state.excelSheet = null;
   state.profile = null;
   state.savedProfile = null;
   state.savedProfileFile = null;

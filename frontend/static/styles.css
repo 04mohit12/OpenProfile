@@ -787,3 +787,25 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 .dup-progress { width: min(320px, 100%); height: 8px; accent-color: var(--accent); }
 .dup-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--warn-bar); border-radius: var(--radius); background: var(--warn-bg); color: var(--warn); font-size: var(--fs-sm); }
 .dup-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+
+/* Drill-down: the values behind one count (tokens only, so dark mode follows). */
+.dd-count { appearance: none; border: 0; background: none; padding: 0; margin: 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: inherit; }
+.dd-count:hover { text-decoration-thickness: 2px; }
+.dd-count:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.dd-count[aria-expanded="true"] { text-decoration-style: double; }
+.dd-panel { min-width: 0; margin: var(--sp-2) 0; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); font-size: var(--fs-sm); }
+.dd-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.dd-title { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--text); font-size: var(--fs-sm); font-weight: 600; }
+.dd-sub, .dd-caption, .dd-legend, .dd-status { margin: var(--sp-1) 0; color: var(--muted); overflow-wrap: anywhere; }
+.dd-scroll { overflow-x: auto; max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.dd-table { width: 100%; border-collapse: collapse; }
+.dd-table th { position: sticky; top: 0; background: var(--sunken); color: var(--text-2); text-align: left; font-weight: 600; padding: 4px var(--sp-2); }
+.dd-table td { border-top: 1px solid var(--border); padding: 4px var(--sp-2); color: var(--text); vertical-align: top; }
+.dd-table td.val { font-family: var(--font-mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.dd-table td.num, .dd-table th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dd-tag { margin-left: var(--sp-1); color: var(--warn); font-family: var(--font-ui); font-size: var(--fs-xs); font-weight: 600; }
+.dd-pattern, .dd-cut { display: block; color: var(--muted); font-family: var(--font-ui); }
+.dd-withheld { margin: var(--sp-2) 0; padding: var(--sp-2); border: 1px dashed var(--border); border-radius: var(--radius); background: var(--sunken); color: var(--text-2); overflow-wrap: anywhere; }
+.dd-changed strong { color: var(--warn); }
+.dd-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.dd-progress { display: block; width: 100%; }
