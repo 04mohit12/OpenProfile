@@ -105,14 +105,15 @@ Run-to-run spread (up to 14%) is larger than any difference; Python peak +20-70 
 - **Stops early:** with `LIMIT 1000` DuckDB stops reading once 1,000 rows are found. Rare items read the whole file: about 10 s per GB (measured for multi-pass re-reads), with progress, elapsed time and Cancel. To verify in step 1: that the `POSITIONAL JOIN` with `range` streams and stops at the limit; otherwise row numbers come from `rh` as in multi-pass.
 - **Memory:** 1,000 rows, plus DuckDB's read buffers. No table of the file is built.
 - **Shown:** row number (data rows from 1, header not counted), the drilled column first and highlighted, then the other columns in file order; hidden spaces shown with `value-display.js`. "1,000 of 1,919 rows" when there are more.
-- **File changed:** before reading, the page compares the file's size and last-modified time with those at profiling. If they differ: "The file has changed since it was profiled. Profile it again to see rows." The row total read must also equal the profile's, else the same message.
+- **File changed (as built):** the row total read must equal the profile's, and every row numbered by position must exist; otherwise "The file has changed since it was profiled. Profile it again to see rows." (Size and last-modified time are not compared.)
+- **Built (2026-12-17):** `showRows` in `browser-drilldown.js` (one item, several items together, or one value with its basis); Python twin `rows_for`; panel Rows buttons on items, values, nulls and blanks, with progress, Cancel and a way back. No download.
 - **Saved profile open:** no file is attached, so "Show rows" says "Rows need the file. Profile it again to see them."
 
 ### 1.5 Values and rows for Excel
 The workbook is deleted on the server right after profiling, so drill-down values are computed from the workbook sent again:
 - **Values:** "Send the workbook again to see values" in the panel, on an explicit click each time, sends it with the sheet and column to `POST /api/v1/excel/drilldown`. The server reads that sheet, profiles that one column (the same result as in the whole-sheet profile: every column field is column-local) and drills it with the same rules as the browser. Same sign-in, size limit (`MAX_EXCEL_UPLOAD_MB`) and worker thread as `/excel/profile`; the workbook is deleted in `finally`, success or error. The panel note says "For sensitive data, save as CSV instead."
 
-Show rows, later step:
+Show rows (built 2026-12-17, `/api/v1/excel/rows`, several items allowed):
 - **Re-send the workbook.** The page still holds the picked file. "Show rows" sends it again with the sheet, column and item to a new route `POST /api/v1/excel/rows`, in one request. The server reads that sheet, applies the same Python condition, returns at most 1,000 rows as text, and deletes the workbook in `finally`, success or error, as `/excel/profile` does. Same sign-in, size limit (`MAX_EXCEL_UPLOAD_MB`) and worker thread.
 - **Only on an explicit click** (decision 1). Nothing is sent until the user clicks "Send and show rows" in the panel, every time. The panel says: "Rows of an Excel file are read on the server: the workbook (3.2 MB) is sent again and deleted right after. For sensitive data, save as CSV instead."
 - After a page reload the file is gone: "Pick the workbook again to see rows", checked against the profiled name, size and sheet.
@@ -129,16 +130,19 @@ Show rows, later step:
 
 ## 3. Full value list per column
 Every value of a column cannot be kept in the profile (a 6-lakh-row ID column has 6 lakh values), so the list is read on demand, like Show rows.
-- **Open:** "All values" in the inspector's Top values section, and the Distinct and Duplicate cards.
-- **How (CSV/TXT):** a fresh engine reads only that column (and the group-by column) from the file into a table of distinct values with counts, the same `g`/`u` as the profiler. Only pages of 100 values come to the page; the table stays in DuckDB until the panel closes, then is dropped.
+Built 2026-12-17 (`openValues` in `browser-drilldown.js`, panel kind `values`):
+- **Open:** the inspector's Distinct count (a button like the other counts).
+- **How (CSV/TXT):** a fresh engine opens the file on a connection kept open (`openSession` in `browser-profiler.js`) and builds a table of that column's distinct values with counts (the profiler's `groupColumn`), plus a trimmed table. Only pages of 100 values come to the page. The table is dropped when the panel closes or another count opens; Show rows and Cancel restart the engine, and the next query reads the file again. The row total must equal the profile's, else "The file has changed since it was profiled. Profile it again to see values."
 - **Controls:**
-  - search (contains, case ignored, on the trimmed value);
-  - sort by count (high to low, low to high), value (A-Z, Z-A), length;
-  - top N and bottom N (20, 100, 1,000);
-  - singletons: values that appear once, with their count ("48,210 values appear once") and the list;
+  - search (contains; case ignored for A-Z only, so both engines agree), on the value as listed (as stored or trimmed);
+  - most rows first / fewest rows first (ties by value, byte order);
+  - only values seen once, with their count ("Only values seen once (48,210)");
   - "as stored" / "trimmed": as stored shows the space variants apart;
-  - group by another column: pick a column, then for each value the other column's values and counts (top 5 per value, "+12 more"), or pick one value to see the other column's full list. Every combination is one row of a `GROUP BY a, b`, so memory is distinct pairs.
-- **Each value** has "Show rows" (section 1.4).
+  - group by another column: for each listed value, the top 5 values of that column with counts and "+12 more"; a null shows as "(null)";
+  - pages: Previous 100 / Next 100.
+- **Each value** has a Rows button (section 1.4) and "Back to all values" returns to the same page.
+- **Not built (ideas):** sort by value or length; top/bottom N other than pages; one value's full list of the other column; opening from the Top values section or the Duplicate card.
+- **Cross-check:** Excel has no All values, so there is no Python version in the app; `tools/compare_drilldown.py` checks the browser against a Polars oracle on every column (8 queries, grouping, alive/closed).
 - **Memory:** about 60-100 bytes per distinct value in DuckDB (1M distinct values: about 100 MB), measured when built, on the 1 GB synthetic file. Above 2 million distinct values, the list says "Too many values to list in the browser; search narrows it", and only searches run.
 - **Excel (decision 2):** CSV only in v1. For an Excel profile the drill-down values (section 1.5) still work, and "All values" says "Save the sheet as CSV to see all values." No `/excel/values` route.
 
@@ -186,7 +190,8 @@ Each step: the failing test first, then the code, then the full suite; `compare_
 5. **Browser drill-down:** `browser-drilldown.js` `drillColumn`, the same items; `tools/compare_drilldown.py` ALL EQUAL against Python on the curated file and the test pack.
 6. **Inspector panel (done 2026-12-17):** counts become buttons; panel with progress, Cancel, "top 20 of N", hidden spaces shown; cached per column; saved profile: "Open the file again to see values"; Excel: explicit "Send the workbook again" with the save-as-CSV note. Values never reach browser storage (test).
 7. **Measure (done 2026-12-17, section 1.3):** the 300 MB synthetic profile before and after (time and peak unchanged), and a drill-down click on it.
-8. **Later steps:** variant groups (whitespace, case, punctuation), main format line in the comment and export, Show rows (CSV/TXT, then Excel), full value list, group by another column, then `profiling-engine.md` and `status.md`.
+8. **Show rows and All values (done 2026-12-17):** Show rows for CSV/TXT and Excel; the full value list with search, order, once-only, stored/trimmed and group by another column (section 3).
+9. **Later steps:** variant groups (whitespace, case, punctuation), main format line in the comment and export.
 
 ## Decisions (2026-12-16)
 1. Show rows for Excel: re-send the workbook, only on an explicit click, with "For sensitive data, save as CSV instead."

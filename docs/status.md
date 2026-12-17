@@ -7,7 +7,7 @@
 - **Not pushed:** the commits of 2026-12-11 below (CSV/Excel, docs, warning style, cleanup) and the duplicate-candidates commits of 2026-12-12.
 - **Not pushed (2026-12-16):** the five large-file commits (`f49560b` to `69a62f6`).
 - **Not pushed (2026-12-16/17):** the drill-down commits (`d384de1` to the docs commit below).
-- **Tests:** 1439 passed, 24 skipped.
+- **Tests:** 1502 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
@@ -107,7 +107,12 @@ Design and measurements: in the side-session notes (`design-large-csv-browser.md
 - `7f18ab6` Browser `drillColumn`; `e950fa0` `tools/compare_drilldown.py` (ALL EQUAL, one pass and multi-pass, CRLF/LF).
 - `8e148f0` Inspector panel: counts are buttons; progress, Cancel, per-column cache; saved profile counts only; Excel only on an explicit click; nothing in browser storage. `7212107` contrast guard.
 - **Measured:** default profiling time and peak unchanged on 300 MB (browser and Python); one drill click 23 s.
-- **Checked:** panel in light, dark and 375 px on synthetic data. **Not yet checked:** live on Render (the user tests it); Show rows and the later steps of section 7.8.
+- **Checked:** panel in light, dark and 375 px on synthetic data.
+- `6ffb5c3` Fix: Python drill-down on a numeric column with no valid number left (failing test first; case added to `compare_drilldown`).
+- Show rows: `91647ec` Python `rows_for` and `/api/v1/excel/rows`; `b97f161` browser `showRows`, several items, shared basis rule; `98c2384` panel Rows buttons with progress, Cancel and a way back. No download.
+- All values (CSV only): `a647678` browser `openValues` (search, most/fewest, once-only, stored/trimmed, group by another column, pages of 100) with a Polars oracle in `compare_drilldown`; `fd96269` panel from the Distinct count; Excel says "Save the sheet as CSV to see all values".
+- **compare_drilldown:** ALL EQUAL on the curated file (97 items, rows for 183 targets, 72 All values queries), `--many`, `--changed`, and `--addresses --multipass` (CRLF and LF).
+- **Not yet checked:** live on Render (the user tests it); Show rows and All values on a large real file.
 
 ## Next (suggested order)
 0. **Duplicates:** live check on Render; masked validation on real files when named (step 12: counts only, no values).
