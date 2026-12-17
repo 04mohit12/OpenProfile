@@ -893,3 +893,8 @@ def test_drilldown_limits_match_python():
     assert got == [drilldown.DRILL_VALUE_LIMIT, drilldown.DRILL_VALUE_MAX_CHARS,
                    drilldown.ROWS_LIMIT, list(drilldown.STORED_ITEMS)]
     assert got[:3] == [20, 200, 1000]
+
+
+def test_all_values_limits():
+    got = run_js("return [rules.DRILL_VALUES_PAGE, rules.DRILL_VALUES_MAX, rules.DRILL_GROUP_TOP];", None)
+    assert got == [100, 2_000_000, 5]

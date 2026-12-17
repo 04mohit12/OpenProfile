@@ -13,6 +13,12 @@ of each item, with a limit of 3 rows, so "more" and the first rows in file
 order are checked; and for two items together (a combined count). Each Show rows reads the file again with a fresh engine,
 so the curated file takes about 7 minutes (hence --timeout 1200).
 
+All values is compared with a Polars oracle written here (Excel has no All
+values, so the app has no Python version): for every column, pages as stored
+and trimmed, searched, fewest first, only values seen once and the second
+page, and the first values grouped by another column. On a changed file the
+browser must refuse All values.
+
 Mismatches are reported by column, item kind and field only. --show-values
 prints the item ids and values too: synthetic files only, never real data.
 
@@ -105,7 +111,30 @@ try {
       }
     }
   }
-  await post({ ok: true, result: { profile, drills, rows } });
+  // All values: one session per column, closed after (see VALUE_QUERIES).
+  const values = [];
+  for (const column of profile.columns) {
+    let handle;
+    try {
+      handle = await drill.openValues(target, "auto", column, () => {}, { totalRows: profile.total_rows });
+    } catch (error) {
+      values.push([column.name, { open: true }, { error: String(error.message || error) }]);
+      continue;
+    }
+    try {
+      for (const q of __QUERIES__) values.push([column.name, q, await handle.page(q)]);
+      const other = (profile.columns.find((c) => c.name !== column.name) || column).name;
+      for (const basis of ["stored", "trimmed"]) {
+        const keys = (await handle.page({ basis })).values.slice(0, 3).map((v) => v.key);
+        values.push([column.name, { groups: basis, other, keys }, await handle.groups(keys, basis, other)]);
+      }
+      values.push([column.name, { alive: true }, handle.alive()]);
+    } finally {
+      await handle.close();
+    }
+    values.push([column.name, { closed: true }, handle.alive()]);
+  }
+  await post({ ok: true, result: { profile, drills, rows, values } });
 } catch (error) {
   await post({ ok: false, error: String((error && error.stack) || error) });
 }
@@ -114,6 +143,18 @@ try {
 
 VALUE_LIMIT = 3
 FILE_CHANGED = "The file has changed since it was profiled. Profile it again to see rows."
+VALUES_CHANGED = "The file has changed since it was profiled. Profile it again to see values."
+VALUE_QUERIES = [
+    {},
+    {"basis": "trimmed"},
+    {"sort": "fewest"},
+    {"once": True},
+    {"basis": "trimmed", "search": "A"},
+    {"basis": "stored", "search": "e", "sort": "fewest"},
+    {"search": "no such value here"},
+    {"offset": 100},
+]
+DRILL_PAGE = DRILL_PAGE.replace("__QUERIES__", json.dumps(VALUE_QUERIES))
 
 
 def drill_page(changed_text: str | None = None) -> str:
@@ -160,6 +201,98 @@ def python_rows(csv_path: Path, drills: dict) -> dict:
             got = rows_for(df, columns[name], target, today=today, limit=target.get("limit", ROWS_LIMIT))
             result[target_key(name, target)] = json.loads(json.dumps(got))
     return result
+
+
+def _cut(text: str) -> dict:
+    from backend.app.core.drilldown import DRILL_VALUE_MAX_CHARS
+
+    if len(text) > DRILL_VALUE_MAX_CHARS:
+        return {"value": text[:DRILL_VALUE_MAX_CHARS], "truncated": True}
+    return {"value": text}
+
+
+def _ascii_lower(text: str) -> str:
+    return "".join(ch.lower() if "A" <= ch <= "Z" else ch for ch in text)
+
+
+def _keyed(series, basis: str) -> list:
+    """The column's values, each None or its key as stored or trimmed."""
+    keys = series.str.strip_chars() if basis == "trimmed" else series
+    return keys.to_list()
+
+
+def oracle_page(series, query: dict) -> dict:
+    """All values, one page: what openValues(...).page(query) must return."""
+    from collections import Counter
+
+    rules = {"page": 100, "max": 2_000_000}
+    basis = query.get("basis") or "stored"
+    counts = Counter(k for k in _keyed(series, basis) if k is not None)
+    search = str(query.get("search") or "")
+    fewest = query.get("sort") == "fewest"
+    offset = max(0, int(query.get("offset") or 0))
+    found = [(v, n) for v, n in counts.items()
+             if (not search or _ascii_lower(search) in _ascii_lower(v)) and (not query.get("once") or n == 1)]
+    found.sort(key=lambda vn: (vn[1] if fewest else -vn[1], vn[0]))
+    result = {
+        "column": series.name, "basis": basis, "search": search, "sort": "fewest" if fewest else "most",
+        "once": bool(query.get("once")), "offset": offset, "pageSize": rules["page"], "matching": len(found),
+        "distinct": len(counts), "onceCount": sum(1 for n in counts.values() if n == 1),
+        "nulls": series.null_count(), "tooMany": len(found) > rules["max"], "values": [],
+    }
+    if not result["tooMany"]:
+        result["values"] = [{**_cut(v), "count": n, "key": v} for v, n in found[offset:offset + rules["page"]]]
+    return result
+
+
+def oracle_groups(series, other, keys: list, basis: str) -> list:
+    """All values grouped by another column: openValues(...).groups(keys, basis, other)."""
+    from collections import Counter
+
+    per = {k: Counter() for k in keys}
+    for k, o in zip(_keyed(series, basis), other.to_list()):
+        if k is not None and k in per:
+            per[k][o] += 1
+    out = []
+    for k in keys:
+        ranked = sorted(per[k].items(), key=lambda on: (-on[1], on[0] is None, on[0] or ""))
+        top = [{**({"value": None} if o is None else _cut(o)), "count": n} for o, n in ranked[:5]]
+        out.append({"key": k, "top": top, "more": len(ranked) - len(top)})
+    return out
+
+
+def compare_values(csv_path: Path, br_list: list, show_values: bool) -> tuple[list[str], int]:
+    import polars as pl
+
+    from backend.app.services.file_profiler import profile_csv
+
+    profile = profile_csv(str(csv_path))
+    df = pl.read_csv(csv_path, separator=profile["delimiter_character"], infer_schema=False,
+                     try_parse_dates=False)
+    problems: list[str] = []
+    for name, query, got in br_list:
+        label = f"{name}.values[{json.dumps(query) if show_values else ','.join(sorted(query))}]"
+        if isinstance(got, dict) and "error" in got:
+            problems.append(f"{label}: browser failed" + (f": {got['error']}" if show_values else ""))
+            continue
+        if "alive" in query or "closed" in query:
+            if got is not ("alive" in query):
+                problems.append(f"{label}: session alive={got}")
+            continue
+        if "groups" in query:
+            want = oracle_groups(df[name], df[query["other"]], query["keys"], query["groups"])
+        else:
+            want = oracle_page(df[name], query)
+        if want != got:
+            if isinstance(want, dict):
+                fields = [f for f in want if want.get(f) != got.get(f)]
+                problems.append(f"{label}: {', '.join(fields)} differ" + (f": {want!r}\n    != {got!r}" if show_values else ""))
+            else:
+                problems.append(f"{label}: groups differ" + (f": {want!r}\n    != {got!r}" if show_values else ""))
+    expected = len(df.columns) * (len(VALUE_QUERIES) + 4)
+    if len(br_list) != expected:
+        problems.append(f"values: {len(br_list)} results, expected {expected}")
+    return problems, len(br_list)
 
 
 def compare_rows(py: dict, br_list: list, show_values: bool) -> list[str]:
@@ -242,13 +375,18 @@ def run(csv_path: Path, args, label: str, drill_path: Path | None = None) -> int
     if drill_path is None:
         py_rows = python_rows(csv_path, py)
         problems += compare_rows(py_rows, result["rows"], args.show_values)
-        checked = f", rows for {len(py_rows)} targets"
+        value_problems, value_checks = compare_values(csv_path, result["values"], args.show_values)
+        problems += value_problems
+        checked = f", rows for {len(py_rows)} targets, all values for {value_checks} queries"
     else:
         # The file changed: the browser refuses Show rows.
         refused = [got for _, _, got in result["rows"] if got.get("error") == FILE_CHANGED]
         if len(refused) != len(result["rows"]):
             problems.append(f"rows: {len(result['rows']) - len(refused)} target(s) not refused as a changed file")
-        checked = f", Show rows refused for {len(refused)} targets"
+        opened = [got for _, q, got in result["values"] if q.get("open")]
+        if len(opened) != len(py) or any(got.get("error") != VALUES_CHANGED for got in opened):
+            problems.append("values: All values not refused as a changed file")
+        checked = f", Show rows refused for {len(refused)} targets, All values for {len(opened)} columns"
     items = sum(len(d["items"]) for d in py.values())
     if problems:
         print(f"{label}: {len(problems)} mismatch(es) over {len(py)} columns, {items} items{checked}")

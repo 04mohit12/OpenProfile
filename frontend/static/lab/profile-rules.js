@@ -754,12 +754,19 @@
   // for one of their values matches the value as stored (Python: STORED_ITEMS).
   const DRILL_STORED_ITEMS = ["length:", "leading_trailing_space", "non_ascii", "line_break",
     "non_breaking_space", "zero_width"];
+  // All values: pages of DRILL_VALUES_PAGE; above DRILL_VALUES_MAX matching
+  // values the list is not shown (a search narrows it); grouped by another
+  // column, the top DRILL_GROUP_TOP values of that column per value.
+  const DRILL_VALUES_PAGE = 100;
+  const DRILL_VALUES_MAX = 2000000;
+  const DRILL_GROUP_TOP = 5;
   function drillValueBasis(item) {
     return DRILL_STORED_ITEMS.some((p) => String(item).startsWith(p)) ? "stored" : "trimmed";
   }
 
   const api = {
     DRILL_VALUE_LIMIT, DRILL_VALUE_MAX_CHARS, DRILL_ROWS_LIMIT, DRILL_STORED_ITEMS, drillValueBasis,
+    DRILL_VALUES_PAGE, DRILL_VALUES_MAX, DRILL_GROUP_TOP,
     WHITESPACE_CHARS, MAIN_PATTERN_SHARE, mainPattern, leadingEmptyLines, isIdentifierName, isCodeName, isDateName, isFlagName,
     FLAG_PAIRS, FLAG_VALUE_SHARE, FLAG_MAX_DISTINCT, FLAG_OTHER_VALUE_LIMIT, compactName, hasHint,
     POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS, PLACEHOLDER_VALUES, CHARACTER_CHECK_TYPES,

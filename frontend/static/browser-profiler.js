@@ -1079,7 +1079,9 @@ async function profile(file, chosenDelimiter = "auto", onStatus = () => {}, opti
 // Opens the file as profile() reads it: delimiter and header decided here,
 // every column VARCHAR. readCsv(names, strict, extra) is the read_csv() call.
 // The caller closes conn and drops input.csv (closeCsv).
+let opens = 0;   // files opened so far: a session is gone once another opens
 async function openCsv(file, chosenDelimiter) {
+  opens += 1;
   const head = (await file.slice(0, 64 * 1024).text()).replace(/^\ufeff/, "");
   const records = firstRecords(head);
   if (!records.length) throw new Error("The file is empty.");
@@ -1106,6 +1108,28 @@ async function openCsv(file, chosenDelimiter) {
 async function closeCsv({ engine, conn }) {
   await conn.close();
   await engine.dropFile("input.csv").catch(() => {});
+}
+
+// A file kept open for several queries (All values): { conn, columns,
+// readCsv, alive(), close() }. Its temp tables live until close(). alive()
+// turns false once the engine is restarted or cancelled, or another file is
+// opened (which replaces input.csv): then open it again.
+async function openSession(file, chosenDelimiter) {
+  cancelled = false;
+  const opened = await openCsv(file, chosenDelimiter);
+  const engine = opened.engine;
+  const mine = opens;
+  let closed = false;
+  const alive = () => !closed && db === engine && opens === mine;
+  return {
+    ...opened,
+    alive,
+    close: async () => {
+      const open = alive();
+      closed = true;
+      if (open) await closeCsv(opened).catch(() => {});
+    },
+  };
 }
 
 // Runs work({ conn, columns, readCsv }) on the file opened as profile() opens
@@ -1365,4 +1389,4 @@ const profileSql = Object.freeze({
   defineMacros, inferType, temporalPartsSql,
 });
 
-export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile, withCsv, profileSql };
+export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile, withCsv, openSession, profileSql };

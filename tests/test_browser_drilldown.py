@@ -33,7 +33,7 @@ def test_drilldown_module_is_ascii_only():
 
 def test_drilldown_runs_in_a_fresh_engine_on_the_profiler_reader():
     js = source()
-    assert 'import { restartEngine, withCsv, profileSql as S } from "/static/browser-profiler.js";' in js
+    assert 'import { restartEngine, withCsv, openSession, profileSql as S } from "/static/browser-profiler.js";' in js
     run = js.split("async function drillColumn(", 1)[1]
     assert run.index("await restartEngine();") < run.index("withCsv(")
 
@@ -45,7 +45,7 @@ def test_profiler_exports_the_rules_the_drilldown_uses():
                  "EMAIL_SHAPE", "DECIMAL_VALUE", "MASK_SQL", "PLACEHOLDER_VALUES", "DUMMY_DAYS",
                  "localToday", "defineMacros", "inferType", "temporalPartsSql"]:
         assert name in exported, name
-    assert "withCsv, profileSql };" in js
+    assert "withCsv, openSession, profileSql };" in js
     # The profile's date statistics use the same date parsing.
     assert "const sql = temporalPartsSql(inferred.format);" in js
 
@@ -90,7 +90,7 @@ def rows_source():
 
 def test_show_rows_is_exported_and_uses_the_shared_limit():
     js = source()
-    assert "export { drillColumn, showRows };" in js
+    assert "export { drillColumn, showRows, openValues };" in js
     body = rows_source()
     assert "R.DRILL_ROWS_LIMIT" in js
     assert "= 1000" not in body and "LIMIT 100" not in body and "1001" not in body
@@ -140,3 +140,53 @@ def test_rows_are_not_stored_or_downloaded():
     for word in ["localStorage", "sessionStorage", "indexedDB", "download", "createObjectURL", "Blob("]:
         assert word not in js, word
 
+
+# --------------------------------------------------------------- All values
+
+def values_source():
+    js = source()
+    return js[js.index("// ---- All values"):js.index("// ---- End of all values")]
+
+
+def test_all_values_is_exported_and_keeps_its_table_on_an_open_connection():
+    js = source()
+    assert "export { drillColumn, showRows, openValues };" in js
+    body = values_source()
+    assert "await restartEngine();" in body and "openSession(" in body
+    assert body.index("await restartEngine();") < body.index("openSession(")
+    # The distinct values stay in temp tables of the session until close().
+    assert "CREATE OR REPLACE TEMP TABLE avt" in body
+    assert "close: () => session.close()" in body
+    assert "alive: () => session.alive()" in body
+
+
+def test_profiler_opens_a_session_that_knows_when_it_is_gone():
+    js = PROFILER.read_text(encoding="utf-8")
+    assert "async function openSession(" in js
+    session = js[js.index("async function openSession("):]
+    session = session[:session.index("\n}\n")]
+    assert "db === engine" in session and "opens === mine" in session
+    assert "openSession," in js[js.rindex("export {"):]
+
+
+def test_all_values_uses_the_shared_limits_and_ascii_case():
+    body = values_source()
+    for name in ("R.DRILL_VALUES_PAGE", "R.DRILL_VALUES_MAX", "R.DRILL_GROUP_TOP"):
+        assert name in body, name
+    assert "LIMIT 100" not in body and "2000000" not in body
+    # Case is ignored for A-Z only, the same in Python (tools/compare_drilldown.py).
+    assert "translate(" in body and "ABCDEFGHIJKLMNOPQRSTUVWXYZ" in body
+    # Ties by value, byte order, as Polars sorts.
+    assert "n DESC, val ASC" in body and "n ASC, val ASC" in body
+
+
+def test_all_values_refuses_a_changed_file():
+    body = values_source()
+    assert "totals.rows !== totalRows" in body and "VALUES_CHANGED" in body
+    assert 'const VALUES_CHANGED = "The file has changed since it was profiled. Profile it again to see values.";' in source()
+
+
+def test_all_values_is_not_stored_or_downloaded():
+    body = values_source()
+    for word in ("localStorage", "sessionStorage", "indexedDB", "download", "createObjectURL", "Blob("):
+        assert word not in body, word

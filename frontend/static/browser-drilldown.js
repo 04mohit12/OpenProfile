@@ -16,7 +16,7 @@
 // item's values are collected with the same conditions, then the file is
 // read once more and stops after R.DRILL_ROWS_LIMIT rows. Python twin:
 // rows_for in drilldown.py. Nothing is stored or saved as a file.
-import { restartEngine, withCsv, profileSql as S } from "/static/browser-profiler.js";
+import { restartEngine, withCsv, openSession, profileSql as S } from "/static/browser-profiler.js";
 
 const R = S.R;
 const LIMIT = R.DRILL_VALUE_LIMIT;
@@ -376,4 +376,114 @@ async function showRows(file, delimiter, column, target, onStatus = () => {}, op
   });
 }
 
-export { drillColumn, showRows };
+// ---- All values
+// Every distinct value of one column, as stored or trimmed, kept in temp
+// tables of an open session while the panel lists them (nothing is stored or
+// saved as a file). tools/compare_drilldown.py checks every page against a
+// Polars oracle. Case is ignored for A-Z only, the same there.
+const VALUES_CHANGED = "The file has changed since it was profiled. Profile it again to see values.";
+const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const fold = (x) => `translate(${x}, '${UPPER}', '${UPPER.toLowerCase()}')`;
+const foldText = (text) => String(text).replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+
+function cutValue(value) {
+  const chars = Array.from(value);
+  return chars.length > MAX_CHARS ? { value: chars.slice(0, MAX_CHARS).join(""), truncated: true } : { value };
+}
+
+// file, delimiter and column as for drillColumn; options.totalRows: the
+// profile's row count (a file with another count is refused). Returns a
+// handle: page(query), groups(values, basis, other), alive(), close().
+async function openValues(file, delimiter, column, onStatus = () => {}, options = {}) {
+  const totalRows = Number(options.totalRows);
+  if (!Number.isInteger(totalRows) || totalRows < 0) throw new Error("All values need the profile's row count.");
+  onStatus("Starting the engine...");
+  await restartEngine();
+  const session = await openSession(file, delimiter);
+  const { conn, columns, readCsv } = session;
+  let strict;
+  let stats;
+  try {
+    if (!columns.includes(column.name)) throw notInFile();
+    onStatus("Reading the column...");
+    const totals = await groupColumn(conn, column, columns, readCsv);
+    if (totals.rows !== totalRows) throw new Error(VALUES_CHANGED);
+    strict = totals.strict;
+    onStatus("Listing the values...");
+    await conn.query(`CREATE OR REPLACE TEMP TABLE avt AS
+      SELECT trim(val, ${S.WS}) AS val, sum(n)::BIGINT AS n FROM g WHERE val IS NOT NULL GROUP BY 1`);
+    const [s] = await rowsOf(conn, `SELECT
+      (SELECT count(*) FROM g WHERE val IS NOT NULL) AS ds, (SELECT count(*) FROM g WHERE val IS NOT NULL AND n = 1) AS os,
+      (SELECT count(*) FROM avt) AS dt, (SELECT count(*) FROM avt WHERE n = 1) AS ot`);
+    stats = {
+      stored: { distinct: Number(s.ds), once: Number(s.os) },
+      trimmed: { distinct: Number(s.dt), once: Number(s.ot) },
+    };
+  } catch (error) {
+    await session.close();
+    throw error;
+  }
+  const nulls = totalRows - 0;
+  const [nullRow] = await rowsOf(conn, "SELECT coalesce(sum(n), 0) AS n FROM g WHERE val IS NULL");
+  const nullCount = Number(nullRow.n);
+  const tableOf = (basis) => {
+    if (basis !== "stored" && basis !== "trimmed") throw new Error("basis must be 'trimmed' or 'stored'.");
+    return basis === "trimmed" ? "avt" : "g";
+  };
+
+  // query: { basis, search, sort: "most" | "fewest", once, offset }.
+  async function page(query = {}) {
+    const basis = query.basis || "stored";
+    const table = tableOf(basis);
+    const where = ["val IS NOT NULL"];
+    const search = query.search ? String(query.search) : "";
+    if (search) where.push(`contains(${fold("val")}, ${S.sqlString(foldText(search))})`);
+    if (query.once) where.push("n = 1");
+    const order = query.sort === "fewest" ? "n ASC, val ASC" : "n DESC, val ASC";
+    const offset = Math.max(0, Math.floor(Number(query.offset) || 0));
+    const [m] = await rowsOf(conn, `SELECT count(*) AS k FROM ${table} WHERE ${where.join(" AND ")}`);
+    const matching = Number(m.k);
+    const result = {
+      column: column.name, basis, search, sort: query.sort === "fewest" ? "fewest" : "most",
+      once: Boolean(query.once), offset, pageSize: R.DRILL_VALUES_PAGE, matching,
+      distinct: stats[basis].distinct, onceCount: stats[basis].once, nulls: nullCount,
+      tooMany: matching > R.DRILL_VALUES_MAX, values: [],
+    };
+    if (result.tooMany) return result;
+    const found = await rowsOf(conn, `SELECT ${S.keepLeadingBom("val")} AS val, n FROM ${table} WHERE ${where.join(" AND ")}
+      ORDER BY ${order} LIMIT ${R.DRILL_VALUES_PAGE} OFFSET ${offset}`);
+    result.values = found.map((r) => ({ ...cutValue(r.val), count: Number(r.n), key: r.val }));
+    return result;
+  }
+
+  // For each value (its key), the top values of another column in its rows.
+  async function groups(values, basis, other) {
+    tableOf(basis);
+    if (!columns.includes(other)) throw notInFile();
+    if (!values.length) return [];
+    const x = S.sqlIdent(column.name);
+    const key = basis === "trimmed" ? `trim(${x}, ${S.WS})` : x;
+    await conn.query("CREATE OR REPLACE TEMP TABLE pk (v VARCHAR)");
+    await conn.query(`INSERT INTO pk SELECT unnest([${values.map(S.sqlString).join(", ")}]::VARCHAR[])`);
+    const found = await rowsOf(conn, `SELECT ${S.keepLeadingBom("k")} AS k, o, n, rank_in, others FROM (
+        SELECT k, o, n, row_number() OVER (PARTITION BY k ORDER BY n DESC, o ASC NULLS LAST) AS rank_in,
+          count(*) OVER (PARTITION BY k) AS others
+        FROM (SELECT ${key} AS k, ${S.keepLeadingBom(S.sqlIdent(other))} AS o, count(*)::BIGINT AS n
+          FROM ${readCsv(columns, strict)} WHERE ${x} IS NOT NULL AND ${key} IN (SELECT v FROM pk) GROUP BY 1, 2))
+      WHERE rank_in <= ${R.DRILL_GROUP_TOP} ORDER BY k, rank_in`);
+    await conn.query("DROP TABLE IF EXISTS pk");
+    const byKey = new Map(values.map((v) => [v, { top: [], more: 0 }]));
+    found.forEach((r) => {
+      const entry = byKey.get(r.k);
+      if (!entry) return;
+      entry.top.push({ ...(r.o === null || r.o === undefined ? { value: null } : cutValue(r.o)), count: Number(r.n) });
+      entry.more = Number(r.others) - entry.top.length;
+    });
+    return values.map((v) => ({ key: v, ...byKey.get(v) }));
+  }
+
+  return { column: column.name, columns, page, groups, alive: () => session.alive(), close: () => session.close() };
+}
+// ---- End of all values
+
+export { drillColumn, showRows, openValues };
