@@ -180,6 +180,18 @@ def drilldown_excel(file_path: str, sheet_name: str, column: str) -> dict:
     return drilldown_column(series, column_profile)
 
 
+def rows_excel(file_path: str, sheet_name: str, column: str, target: dict) -> dict:
+    """Show rows for one worksheet column: the column's profile on its own
+    (as drilldown_excel), then the rows behind the item or value."""
+    from backend.app.core.drilldown import rows_for
+
+    df = read_excel_sheet(file_path, sheet_name)
+    if column not in df.columns:
+        raise ValueError(f"Column '{column}' was not found in worksheet '{sheet_name}'.")
+    column_profile = profile_dataframe(df[column].to_frame())["columns"][0]
+    return rows_for(df, column_profile, target)
+
+
 def read_excel_sheet(file_path: str, sheet_name: str | None = None) -> pl.DataFrame:
     """One worksheet as text columns, as Excel shows the values."""
 

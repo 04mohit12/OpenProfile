@@ -11,6 +11,11 @@ Result: {"column", "rows", "limit", "items": {item_id: {"count", "distinct",
 "values": [{"value", "count"}...]}}}. Items with a count of 0 are left out.
 Values: count descending, then value; at most DRILL_VALUE_LIMIT, each cut at
 DRILL_VALUE_MAX_CHARS characters (marked "truncated": true).
+
+rows_for (Show rows) lists the rows behind one item or one value: up to
+ROWS_LIMIT rows in file order, numbered from 1, the drilled column first.
+An item's rows are the rows whose value the item lists in full (the same
+conditions), so their number equals the item's count.
 """
 from __future__ import annotations
 
@@ -23,6 +28,7 @@ from backend.app.core import profiler as P
 
 DRILL_VALUE_LIMIT = 20
 DRILL_VALUE_MAX_CHARS = 200
+ROWS_LIMIT = 1000
 
 EMAIL_VALID = r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"
 PHONE_VALID = r"^\+?[0-9]{7,15}$"
@@ -43,10 +49,22 @@ def _mask(value: pl.Expr) -> pl.Expr:
     )
 
 
+class _Hits(dict):
+    """In place of the items dict: keeps every value of one item instead
+    (trimmed values, and values as stored), for Show rows."""
+
+    def __init__(self, want: str):
+        super().__init__()
+        self.want = want
+        self.trimmed: set[str] = set()
+        self.stored: set[str] = set()
+
+
 def _collect(frame: pl.DataFrame, item_exprs: list[pl.Expr], items: dict[str, Any],
-             extra: tuple[str, ...] = ()) -> None:
+             extra: tuple[str, ...] = (), basis: str = "trimmed") -> None:
     """Group the distinct values of frame (columns v, n) by every item id
-    the expressions give (null = not in that item)."""
+    the expressions give (null = not in that item). basis: what v is,
+    "trimmed" or "stored"."""
     if not item_exprs or frame.height == 0:
         return
     tagged = (
@@ -55,6 +73,10 @@ def _collect(frame: pl.DataFrame, item_exprs: list[pl.Expr], items: dict[str, An
         .drop_nulls("item")
     )
     if tagged.height == 0:
+        return
+    if isinstance(items, _Hits):
+        found = tagged.filter(pl.col("item") == items.want)["v"].to_list()
+        (items.stored if basis == "stored" else items.trimmed).update(found)
         return
     grouped = (
         tagged.sort(["n", "v"], descending=[True, False])
@@ -193,7 +215,7 @@ def _stored_items(g: pl.DataFrame, column: dict[str, Any], items: dict[str, Any]
                          ("zero_width", P.ZERO_WIDTH_PATTERN)):
         if column.get(key + "_count"):
             exprs.append(pl.when(v.str.contains(pattern)).then(_id(key)))
-    _collect(g, exprs, items)
+    _collect(g, exprs, items, basis="stored")
 
 
 def drilldown_column(series: pl.Series, column: dict[str, Any], today: date | None = None) -> dict[str, Any]:
@@ -204,13 +226,17 @@ def drilldown_column(series: pl.Series, column: dict[str, Any], today: date | No
         "limit": DRILL_VALUE_LIMIT,
         "items": {},
     }
+    _fill(series, column, today or date.today(), result["items"])
+    return result
+
+
+def _fill(series: pl.Series, column: dict[str, Any], today: date, items: dict[str, Any]) -> None:
     if series.dtype != pl.String:
-        return result
+        return
     non_null = series.drop_nulls()
     if len(non_null) == 0:
-        return result
+        return
 
-    items: dict[str, Any] = result["items"]
     g = (
         non_null.rename("v").value_counts(name="n")
         .with_columns(pl.col("v").str.strip_chars().alias("t"))
@@ -224,9 +250,68 @@ def drilldown_column(series: pl.Series, column: dict[str, Any], today: date | No
     )
     if u.height:
         _trimmed_items(u, trimmed, column, items)
-        _date_items(u, trimmed, column, today or date.today(), items)
+        _date_items(u, trimmed, column, today, items)
     _stored_items(g, column, items)
-    return result
+
+
+def rows_for(df: pl.DataFrame, column: dict[str, Any], target: dict[str, Any],
+             today: date | None = None, limit: int = ROWS_LIMIT) -> dict[str, Any]:
+    """Show rows: the rows of df behind one target of one column.
+
+    target: {"item": id} for a drill-down item, "null" (no value) or
+    "blank" (only spaces); or {"value": text, "basis": "trimmed"|"stored"}
+    for the rows with one value. Result: {"column", "columns" (the drilled
+    column first, then the others in file order), "rows": [{"row", "values",
+    "cut" (indexes of cells cut at DRILL_VALUE_MAX_CHARS, only if any)}],
+    "limit", "more" (more rows than listed)}.
+    """
+    name = column.get("name")
+    if name not in df.columns:
+        raise ValueError(f"Column '{name}' was not found.")
+    text = df.select(pl.all().cast(pl.String))
+    stored = pl.col(name)
+    trimmed = stored.str.strip_chars()
+    item, value = target.get("item"), target.get("value")
+    if value is not None:
+        if target.get("basis") == "trimmed":
+            condition = trimmed == value
+        elif target.get("basis") == "stored":
+            condition = stored == value
+        else:
+            raise ValueError("basis must be 'trimmed' or 'stored'.")
+    elif item == "null":
+        condition = stored.is_null()
+    elif item == "blank":
+        condition = stored.is_not_null() & (trimmed == "")
+    elif item:
+        hits = _Hits(item)
+        _fill(text[name], column, today or date.today(), hits)
+        condition = (
+            (trimmed != "") & trimmed.is_in(sorted(hits.trimmed))
+        ) | stored.is_in(sorted(hits.stored))
+    else:
+        raise ValueError("Give an item or a value.")
+
+    order = [name] + [c for c in df.columns if c != name]
+    found = (
+        text.with_row_index("__openprofile_row__", offset=1)
+        .filter(condition.fill_null(False))
+        .head(limit + 1)
+    )
+    rows = []
+    for record in found.head(limit).select("__openprofile_row__", *order).iter_rows():
+        values, cut = [], []
+        for index, cell in enumerate(record[1:]):
+            if cell is not None and len(cell) > DRILL_VALUE_MAX_CHARS:
+                cell = cell[:DRILL_VALUE_MAX_CHARS]
+                cut.append(index)
+            values.append(cell)
+        row: dict[str, Any] = {"row": int(record[0]), "values": values}
+        if cut:
+            row["cut"] = cut
+        rows.append(row)
+    return {"column": name, "columns": order, "rows": rows, "limit": limit,
+            "more": found.height > limit}
 
 
 def expected_item_counts(column: dict[str, Any]) -> list[tuple[tuple[str, ...], int]]:

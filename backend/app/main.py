@@ -22,7 +22,7 @@ from backend.app.services import auth_service
 from backend.app.services.delimiter_detector import (
     detect_delimiter_from_file,
 )
-from backend.app.services.file_profiler import drilldown_excel, profile_csv, profile_excel
+from backend.app.services.file_profiler import drilldown_excel, profile_csv, profile_excel, rows_excel
 from backend.app.core.profiler import profile_dataframe
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").strip().lower() == "true"
 
@@ -813,6 +813,78 @@ async def drilldown_excel_column(
         raise HTTPException(
             status_code=400,
             detail=f"Unable to read values from the worksheet: {exc}",
+        ) from exc
+
+    finally:
+        await file.close()
+        delete_stored_source(source_id)
+
+
+@app.post("/api/v1/excel/rows")
+async def rows_excel_column(
+    file: UploadFile = File(...),
+    sheet_name: str = Form(...),
+    column: str = Form(...),
+    item: str | None = Form(None),
+    value: str | None = Form(None),
+    basis: str | None = Form(None),
+    email: str = Depends(get_authenticated_email),
+):
+    """Show rows: up to 1,000 rows behind one item or value of one column,
+    from a workbook sent again on an explicit click. The workbook is
+    deleted right afterwards, whether it succeeded or not."""
+
+    if not file.filename or Path(file.filename).suffix.lower() not in {".xlsx", ".xls"}:
+        await file.close()
+        raise HTTPException(status_code=400, detail="Please send an .xlsx or .xls file.")
+    if value is not None:
+        target = {"value": value, "basis": basis}
+    elif item:
+        target = {"item": item}
+    else:
+        await file.close()
+        raise HTTPException(status_code=400, detail="Give an item or a value.")
+
+    extension = Path(file.filename).suffix.lower()
+    source_id = str(uuid.uuid4())
+
+    try:
+        STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        source_path = STORAGE_DIR / f"{source_id}{extension}"
+        limit = excel_upload_limit()
+
+        with source_path.open("wb") as destination:
+            await save_upload(
+                file,
+                destination,
+                limit=limit,
+                too_large_detail=(
+                    "This workbook is too large for the server "
+                    f"(limit {megabytes_label(limit)} MB). "
+                    "Save it as CSV to see rows in the browser."
+                ),
+            )
+
+        started = time.perf_counter()
+        result = await run_in_threadpool(
+            rows_excel, str(source_path), sheet_name, column, target
+        )
+        result["seconds"] = round(time.perf_counter() - started, 2)
+
+        return {
+            "filename": Path(file.filename).name,
+            "sheet_name": sheet_name,
+            "column": column,
+            "rows": result,
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unable to read rows from the worksheet: {exc}",
         ) from exc
 
     finally:
