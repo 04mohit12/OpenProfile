@@ -132,15 +132,21 @@ def _trimmed_items(u: pl.DataFrame, trimmed: pl.Series, column: dict[str, Any],
     if column.get("numeric_invalid_count") is not None:
         numbers = trimmed.cast(pl.Float64, strict=False)
         finite = numbers.filter(numbers.is_finite())
-        q1 = float(finite.quantile(0.25, interpolation="linear"))
-        q3 = float(finite.quantile(0.75, interpolation="linear"))
-        low, high = q1 - 1.5 * (q3 - q1), q3 + 1.5 * (q3 - q1)
         x = v.cast(pl.Float64, strict=False)
-        exprs.append(
-            pl.when(x.is_null() | ~x.is_finite()).then(_id("numeric_invalid"))
-            .when(x < low).then(_id("outlier_low"))
-            .when(x > high).then(_id("outlier_high"))
-        )
+        not_number = x.is_null() | ~x.is_finite()
+        if len(finite) == 0:
+            # The file changed since it was profiled: no number is left, so
+            # there are no quartiles and no outliers (browser: the same).
+            exprs.append(pl.when(not_number).then(_id("numeric_invalid")))
+        else:
+            q1 = float(finite.quantile(0.25, interpolation="linear"))
+            q3 = float(finite.quantile(0.75, interpolation="linear"))
+            low, high = q1 - 1.5 * (q3 - q1), q3 + 1.5 * (q3 - q1)
+            exprs.append(
+                pl.when(not_number).then(_id("numeric_invalid"))
+                .when(x < low).then(_id("outlier_low"))
+                .when(x > high).then(_id("outlier_high"))
+            )
 
     if column.get("flag_pair"):
         exprs.append(pl.when(~upper.is_in(column["flag_pair"].split("/"))).then(_id("flag_other")))

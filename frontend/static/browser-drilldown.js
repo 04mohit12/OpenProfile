@@ -122,11 +122,16 @@ async function trimmedItems(conn, column, items) {
   }
   if (column.numeric_invalid_count !== null && column.numeric_invalid_count !== undefined) {
     const q = await exactQuartiles(conn);
+    const notNumber = `NOT coalesce(isfinite(${S.DECIMAL_VALUE}), false)`;
     if (q) {
       const iqr = q.q3 - q.q1;
-      whens.push(`CASE WHEN NOT coalesce(isfinite(${S.DECIMAL_VALUE}), false) THEN 'numeric_invalid'
+      whens.push(`CASE WHEN ${notNumber} THEN 'numeric_invalid'
         WHEN ${S.DECIMAL_VALUE} < ${q.q1 - 1.5 * iqr} THEN 'outlier_low'
         WHEN ${S.DECIMAL_VALUE} > ${q.q3 + 1.5 * iqr} THEN 'outlier_high' END`);
+    } else {
+      // The file changed since it was profiled: no number is left, so there
+      // are no quartiles and no outliers (Python: the same).
+      whens.push(`CASE WHEN ${notNumber} THEN 'numeric_invalid' END`);
     }
   }
   if (column.flag_pair) {

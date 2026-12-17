@@ -68,3 +68,13 @@ def test_values_are_read_back_with_a_leading_bom_kept():
     js = source()
     assert "S.keepLeadingBom(\"v\")" in js
     assert "S.keepLeadingBom(\"mask\")" in js
+
+
+def test_no_number_left_gives_numeric_invalid_without_outliers():
+    """As Python: a numeric column whose file changed so that no number is
+    left still lists its values as numeric_invalid (no quartiles)."""
+    js = source()
+    numeric = js.split("if (column.numeric_invalid_count !== null", 1)[1].split("if (column.flag_pair)", 1)[0]
+    no_quartiles = numeric.split("} else {", 1)[1]
+    assert "THEN 'numeric_invalid' END" in no_quartiles
+    assert "'outlier_" not in no_quartiles

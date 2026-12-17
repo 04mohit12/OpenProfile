@@ -251,3 +251,21 @@ def test_line_break_inside_a_quoted_address(tmp_path, line_ending):
         ('Block "C", Sector 5\nNoida', 7),
         ("Door 7\r\nAnna Nagar", 7),
     )
+
+
+def test_numeric_column_with_no_valid_numbers_left():
+    """Profiled as numbers, but the file changed (Excel sent again, CSV
+    edited): no finite number is left, so there are no quartiles. Every
+    value is numeric_invalid and nothing is an outlier, as in the browser.
+    tools/compare_drilldown.py --changed checks the browser on the same case.
+    """
+    profiled = pl.DataFrame({"amount": ["10", "12", "15", "1000", "11"]})
+    column = profile_dataframe(profiled)["columns"][0]
+    assert column["numeric_invalid_count"] == 0
+    assert column["numeric_outlier_count"] == 1
+
+    changed = pl.Series("amount", ["n/a", "inf", " n/a", "  ", None])
+    result = drilldown_column(changed, column, today=TODAY)
+    assert result["items"]["numeric_invalid"] == _item(3, 2, ("n/a", 2), ("inf", 1))
+    assert "outlier_low" not in result["items"]
+    assert "outlier_high" not in result["items"]
