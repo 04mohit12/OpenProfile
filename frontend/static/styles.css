@@ -809,3 +809,9 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 .dd-changed strong { color: var(--warn); }
 .dd-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
 .dd-progress { display: block; width: 100%; }
+/* Show rows: the drilled column first, highlighted; (null) muted. */
+.dd-table th.dd-drilled { background: var(--accent-bg); color: var(--text); }
+.dd-table td.dd-drilled { background: var(--accent-bg); color: var(--text); }
+.dd-none { color: var(--muted); font-family: var(--font-ui); font-style: italic; }
+.dd-table td.dd-act { width: 1%; white-space: nowrap; }
+.dd-rows-table td.val { min-width: 6em; }

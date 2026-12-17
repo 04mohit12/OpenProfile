@@ -65,8 +65,13 @@
     host.append(h);
   }
 
-  // The values table: value (hidden spaces shown), rows and share of the count.
-  function table(doc, values, total) {
+  function rowsLimit() {
+    return (root.OpenProfileRules && root.OpenProfileRules.DRILL_ROWS_LIMIT) || 1000;
+  }
+
+  // The values table: value (hidden spaces shown), rows and share of the count;
+  // with onRows, a Rows button per value (not for a value cut at 200 characters).
+  function table(doc, values, total, onRows) {
     const show = root.OpenProfileDisplay ? root.OpenProfileDisplay.showSpaces : (v) => ({ text: String(v), flagged: false });
     let flagged = false;
     const wrap = node(doc, "div", "dd-scroll");
@@ -74,6 +79,7 @@
     const thead = node(doc, "thead");
     const hr = node(doc, "tr");
     hr.append(node(doc, "th", "", "Value"), node(doc, "th", "num", "Rows"));
+    if (onRows) hr.append(node(doc, "th", "", ""));
     thead.append(hr);
     const body = node(doc, "tbody");
     values.forEach((item) => {
@@ -88,6 +94,15 @@
       if (item.truncated) val.append(node(doc, "small", "dd-cut", "cut at 200 characters"));
       const num = node(doc, "td", "num", `${fmt(item.count)} \u00b7 ${share(item.count, total)}`);
       tr.append(val, num);
+      if (onRows) {
+        const act = node(doc, "td", "dd-act");
+        if (!item.truncated) {
+          const b = button(doc, "Rows", "button-secondary dd-rows", () => onRows(item));
+          b.setAttribute("aria-label", `Show the rows with ${shown.text}`);
+          act.append(b);
+        }
+        tr.append(act);
+      }
       body.append(tr);
     });
     t.append(thead, body);
@@ -95,7 +110,48 @@
     return { wrap, flagged };
   }
 
-  // view: { kind, label, and fields per kind } - see each case. actions: { close, cancel, send }.
+  // The rows table: row number, then the drilled column (highlighted), then
+  // the other columns. Cells are shown, never saved.
+  function rowsTable(doc, result) {
+    const show = root.OpenProfileDisplay ? root.OpenProfileDisplay.showSpaces : (v) => ({ text: String(v), flagged: false });
+    let flagged = false;
+    const wrap = node(doc, "div", "dd-scroll");
+    const t = node(doc, "table", "dd-table dd-rows-table");
+    const thead = node(doc, "thead");
+    const hr = node(doc, "tr");
+    hr.append(node(doc, "th", "num", "Row"));
+    result.columns.forEach((name, i) => hr.append(node(doc, "th", i === 0 ? "dd-drilled" : "", name)));
+    thead.append(hr);
+    const body = node(doc, "tbody");
+    result.rows.forEach((row) => {
+      const tr = node(doc, "tr");
+      tr.append(node(doc, "td", "num", fmt(row.row)));
+      const cut = row.cut || [];
+      row.values.forEach((value, i) => {
+        const td = node(doc, "td", i === 0 ? "val dd-drilled" : "val");
+        if (value === null || value === undefined) {
+          td.append(node(doc, "span", "dd-none", "(null)"));
+        } else {
+          const shown = show(value);
+          if (shown.flagged) { flagged = true; td.title = shown.note; }
+          td.append(node(doc, "span", "", shown.text));
+        }
+        if (cut.includes(i)) td.append(node(doc, "small", "dd-cut", "cut at 200 characters"));
+        tr.append(td);
+      });
+      body.append(tr);
+    });
+    t.append(thead, body);
+    wrap.append(t);
+    return { wrap, flagged };
+  }
+
+  // view: { kind, label, and fields per kind } - see each case.
+  // actions: { close, cancel, send, rows, back }; actions.back.label
+  // names the back button (default "Back to values").
+  function backButton(doc, back) {
+    return button(doc, back.label || "Back to values", "button-secondary", back);
+  }
   function render(doc, host, view, actions = {}) {
     host.replaceChildren();
     host.classList.remove("hidden");
@@ -104,8 +160,9 @@
     const parts = {};
 
     if (view.kind === "running") {
-      host.append(node(doc, "p", "dd-sub",
-        "Reading the file again for the values behind this count. Nothing is stored."));
+      let reading = "the values behind this count";
+      if (view.rows) reading = "the rows behind this count";
+      host.append(node(doc, "p", "dd-sub", `Reading the file again for ${reading}. Nothing is stored.`));
       const progress = node(doc, "progress", "dd-progress");
       host.append(progress);
       parts.status = node(doc, "p", "dd-status", view.status || "Loading the engine");
@@ -117,6 +174,10 @@
     }
 
     if (view.kind === "saved") {
+      if (view.rows) {
+        host.append(node(doc, "div", "dd-withheld", "Rows need the file. Profile it again to see them."));
+        return parts;
+      }
       host.append(node(doc, "div", "dd-withheld",
         "Counts only: this saved profile keeps no values. Open the file again to see values behind this count."));
       return parts;
@@ -135,14 +196,31 @@
       return parts;
     }
 
+    if (view.kind === "excel-rows") {
+      host.append(node(doc, "div", "dd-withheld",
+        `Rows of an Excel file are read on the server: the workbook ${view.filename} (${sizeText(view.size)}) ` +
+        `is sent again and deleted right after. Up to ${fmt(rowsLimit())} rows are sent back. ${EXCEL_NOTE}`));
+      const acts = node(doc, "div", "dd-actions");
+      acts.append(button(doc, "Send and show rows", "button-primary", actions.send),
+        button(doc, "Cancel", "button-secondary", actions.back || close));
+      host.append(acts);
+      return parts;
+    }
+
     if (view.kind === "excel-missing") {
+      if (view.rows) {
+        host.append(node(doc, "div", "dd-withheld", `The page no longer holds the workbook. Pick the workbook again to see rows. ${EXCEL_NOTE}`));
+        return parts;
+      }
       host.append(node(doc, "div", "dd-withheld",
         `The page no longer holds the workbook. Pick the workbook again and profile it to see values. ${EXCEL_NOTE}`));
       return parts;
     }
 
     if (view.kind === "no-file") {
-      host.append(node(doc, "div", "dd-withheld", "Open the file again to see values behind this count."));
+      host.append(node(doc, "div", "dd-withheld", view.rows
+        ? "Open the file again to see rows behind this count."
+        : "Open the file again to see values behind this count."));
       return parts;
     }
 
@@ -158,7 +236,43 @@
     }
 
     if (view.kind === "error") {
-      host.append(node(doc, "p", "dd-sub warn-text", `Could not read the values: ${view.message}`));
+      host.append(node(doc, "p", "dd-sub warn-text", `Could not read the ${view.rows ? "rows" : "values"}: ${view.message}`));
+      if (actions.back) {
+        const acts = node(doc, "div", "dd-actions");
+        acts.append(backButton(doc, actions.back));
+        host.append(acts);
+      }
+      return parts;
+    }
+
+    // kind "rows": { result: {columns, rows, limit, more}, total (rows behind the count, if known) }
+    if (view.kind === "rows") {
+      const result = view.result;
+      const shownRows = result.rows.length;
+      const total = Number.isFinite(view.total) ? view.total : null;
+      let caption;
+      if (result.more) {
+        caption = total !== null && total > shownRows
+          ? `${fmt(shownRows)} of ${fmt(total)} rows (the first ${fmt(shownRows)} in the file)`
+          : `The first ${fmt(shownRows)} rows in the file`;
+      } else {
+        caption = shownRows ? `All ${fmt(shownRows)} row${shownRows === 1 ? "" : "s"}` : "No rows match now.";
+      }
+      host.append(node(doc, "p", "dd-sub", `${caption}. Shown here only: nothing is stored or saved.`));
+      if (total !== null && !result.more && shownRows !== total) {
+        host.append(node(doc, "div", "dd-withheld dd-changed",
+          `The count was ${fmt(total)} when profiled. The file may have changed: profile it again to be sure.`));
+      }
+      if (shownRows) {
+        const built = rowsTable(doc, result);
+        host.append(built.wrap);
+        if (built.flagged) host.append(node(doc, "p", "dd-legend", LEGEND));
+      }
+      if (actions.back) {
+        const acts = node(doc, "div", "dd-actions");
+        acts.append(backButton(doc, actions.back));
+        host.append(acts);
+      }
       return parts;
     }
 
@@ -177,11 +291,17 @@
     }
     host.append(node(doc, "p", "dd-sub",
       `${fmt(item.count)} row${item.count === 1 ? "" : "s"}, ${fmt(item.distinct)} distinct value${item.distinct === 1 ? "" : "s"}`));
+    if (actions.rows && item.count > 0) {
+      const acts = node(doc, "div", "dd-actions");
+      acts.append(button(doc, item.count <= rowsLimit() ? `Show rows for all ${fmt(item.count)}`
+        : `Show the first ${fmt(rowsLimit())} rows`, "button-secondary", () => actions.rows(null)));
+      host.append(acts);
+    }
     if (!item.values.length) return parts;
     host.append(node(doc, "p", "dd-caption", item.distinct > item.values.length
       ? `Top ${fmt(item.values.length)} of ${fmt(item.distinct)} values (most rows first)`
       : `All ${fmt(item.distinct)} values`));
-    const built = table(doc, item.values, item.count);
+    const built = table(doc, item.values, item.count, actions.rows || null);
     host.append(built.wrap);
     if (built.flagged) host.append(node(doc, "p", "dd-legend", LEGEND));
     return parts;

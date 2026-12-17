@@ -1552,9 +1552,11 @@ function showColumnDetails(column) {
   }
 
   // NULL, blank, distinct and non-NULL counts
-  el.detailNullCount.textContent = formatNumber(column.nullCount);
+  drillValue(el.detailNullCount, formatNumber(column.nullCount),
+    { items: "null", label: "Null values", count: column.nullCount, rows: true });
   if (el.detailBlankCount) {
-    el.detailBlankCount.textContent = formatNumber(column.blankCount);
+    drillValue(el.detailBlankCount, formatNumber(column.blankCount),
+      { items: "blank", label: "Blank values", count: column.blankCount, rows: true });
   }
   el.detailDistinctCount.textContent = formatNumber(column.distinctCount);
   el.detailNonNullCount.textContent = formatNumber(column.nonNullCount);
@@ -2881,7 +2883,7 @@ const drill = { cache: new Map(), button: null, view: 0, placed: false };
 
 let loadDrillEngine = async () => {
   const [engine, dd] = await Promise.all([loadBrowserEngine(), import("/static/browser-drilldown.js")]);
-  return { drillColumn: dd.drillColumn, cancel: engine.cancel };
+  return { drillColumn: dd.drillColumn, showRows: dd.showRows, cancel: engine.cancel };
 };
 
 function drillHost() {
@@ -2896,7 +2898,8 @@ function drillButton(text, spec) {
   button.textContent = text;
   button.setAttribute("aria-expanded", "false");
   button.setAttribute("aria-controls", "ddPanel");
-  button.title = "Show the values behind this count";
+  button.title = spec.rows ? "Show the rows behind this count" : "Show the values behind this count";
+  if (spec.rows) button.dataset.ddRows = "1";
   button.dataset.ddItems = spec.items;
   button.dataset.ddLabel = spec.label || "";
   button.dataset.ddExpected = String(spec.count);
@@ -2916,20 +2919,33 @@ function selectedDrillColumn() {
 }
 
 function drillView(button, column, extra) {
-  return { label: `${button.dataset.ddLabel} - ${column.name}`, ...extra };
+  const view = { label: `${button.dataset.ddLabel} - ${column.name}`, ...extra };
+  if (!view.label) view.label = `${button.dataset.ddLabel} - ${column.name}`;
+  return view;
 }
 
 function showDrillResult(button, column, result) {
   const ids = button.dataset.ddItems.split(" ").filter(Boolean);
   const expected = Number(button.dataset.ddExpected);
+  const item = OpenProfileDrillPanel.combine(result, ids);
+  const back = () => {
+    drill.view += 1;
+    showDrillResult(button, column, result);
+  };
+  const rows = (value) => {
+    const target = value
+      ? { value: value.value, basis: OpenProfileRules.drillValueBasis(ids[0]) }
+      : ids.length === 1 ? { item: ids[0] } : { items: ids };
+    openRows(button, column, target, value ? value.count : item.count, back);
+  };
   OpenProfileDrillPanel.render(document, drillHost(), drillView(button, column, {
     kind: "result",
-    item: OpenProfileDrillPanel.combine(result, ids),
+    item,
     expected: Number.isFinite(expected) ? expected : null,
     rows: result.rows,
     profileRows: state.profile ? state.profile.total_rows : undefined,
     filename: state.file ? state.file.name : "",
-  }), { close: closeDrill });
+  }), { close: closeDrill, rows });
 }
 
 function openDrill(button) {
@@ -2951,13 +2967,16 @@ function openDrill(button) {
       send: () => runDrill(button, column),
     });
   };
+  if (button.dataset.ddRows) {
+    return openRows(button, column, { item: button.dataset.ddItems }, Number(button.dataset.ddExpected), null);
+  }
   const profile = state.profile;
   if (state.savedProfile && state.savedProfile.profile === profile) return show("saved");
   if (drill.cache.has(column.name)) {
     drill.view += 1;
     return showDrillResult(button, column, drill.cache.get(column.name));
   }
-  if (isExcelType(state.fileType) && profile && !profile.profiled_in_browser) {
+  if (profiledOnServer()) {
     if (!state.file) return show("excel-missing");
     return show("excel", { filename: state.file.name, size: state.file.size });
   }
@@ -2969,29 +2988,30 @@ function openDrill(button) {
   return runDrill(button, column);
 }
 
-async function runDrill(button, column) {
+// Run one piece of drill-down work in the panel: progress, elapsed time and
+// Cancel. task: { rows (true for Show rows), status, work(onStatus, run), done(outcome) }.
+// work sets run.engine or run.controller so Cancel can stop it.
+async function runInPanel(button, column, task) {
   await cancelDrillRun();
   const host = drillHost();
   const profile = state.profile;
-  const excel = isExcelType(state.fileType) && profile && !profile.profiled_in_browser;
   const view = (drill.view += 1);
   const started = Date.now();
-  let lastText = excel ? "Sending the workbook" : "Loading the engine";
-  let engine = null;
-  let controller = null;
+  let lastText = task.status;
   let cancelRun;
   const cancelled = new Promise((resolve) => { cancelRun = resolve; });
-  const run = { cancel: async () => {
+  const run = { engine: null, controller: null, cancel: async () => {
     try {
-      if (controller) controller.abort();
-      if (engine) await engine.cancel();
+      if (run.controller) run.controller.abort();
+      if (run.engine) await run.engine.cancel();
     } finally {
       cancelRun({ cancelled: true });
     }
   } };
   state.drillRun = run;
   const shown = OpenProfileDrillPanel.render(document, host,
-    drillView(button, column, { kind: "running", status: lastText }), { cancel: () => cancelDrillRun() });
+    drillView(button, column, { kind: "running", rows: task.rows, status: lastText, label: task.label }),
+    { cancel: () => cancelDrillRun() });
   const tick = () => {
     if (view === drill.view) shown.status.textContent = `${lastText} | ${Math.round((Date.now() - started) / 1000)} s`;
   };
@@ -2999,40 +3019,125 @@ async function runDrill(button, column) {
   const onStatus = (text) => { lastText = text; tick(); };
   const current = () => view === drill.view && state.profile === profile;
   try {
-    let work;
-    if (excel) {
-      const body = new FormData();
-      body.append("file", state.file, state.file.name);
-      body.append("sheet_name", state.excelSheet || "");
-      body.append("column", column.name);
-      controller = typeof AbortController === "function" ? new AbortController() : null;
-      work = apiRequest("/excel/drilldown", { method: "POST", body, signal: controller ? controller.signal : undefined })
-        .then((data) => data.drilldown);
-    } else {
-      engine = await loadDrillEngine();
-      const source = state.dupSource;
-      work = engine.drillColumn(source.file, source.delimiter, column.raw, onStatus);
-    }
-    const outcome = await Promise.race([work, cancelled]);
+    const outcome = await Promise.race([task.work(onStatus, run), cancelled]);
     if (outcome && outcome.cancelled) {
       if (current()) {
-        OpenProfileDrillPanel.render(document, host, drillView(button, column, { kind: "cancelled" }), { close: closeDrill });
+        OpenProfileDrillPanel.render(document, host,
+          drillView(button, column, { kind: "cancelled", label: task.label }), { close: closeDrill, back: task.back });
       }
       return;
     }
     if (state.profile !== profile) return;   // another file was profiled meanwhile
-    drill.cache.set(column.name, outcome);
-    if (view === drill.view) showDrillResult(button, column, outcome);
+    task.done(outcome, view === drill.view);
   } catch (error) {
     if (current()) {
       OpenProfileDrillPanel.render(document, host, drillView(button, column, {
-        kind: "error", message: (error && error.message) || String(error),
-      }), { close: closeDrill });
+        kind: "error", rows: task.rows, label: task.label, message: (error && error.message) || String(error),
+      }), { close: closeDrill, back: task.back });
     }
   } finally {
     clearInterval(timer);
     if (state.drillRun === run) state.drillRun = null;
   }
+}
+
+function excelForm(column) {
+  const body = new FormData();
+  body.append("file", state.file, state.file.name);
+  body.append("sheet_name", state.excelSheet || "");
+  body.append("column", column.name);
+  return body;
+}
+
+function excelRequest(path, body, run) {
+  run.controller = typeof AbortController === "function" ? new AbortController() : null;
+  return apiRequest(path, { method: "POST", body, signal: run.controller ? run.controller.signal : undefined });
+}
+
+function profiledOnServer() {
+  const profile = state.profile;
+  return isExcelType(state.fileType) && profile && !profile.profiled_in_browser;
+}
+
+function runDrill(button, column) {
+  const excel = profiledOnServer();
+  return runInPanel(button, column, {
+    status: excel ? "Sending the workbook" : "Loading the engine",
+    work: async (onStatus, run) => {
+      if (excel) return excelRequest("/excel/drilldown", excelForm(column), run).then((data) => data.drilldown);
+      run.engine = await loadDrillEngine();
+      const source = state.dupSource;
+      return run.engine.drillColumn(source.file, source.delimiter, column.raw, onStatus);
+    },
+    done: (outcome, shown) => {
+      drill.cache.set(column.name, outcome);
+      if (shown) showDrillResult(button, column, outcome);
+    },
+  });
+}
+
+// Show rows: up to DRILL_ROWS_LIMIT rows behind a count or a value, read
+// again on each click and shown only (never cached, stored or saved).
+// target: { item } | { items } | { value, basis }; total: rows behind it when profiled.
+function rowsLabel(button, column, target) {
+  if (target.value === undefined) return undefined;
+  return `${button.dataset.ddLabel}: ${OpenProfileDisplay.showSpaces(target.value).text} - ${column.name}`;
+}
+
+function openRows(button, column, target, total, back) {
+  const label = rowsLabel(button, column, target);
+  const show = (kind, extra = {}) => {
+    drill.view += 1;
+    OpenProfileDrillPanel.render(document, drillHost(), drillView(button, column, { kind, rows: true, label, ...extra }), {
+      close: closeDrill,
+      back,
+      send: () => runRows(button, column, target, total, back),
+    });
+  };
+  const profile = state.profile;
+  if (state.savedProfile && state.savedProfile.profile === profile) return show("saved");
+  if (profiledOnServer()) {
+    if (!state.file) return show("excel-missing");
+    return show("excel-rows", { filename: state.file.name, size: state.file.size });
+  }
+  if (!state.dupSource) return show("no-file");
+  if (state.dupRun) return show("busy");
+  if (state.browserProfiling) {
+    return show("busy", { message: "A file is being profiled. Wait for it to finish, then try again." });
+  }
+  return runRows(button, column, target, total, back);
+}
+
+function runRows(button, column, target, total, back) {
+  const excel = profiledOnServer();
+  const label = rowsLabel(button, column, target);
+  return runInPanel(button, column, {
+    rows: true,
+    label,
+    back,
+    status: excel ? "Sending the workbook" : "Loading the engine",
+    work: async (onStatus, run) => {
+      if (excel) {
+        const body = excelForm(column);
+        if (target.value !== undefined) {
+          body.append("value", target.value);
+          body.append("basis", target.basis);
+        } else {
+          (target.items || [target.item]).forEach((id) => body.append("item", id));
+        }
+        return excelRequest("/excel/rows", body, run).then((data) => data.rows);
+      }
+      run.engine = await loadDrillEngine();
+      const source = state.dupSource;
+      return run.engine.showRows(source.file, source.delimiter, column.raw, target, onStatus,
+        { totalRows: state.profile.total_rows });
+    },
+    done: (outcome, shown) => {
+      if (!shown) return;
+      OpenProfileDrillPanel.render(document, drillHost(),
+        drillView(button, column, { kind: "rows", label, result: outcome, total }), { close: closeDrill, back });
+    },
+  });
 }
 
 async function cancelDrillRun() {

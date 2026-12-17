@@ -414,6 +414,250 @@ def test_excel_without_the_file_asks_to_pick_it_again():
     assert any("Pick the workbook again" in t for t in value)
 
 
+# --------------------------------------------------------------- Show rows
+
+def rows_result(n=3, more=False, cut=False):
+    """Rows as showRows / rows_for return them: the drilled column first."""
+    rows = [{"row": i + 1, "values": [" Ravi" if i % 2 else None, "Pune"]} for i in range(n)]
+    if cut and rows:
+        rows[0]["values"][0] = "x" * 200
+        rows[0]["cut"] = [0]
+    return {"column": "doctor_name", "columns": ["doctor_name", "city"], "rows": rows, "limit": 1000,
+            "more": more, "seconds": 0.2}
+
+
+# A browser profile on screen whose engine also has showRows; `rowCalls` keeps each call.
+ROWS = BROWSER.replace("cancel: async () => { cancelled += 1; } });", """cancel: async () => { cancelled += 1; },
+    showRows: async (file, delimiter, column, target, onStatus, options) => {
+      rowCalls.push([file.name, delimiter, column.name, target, options.totalRows]);
+      onStatus("Reading the file"); return ROWS_RESULT; } });""").replace(
+    "let calls = [], cancelled = 0;", "let calls = [], cancelled = 0, rowCalls = [];")
+WITH_MISSING = {"null_count": 2, "blank_count": 1, "filled_count": 8}
+
+
+def missing_profile():
+    p = profile()
+    p["columns"][0].update(WITH_MISSING)
+    return p
+
+
+def test_rows_stub_replaces_the_engine():
+    assert "showRows" in ROWS and "rowCalls = []" in ROWS
+
+
+@needs_node
+def test_null_and_blank_counts_show_their_rows():
+    value = page(ROWS + """
+      const nul = find(document.getElementById("detailNullCount"), (n) => n.tagName === "BUTTON");
+      const blank = find(document.getElementById("detailBlankCount"), (n) => n.tagName === "BUTTON");
+      await openDrill(nul);
+      await settle();
+      const panel = panelTexts();
+      const head = findAll(document.getElementById("ddPanel"), (n) => n.tagName === "TH").map((n) => n.textContent);
+      const drilled = findAll(document.getElementById("ddPanel"), (n) => n.classList && n.classList.contains("dd-drilled")).length;
+      await openDrill(blank);
+      await settle();
+      return { nul: nul && nul.textContent, blank: blank && blank.dataset.ddItems, rowCalls, calls: calls.length,
+               panel, head, drilled };
+    """, P=missing_profile(), R=result(), ROWS_RESULT=rows_result(2))
+    assert value["nul"] == "2"
+    assert value["blank"] == "blank"
+    assert value["calls"] == 0                       # no value scan for rows
+    assert value["rowCalls"] == [["doctors.csv", ",", "doctor_name", {"item": "null"}, 10],
+                                 ["doctors.csv", ",", "doctor_name", {"item": "blank"}, 10]]
+    joined = " ".join(value["panel"])
+    assert "Null values - doctor_name" in joined
+    assert "All 2 rows" in joined
+    assert "(null)" in joined and "\u00b7Ravi" in joined
+    assert "nothing is stored or saved" in joined
+    assert value["head"] == ["Row", "doctor_name", "city"]
+    assert value["drilled"] >= 3                     # header and both cells of the drilled column
+
+
+@needs_node
+def test_values_view_shows_rows_for_the_count_and_for_each_value():
+    value = page(ROWS + """
+      await openDrill(countIn("textQualityList", "Leading or trailing spaces"));
+      await settle();
+      const panel = document.getElementById("ddPanel");
+      const perValue = findAll(panel, (n) => n.tagName === "BUTTON" && n.textContent === "Rows");
+      fire(byText(panel, "Show rows for all 3"), "click");
+      await settle();
+      const all = panelTexts();
+      fire(byText(panel, "Back to values"), "click");
+      await settle();
+      const back = panelTexts();
+      fire(findAll(panel, (n) => n.tagName === "BUTTON" && n.textContent === "Rows")[0], "click");
+      await settle();
+      await openDrill(find(document.getElementById("textQualityList"),
+        (n) => n.tagName === "BUTTON" && n.dataset.ddItems === "case:upper"));
+      await settle();
+      fire(findAll(panel, (n) => n.tagName === "BUTTON" && n.textContent === "Rows")[0], "click");
+      await settle();
+      await openDrill(find(document.getElementById("characterClassList"),
+        (n) => n.tagName === "BUTTON" && n.dataset.ddItems === "not_main_pattern"));
+      await settle();
+      const cutRows = findAll(panel, (n) => n.tagName === "BUTTON" && n.textContent === "Rows").length;
+      return { perValue: perValue.length, all, back, rowCalls, calls: calls.length, cutRows };
+    """, P=profile(), R=result(), ROWS_RESULT=rows_result(3))
+    assert value["perValue"] == 2
+    assert value["calls"] == 1
+    assert [c[3] for c in value["rowCalls"]] == [
+        {"item": "leading_trailing_space"},
+        {"value": " Ravi", "basis": "stored"},        # listed as stored
+        {"value": "RAVI", "basis": "trimmed"},        # listed trimmed
+    ]
+    assert "All 3 rows" in " ".join(value["all"])
+    assert "3 rows, 2 distinct values" in " ".join(value["back"])
+    assert value["cutRows"] == 1                     # a value cut at 200 characters has no Rows button
+
+
+@needs_node
+def test_combined_count_asks_for_both_items():
+    numeric = column(name="amount", inferred_type="Integer", data_type="Int64", numeric_min=1, numeric_max=900,
+                     numeric_outlier_count=3, numeric_invalid_count=1)
+    value = page(ROWS.replace("state.columns[0]", "state.columns[2]") + """
+      await openDrill(find(document.getElementById("numericOutlierCount"), (n) => n.tagName === "BUTTON"));
+      await settle();
+      fire(byText(document.getElementById("ddPanel"), "Show rows for all 3"), "click");
+      await settle();
+      return rowCalls.map((c) => c[3]);
+    """, P={**profile(), "columns": profile()["columns"] + [numeric], "total_columns": 3},
+        R=result(name="amount", outlier_low={"count": 1, "distinct": 1, "values": [{"value": "1", "count": 1}]},
+                 outlier_high={"count": 2, "distinct": 1, "values": [{"value": "900", "count": 2}]}),
+        ROWS_RESULT=rows_result(3))
+    assert value == [{"items": ["outlier_low", "outlier_high"]}]
+
+
+@needs_node
+def test_rows_caption_says_how_many_of_how_many():
+    value = page(ROWS + """
+      const nul = find(document.getElementById("detailNullCount"), (n) => n.tagName === "BUTTON");
+      await openDrill(nul);
+      await settle();
+      return panelTexts();
+    """, P={**missing_profile(), "total_rows": 5000,
+            "columns": [{**missing_profile()["columns"][0], "null_count": 1919, "total_rows": 5000}]},
+        R=result(), ROWS_RESULT=rows_result(1000, more=True, cut=True))
+    joined = " ".join(value)
+    assert "1,000 of 1,919 rows (the first 1,000 in the file)" in joined
+    assert "cut at 200 characters" in joined
+
+
+@needs_node
+def test_rows_of_a_changed_file_are_refused():
+    value = page(ROWS.replace("onStatus(\"Reading the file\"); return ROWS_RESULT;",
+        "throw new Error(\"The file has changed since it was profiled. Profile it again to see rows.\");") + """
+      await openDrill(find(document.getElementById("detailNullCount"), (n) => n.tagName === "BUTTON"));
+      await settle();
+      return panelTexts();
+    """, P=missing_profile(), R=result(), ROWS_RESULT=rows_result())
+    joined = " ".join(value)
+    assert "Could not read the rows: The file has changed since it was profiled" in joined
+
+
+@needs_node
+def test_rows_show_progress_and_cancel():
+    value = page(ROWS.replace("onStatus(\"Reading the file\"); return ROWS_RESULT;",
+        "onStatus(\"Reading the file\"); return new Promise(() => {});") + """
+      const opening = openDrill(find(document.getElementById("detailNullCount"), (n) => n.tagName === "BUTTON"));
+      await settle();
+      const during = panelTexts();
+      const progress = Boolean(find(document.getElementById("ddPanel"), (n) => n.tagName === "PROGRESS"));
+      fire(byText(document.getElementById("ddPanel"), "Cancel"), "click");
+      await settle();
+      await opening;
+      return { cancelled, during, progress, after: panelTexts(), running: Boolean(state.drillRun) };
+    """, P=missing_profile(), R=result(), ROWS_RESULT=rows_result())
+    assert value["progress"]
+    assert any("rows behind this count" in t for t in value["during"])
+    assert value["cancelled"] == 1
+    assert any("Cancelled" in t for t in value["after"])
+    assert value["running"] is False
+
+
+@needs_node
+def test_saved_profile_rows_need_the_file():
+    value = page(ROWS + """
+      state.savedProfile = { profile: state.profile, values_policy: "counts_only", source_file: "doctors.csv" };
+      showColumnDetails(state.columns[0]);
+      await openDrill(find(document.getElementById("detailNullCount"), (n) => n.tagName === "BUTTON"));
+      await settle();
+      return { rowCalls: rowCalls.length, texts: panelTexts() };
+    """, P=missing_profile(), R=result(), ROWS_RESULT=rows_result())
+    assert value["rowCalls"] == 0
+    assert "Rows need the file. Profile it again to see them." in " ".join(value["texts"])
+
+
+EXCEL = """
+  const posts = [];
+  globalThis.FormData = class { constructor() { this.parts = []; } append(k, v) { this.parts.push([k, v && v.name ? v.name : v]); } };
+  fetch = async (url, options) => { posts.push([url, options.body.parts]);
+    const body = url.endsWith("/excel/rows")
+      ? { filename: "doctors.xlsx", sheet_name: "Sheet1", column: "doctor_name", rows: ROWS_RESULT }
+      : { filename: "doctors.xlsx", sheet_name: "Sheet1", column: "doctor_name", drilldown: R };
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };
+  state.fileType = "xlsx";
+  state.file = { name: "doctors.xlsx", size: 3250586 };
+  state.excelSheet = "Sheet1";
+  renderResults({ ...P, profiled_in_browser: false }, "doctors.xlsx - Sheet1");
+  showColumnDetails(state.columns[0]);
+"""
+
+
+@needs_node
+def test_excel_rows_are_sent_only_on_click():
+    value = page(EXCEL + """
+      await openDrill(find(document.getElementById("detailNullCount"), (n) => n.tagName === "BUTTON"));
+      await settle();
+      const before = { posts: posts.length, texts: panelTexts() };
+      fire(byText(document.getElementById("ddPanel"), "Send and show rows"), "click");
+      await settle();
+      const after = panelTexts();
+      await openDrill(countIn("textQualityList", "Leading or trailing spaces"));
+      await settle();
+      fire(byText(document.getElementById("ddPanel"), "Send and show values"), "click");
+      await settle();
+      fire(findAll(document.getElementById("ddPanel"), (n) => n.tagName === "BUTTON" && n.textContent === "Rows")[0], "click");
+      await settle();
+      const asked = { posts: posts.length, texts: panelTexts() };
+      fire(byText(document.getElementById("ddPanel"), "Send and show rows"), "click");
+      await settle();
+      return { before, after, asked, posts };
+    """, P=missing_profile(), R=result(), ROWS_RESULT=rows_result(2))
+    assert value["before"]["posts"] == 0
+    joined = " ".join(value["before"]["texts"])
+    assert "Rows of an Excel file are read on the server" in joined
+    assert "doctors.xlsx (3.1 MB)" in joined and "deleted right after" in joined
+    assert "For sensitive data, save as CSV instead." in joined
+    assert "All 2 rows" in " ".join(value["after"])
+    assert value["asked"]["posts"] == 2                # a value's rows also wait for the click
+    posts = value["posts"]
+    assert [p[0].rsplit("/", 1)[1] for p in posts] == ["rows", "drilldown", "rows"]
+    assert posts[0][1] == [["file", "doctors.xlsx"], ["sheet_name", "Sheet1"], ["column", "doctor_name"],
+                           ["item", "null"]]
+    assert posts[2][1][3:] == [["value", " Ravi"], ["basis", "stored"]]
+
+
+@needs_node
+def test_excel_rows_without_the_file_ask_to_pick_it_again():
+    value = page(EXCEL.replace('state.file = { name: "doctors.xlsx", size: 3250586 };', "state.file = null;") + """
+      await openDrill(find(document.getElementById("detailNullCount"), (n) => n.tagName === "BUTTON"));
+      await settle();
+      return { posts: posts.length, texts: panelTexts() };
+    """, P=missing_profile(), R=result(), ROWS_RESULT=rows_result())
+    assert value["posts"] == 0
+    assert "Pick the workbook again to see rows." in " ".join(value["texts"])
+
+
+def test_rows_are_never_downloaded_or_stored():
+    text = _text(APP)
+    block = text[text.index("// ---- Drill-down"):text.index("// ---- End of drill-down")]
+    for source in (block, _text(PANEL)):
+        for word in ("download", "createObjectURL", "Blob(", "localStorage", "sessionStorage", "indexedDB"):
+            assert word not in source, word
+
+
 # --------------------------------------------------------------- styles
 
 def _blocks(selector):
@@ -459,6 +703,16 @@ def test_dd_colours_meet_aa(theme):
         assert ratio >= AA_TEXT, f"{theme}: {selector} {colour.group(1)} on {bg} = {ratio:.2f}"
         checked += 1
     assert checked >= 4
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_drilled_column_stays_readable(theme):
+    """The highlighted column of Show rows: text and (null) on --accent-bg."""
+    from test_ui_contrast import AA_TEXT, contrast, tokens
+    t = tokens(theme)
+    assert "var(--accent-bg)" in " ".join(_blocks(".dd-table td.dd-drilled"))
+    for colour in ("--text", "--muted", "--text-2"):
+        assert contrast(t[colour], t["--accent-bg"]) >= AA_TEXT, (theme, colour)
 
 
 def test_dd_layout_fits_375px():
