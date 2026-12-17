@@ -433,6 +433,14 @@ def test_dd_rules_exist():
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
+def test_count_button_is_readable_on_an_issue_row(theme):
+    """A count button keeps --accent, also inside a .check-issue row (--warn-bg)."""
+    from test_ui_contrast import AA_TEXT, contrast, tokens
+    t = tokens(theme)
+    assert contrast(t["--accent"], t["--warn-bg"]) >= AA_TEXT
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
 def test_dd_colours_meet_aa(theme):
     from test_ui_contrast import AA_TEXT, contrast, tokens
     t = tokens(theme)
