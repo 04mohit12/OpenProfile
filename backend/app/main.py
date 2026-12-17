@@ -825,12 +825,13 @@ async def rows_excel_column(
     file: UploadFile = File(...),
     sheet_name: str = Form(...),
     column: str = Form(...),
-    item: str | None = Form(None),
+    item: list[str] | None = Form(None),
     value: str | None = Form(None),
     basis: str | None = Form(None),
     email: str = Depends(get_authenticated_email),
 ):
-    """Show rows: up to 1,000 rows behind one item or value of one column,
+    """Show rows: up to 1,000 rows behind one or more items (a combined
+    count, sent once) or one value of one column,
     from a workbook sent again on an explicit click. The workbook is
     deleted right afterwards, whether it succeeded or not."""
 
@@ -839,8 +840,10 @@ async def rows_excel_column(
         raise HTTPException(status_code=400, detail="Please send an .xlsx or .xls file.")
     if value is not None:
         target = {"value": value, "basis": basis}
+    elif item and len(item) == 1:
+        target = {"item": item[0]}
     elif item:
-        target = {"item": item}
+        target = {"items": item}
     else:
         await file.close()
         raise HTTPException(status_code=400, detail="Give an item or a value.")

@@ -11,11 +11,17 @@
 // values: [{ value, count }] } } }. Values: count descending, then value;
 // at most R.DRILL_VALUE_LIMIT, each cut at R.DRILL_VALUE_MAX_CHARS
 // characters (marked truncated). Items with a count of 0 are left out.
+//
+// showRows lists the rows behind one item or one value (Show rows): an
+// item's values are collected with the same conditions, then the file is
+// read once more and stops after R.DRILL_ROWS_LIMIT rows. Python twin:
+// rows_for in drilldown.py. Nothing is stored or saved as a file.
 import { restartEngine, withCsv, profileSql as S } from "/static/browser-profiler.js";
 
 const R = S.R;
 const LIMIT = R.DRILL_VALUE_LIMIT;
 const MAX_CHARS = R.DRILL_VALUE_MAX_CHARS;
+const FILE_CHANGED = "The file has changed since it was profiled. Profile it again to see rows.";
 
 const rowsOf = async (conn, sql) => (await conn.query(sql)).toArray().map((r) => r.toJSON());
 const plain = (x) => (x && typeof x.toJSON === "function" ? x.toJSON() : x);
@@ -44,10 +50,24 @@ function shownValue(entry, withPattern) {
   return shown;
 }
 
+// In place of the items object: collects every value of the wanted items
+// (a list) instead, for Show rows: trimmed values into table ht, values as
+// stored into hs.
+class Hits {
+  constructor(want) { this.want = want; }
+}
+
 // Groups the rows of `from` by every item id the CASE expressions give
 // (NULL = not in that item). valueCol is the value listed; n its rows.
 async function family(conn, from, valueCol, whens, items, withPattern = false) {
   if (!whens.length) return;
+  if (items instanceof Hits) {
+    await conn.query(`INSERT INTO ${valueCol === "val" ? "hs" : "ht"} SELECT DISTINCT v FROM
+      (SELECT unnest(items) AS item, v FROM
+        (SELECT ${valueCol} AS v, list_filter(${sqlList(whens)}, x -> x IS NOT NULL) AS items FROM ${from}))
+      WHERE item IN (${items.want.map(S.sqlString).join(", ")})`);
+    return;
+  }
   const extra = withPattern ? `, 'mask': ${S.keepLeadingBom("mask")}, 'ph': ph` : "";
   const rows = await rowsOf(conn, `SELECT item, sum(n) AS cnt, count(*) AS dist,
       min_by({'value': ${S.keepLeadingBom("v")}, 'count': n${extra}}, {'a': -n, 'b': v}, ${LIMIT}) AS top
@@ -183,53 +203,72 @@ async function storedItems(conn, column, items) {
   await family(conn, `(SELECT val, n, trim(val, ${S.WS}) AS tr FROM g WHERE val IS NOT NULL)`, "val", whens, items);
 }
 
+// Strict mode as the profile reads; a file that mixes line endings is read
+// again without it, as the profile does. Returns the mode that worked.
+async function readStrictFirst(conn, run) {
+  try {
+    await run(true);
+    return true;
+  } catch (error) {
+    if (!/strict_mode|invalid state/i.test(String(error.message || error))) throw error;
+    await run(false);
+    return false;
+  }
+}
+
+// The column's distinct values as stored (table g: val, n) and their totals.
+async function groupColumn(conn, column, columns, readCsv) {
+  const c = S.sqlIdent(column.name);
+  const strict = await readStrictFirst(conn, (mode) => conn.query(`CREATE OR REPLACE TEMP TABLE g AS
+      SELECT ${c} AS val, count(*) AS n FROM ${readCsv(columns, mode)} GROUP BY ${c}`));
+  const [totals] = await rowsOf(conn, `SELECT coalesce(sum(n), 0) AS rows,
+    coalesce(sum(n) FILTER (WHERE val IS NOT NULL), 0) AS filled FROM g`);
+  return { strict, rows: Number(totals.rows), filled: Number(totals.filled) };
+}
+
+// Every item of the column, from g (items: an object, or Hits).
+async function fillItems(conn, column, today, items) {
+  await S.defineMacros(conn);
+  await conn.query(`CREATE OR REPLACE TEMP TABLE ut AS
+    SELECT t, sum(n) AS n FROM (SELECT trim(val, ${S.WS}) AS t, n FROM g WHERE val IS NOT NULL)
+    WHERE t <> '' GROUP BY t`);
+  await conn.query("CREATE OR REPLACE TEMP VIEW u AS SELECT t, n FROM ut");
+  const placeholders = sqlList(S.PLACEHOLDER_VALUES.map(S.sqlString));
+  await conn.query(`CREATE OR REPLACE TEMP TABLE um AS
+    SELECT t, n, ${S.MASK_SQL} AS mask, strlen(t) = length(t) AS ascii,
+      list_contains(${placeholders}, upper(t)) AS ph FROM u`);
+  const [kept] = await rowsOf(conn, "SELECT count(*) AS k FROM ut");
+  if (Number(kept.k)) {
+    await trimmedItems(conn, column, items);
+    await dateItems(conn, column, today, items);
+  }
+  await storedItems(conn, column, items);
+  await conn.query("DROP VIEW IF EXISTS u");
+}
+
+const dayOf = (options) => (options.today
+  ? R.daysFromCivil(...options.today.split("-").map(Number))
+  : S.localToday());
+
+const DROPPED = ["g", "ut", "um", "nums", "dk", "ht", "hs"];
+const notInFile = () => new Error("This column is not in the file: open the file that was profiled.");
+
 // file and delimiter as profiled; column = the column's profile entry.
 // options.today ("YYYY-MM-DD") fixes the day future dates are counted from.
 // onStatus(text) receives progress; cancel() (browser-profiler.js) stops it.
 async function drillColumn(file, delimiter, column, onStatus = () => {}, options = {}) {
   const started = performance.now();
-  const today = options.today
-    ? R.daysFromCivil(...options.today.split("-").map(Number))
-    : S.localToday();
+  const today = dayOf(options);
   onStatus("Starting the engine...");
   await restartEngine();
   return withCsv(file, delimiter, async ({ conn, columns, readCsv }) => {
-    if (!columns.includes(column.name)) throw new Error("This column is not in the file: open the file that was profiled.");
-    const c = S.sqlIdent(column.name);
+    if (!columns.includes(column.name)) throw notInFile();
     onStatus("Reading the column...");
-    // Strict mode as the profile reads; a file that mixes line endings is
-    // read again without it, as the profile does.
-    const group = (strict) => `CREATE OR REPLACE TEMP TABLE g AS
-      SELECT ${c} AS val, count(*) AS n FROM ${readCsv(columns, strict)} GROUP BY ${c}`;
-    try {
-      await conn.query(group(true));
-    } catch (error) {
-      if (!/strict_mode|invalid state/i.test(String(error.message || error))) throw error;
-      await conn.query(group(false));
-    }
+    const totals = await groupColumn(conn, column, columns, readCsv);
     onStatus("Finding the values...");
-    const [totals] = await rowsOf(conn, `SELECT coalesce(sum(n), 0) AS rows,
-      coalesce(sum(n) FILTER (WHERE val IS NOT NULL), 0) AS filled FROM g`);
     const items = {};
-    if (Number(totals.filled)) {
-      await S.defineMacros(conn);
-      await conn.query(`CREATE OR REPLACE TEMP TABLE ut AS
-        SELECT t, sum(n) AS n FROM (SELECT trim(val, ${S.WS}) AS t, n FROM g WHERE val IS NOT NULL)
-        WHERE t <> '' GROUP BY t`);
-      await conn.query("CREATE OR REPLACE TEMP VIEW u AS SELECT t, n FROM ut");
-      const placeholders = sqlList(S.PLACEHOLDER_VALUES.map(S.sqlString));
-      await conn.query(`CREATE OR REPLACE TEMP TABLE um AS
-        SELECT t, n, ${S.MASK_SQL} AS mask, strlen(t) = length(t) AS ascii,
-          list_contains(${placeholders}, upper(t)) AS ph FROM u`);
-      const [kept] = await rowsOf(conn, "SELECT count(*) AS k FROM ut");
-      if (Number(kept.k)) {
-        await trimmedItems(conn, column, items);
-        await dateItems(conn, column, today, items);
-      }
-      await storedItems(conn, column, items);
-      await conn.query("DROP VIEW IF EXISTS u");
-    }
-    for (const table of ["g", "ut", "um", "nums", "dk"]) await conn.query(`DROP TABLE IF EXISTS ${table}`);
+    if (totals.filled) await fillItems(conn, column, today, items);
+    for (const table of DROPPED) await conn.query(`DROP TABLE IF EXISTS ${table}`);
     return {
       column: column.name,
       rows: Number(totals.rows),
@@ -240,4 +279,101 @@ async function drillColumn(file, delimiter, column, onStatus = () => {}, options
   });
 }
 
-export { drillColumn };
+// Show rows: the rows behind one target of one column, as rows_for in
+// drilldown.py. target: { item } (a drill-down item, "null" or "blank"),
+// { items: [ids] } (several items together, each row once) or
+// { value, basis: "trimmed" | "stored" }. options.totalRows: the profile's
+// row count (required: rows are numbered by it, and a file with another
+// count is refused); options.limit (default R.DRILL_ROWS_LIMIT); today.
+// Result: { column, columns (drilled first), rows: [{ row, values, cut? }],
+// limit, more, seconds }.
+async function showRows(file, delimiter, column, target, onStatus = () => {}, options = {}) {
+  const started = performance.now();
+  const limit = options.limit === undefined ? R.DRILL_ROWS_LIMIT : options.limit;
+  const totalRows = Number(options.totalRows);
+  if (!Number.isInteger(totalRows) || totalRows < 0) throw new Error("Rows need the profile's row count.");
+  const { item, value } = target || {};
+  const wanted = (target && target.items) || (item ? [item] : []);
+  if (value !== undefined && value !== null && !["trimmed", "stored"].includes(target.basis)) {
+    throw new Error("basis must be 'trimmed' or 'stored'.");
+  }
+  if ((value === undefined || value === null) && !wanted.length) throw new Error("Give an item or a value.");
+  onStatus("Starting the engine...");
+  await restartEngine();
+  return withCsv(file, delimiter, async ({ conn, columns, readCsv }) => {
+    if (!columns.includes(column.name)) throw notInFile();
+    const at = columns.indexOf(column.name);
+    const order = [at, ...columns.map((_, i) => i).filter((i) => i !== at)];
+    const x = `c${at}`;
+    const trimmed = `trim(${x}, ${S.WS})`;
+    let condition = null;
+    let strict = null;
+    if (value !== undefined && value !== null) {
+      condition = target.basis === "trimmed" ? `${trimmed} = ${S.sqlString(value)}` : `${x} = ${S.sqlString(value)}`;
+    } else if (item === "null") {
+      condition = `${x} IS NULL`;
+    } else if (item === "blank") {
+      condition = `${x} IS NOT NULL AND ${trimmed} = ''`;
+    } else {
+      onStatus("Finding the values...");
+      const totals = await groupColumn(conn, column, columns, readCsv);
+      if (totals.rows !== totalRows) throw new Error(FILE_CHANGED);
+      strict = totals.strict;
+      await conn.query("CREATE OR REPLACE TEMP TABLE ht (v VARCHAR)");
+      await conn.query("CREATE OR REPLACE TEMP TABLE hs (v VARCHAR)");
+      const hits = new Hits(wanted);
+      if (totals.filled) await fillItems(conn, column, dayOf(options), hits);
+      const [found] = await rowsOf(conn, "SELECT (SELECT count(*) FROM ht) + (SELECT count(*) FROM hs) AS n");
+      if (Number(found.n)) {
+        condition = `(${trimmed} <> '' AND ${trimmed} IN (SELECT v FROM ht)) OR ${x} IN (SELECT v FROM hs)`;
+      }
+    }
+    let records = [];
+    if (condition) {
+      onStatus("Reading the rows...");
+      // The rows numbered by position: range(totalRows) beside the file, row
+      // by row. A row number without a row, or a row without a number, means
+      // the file has another row count than the profile.
+      const named = columns.map((name, i) => `${S.sqlIdent(name)} AS c${i}`).join(", ");
+      const shown = order.map((i) => `${S.keepLeadingBom(`c${i}`)} AS c${i}`).join(", ");
+      const query = (mode) => `SELECT f.r + 1 AS row, f.r IS NULL OR data.p IS NULL AS changed, ${shown}
+        FROM (SELECT range AS r FROM range(${totalRows})) f
+        POSITIONAL JOIN (SELECT true AS p, ${named} FROM ${readCsv(columns, mode)}) data
+        WHERE (${condition}) OR f.r IS NULL OR data.p IS NULL LIMIT ${limit + 1}`;
+      if (strict === null) {
+        strict = await readStrictFirst(conn, async (mode) => { records = await rowsOf(conn, query(mode)); });
+      } else {
+        records = await rowsOf(conn, query(strict));
+      }
+    }
+    for (const table of DROPPED) await conn.query(`DROP TABLE IF EXISTS ${table}`);
+    if (records.some((r) => r.changed)) throw new Error(FILE_CHANGED);
+    const rows = records.slice(0, limit).map((r) => {
+      const values = [], cut = [];
+      order.forEach((i, index) => {
+        let cell = r[`c${i}`];
+        if (cell !== null && cell !== undefined) {
+          const chars = Array.from(cell);
+          if (chars.length > MAX_CHARS) {
+            cell = chars.slice(0, MAX_CHARS).join("");
+            cut.push(index);
+          }
+        }
+        values.push(cell === undefined ? null : cell);
+      });
+      const row = { row: Number(r.row), values };
+      if (cut.length) row.cut = cut;
+      return row;
+    });
+    return {
+      column: column.name,
+      columns: order.map((i) => columns[i]),
+      rows,
+      limit,
+      more: records.length > limit,
+      seconds: (performance.now() - started) / 1000,
+    };
+  });
+}
+
+export { drillColumn, showRows };

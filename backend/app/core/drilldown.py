@@ -29,6 +29,15 @@ from backend.app.core import profiler as P
 DRILL_VALUE_LIMIT = 20
 DRILL_VALUE_MAX_CHARS = 200
 ROWS_LIMIT = 1000
+# Items whose listed values are values as stored (the rest list trimmed
+# values): Show rows for one of their values matches the value as stored.
+STORED_ITEMS = ("length:", "leading_trailing_space", "non_ascii", "line_break",
+                "non_breaking_space", "zero_width")
+
+
+def value_basis(item: str) -> str:
+    """How the values listed for item are written: "stored" or "trimmed"."""
+    return "stored" if item.startswith(STORED_ITEMS) else "trimmed"
 
 EMAIL_VALID = r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"
 PHONE_VALID = r"^\+?[0-9]{7,15}$"
@@ -50,10 +59,10 @@ def _mask(value: pl.Expr) -> pl.Expr:
 
 
 class _Hits(dict):
-    """In place of the items dict: keeps every value of one item instead
-    (trimmed values, and values as stored), for Show rows."""
+    """In place of the items dict: keeps every value of the wanted items
+    instead (trimmed values, and values as stored), for Show rows."""
 
-    def __init__(self, want: str):
+    def __init__(self, want: list[str]):
         super().__init__()
         self.want = want
         self.trimmed: set[str] = set()
@@ -75,7 +84,7 @@ def _collect(frame: pl.DataFrame, item_exprs: list[pl.Expr], items: dict[str, An
     if tagged.height == 0:
         return
     if isinstance(items, _Hits):
-        found = tagged.filter(pl.col("item") == items.want)["v"].to_list()
+        found = tagged.filter(pl.col("item").is_in(items.want))["v"].to_list()
         (items.stored if basis == "stored" else items.trimmed).update(found)
         return
     grouped = (
@@ -259,7 +268,8 @@ def rows_for(df: pl.DataFrame, column: dict[str, Any], target: dict[str, Any],
     """Show rows: the rows of df behind one target of one column.
 
     target: {"item": id} for a drill-down item, "null" (no value) or
-    "blank" (only spaces); or {"value": text, "basis": "trimmed"|"stored"}
+    "blank" (only spaces); {"items": [ids]} for the rows of several items
+    together (a combined count, each row once); or {"value": text, "basis": "trimmed"|"stored"}
     for the rows with one value. Result: {"column", "columns" (the drilled
     column first, then the others in file order), "rows": [{"row", "values",
     "cut" (indexes of cells cut at DRILL_VALUE_MAX_CHARS, only if any)}],
@@ -272,6 +282,7 @@ def rows_for(df: pl.DataFrame, column: dict[str, Any], target: dict[str, Any],
     stored = pl.col(name)
     trimmed = stored.str.strip_chars()
     item, value = target.get("item"), target.get("value")
+    wanted = list(target.get("items") or ([item] if item else []))
     if value is not None:
         if target.get("basis") == "trimmed":
             condition = trimmed == value
@@ -283,8 +294,8 @@ def rows_for(df: pl.DataFrame, column: dict[str, Any], target: dict[str, Any],
         condition = stored.is_null()
     elif item == "blank":
         condition = stored.is_not_null() & (trimmed == "")
-    elif item:
-        hits = _Hits(item)
+    elif wanted:
+        hits = _Hits(wanted)
         _fill(text[name], column, today or date.today(), hits)
         condition = (
             (trimmed != "") & trimmed.is_in(sorted(hits.trimmed))

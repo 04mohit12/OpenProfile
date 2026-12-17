@@ -62,6 +62,16 @@ def test_item_rows_equal_the_csv_and_the_workbook_is_deleted(storage, workbook, 
     assert list(storage.iterdir()) == []
 
 
+def test_several_items_are_sent_once(storage, workbook):
+    response = client.post(URL, files={"file": ("book.xlsx", workbook, "application/octet-stream")},
+                           data={"sheet_name": "Data", "column": "amount", "item": ["outlier_low", "outlier_high"]})
+    assert response.status_code == 200, response.text
+    rows = response.json()["rows"]
+    rows.pop("seconds")
+    assert rows == expected("amount", {"items": ["outlier_low", "outlier_high"]})
+    assert list(storage.iterdir()) == []
+
+
 def test_value_rows_equal_the_csv(storage, workbook):
     response = send(workbook, column="email", value="asha@example.com", basis="trimmed")
     assert response.status_code == 200, response.text

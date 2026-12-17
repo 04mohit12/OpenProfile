@@ -18,6 +18,7 @@ from backend.app.core.drilldown import (
     ROWS_LIMIT,
     drilldown_column,
     rows_for,
+    value_basis,
 )
 from backend.app.core.profiler import profile_dataframe
 
@@ -72,6 +73,14 @@ def test_rows_with_no_value_and_with_a_blank_value():
     assert _numbers(_rows({"item": "blank"})) == [4]
 
 
+def test_several_items_give_their_rows_together_once():
+    """A combined count (outliers low and high) lists the rows of every item,
+    in file order, each row once."""
+    together = _rows({"items": ["case:lower", "case:upper", "leading_trailing_space"]})
+    assert _numbers(together) == [1, 3, 6, 7]
+    assert _numbers(_rows({"items": ["case:lower"]})) == _numbers(_rows({"item": "case:lower"}))
+
+
 def test_an_item_the_column_does_not_have_gives_no_rows():
     result = _rows({"item": "future_date"})
     assert result["rows"] == [] and result["more"] is False
@@ -113,18 +122,24 @@ def test_every_item_gives_as_many_rows_as_its_count():
             checked += 1
         null = rows_for(df, columns[name], {"item": "null"}, today=TODAY, limit=10**6)
         assert len(null["rows"]) == columns[name]["null_count"], name
+        blank = rows_for(df, columns[name], {"item": "blank"}, today=TODAY, limit=10**6)
+        assert len(blank["rows"]) == (columns[name]["blank_count"] or 0), name
     assert checked > 80
+
+
+def test_value_basis_follows_the_item():
+    assert value_basis("length:5") == value_basis("leading_trailing_space") == "stored"
+    assert value_basis("zero_width") == value_basis("non_ascii") == "stored"
+    assert value_basis("case:upper") == value_basis("pattern:Aaaa") == value_basis("outlier_low") == "trimmed"
 
 
 def test_every_listed_value_gives_as_many_rows_as_its_count():
     df = pl.read_csv(CURATED, infer_schema=False)
     columns = {c["name"]: c for c in profile_dataframe(df)["columns"]}
-    stored_items = ("length:", "leading_trailing_space", "non_ascii", "line_break",
-                    "non_breaking_space", "zero_width")
     for name in df.columns:
         drill = drilldown_column(df[name], columns[name], today=TODAY)
         for item, entry in drill["items"].items():
-            basis = "stored" if item.startswith(stored_items) else "trimmed"
+            basis = value_basis(item)
             for value in entry["values"]:
                 if value.get("truncated"):
                     continue

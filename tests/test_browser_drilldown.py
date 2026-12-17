@@ -78,3 +78,65 @@ def test_no_number_left_gives_numeric_invalid_without_outliers():
     no_quartiles = numeric.split("} else {", 1)[1]
     assert "THEN 'numeric_invalid' END" in no_quartiles
     assert "'outlier_" not in no_quartiles
+
+
+# ---- Show rows (showRows): the rows behind an item or one value.
+
+def rows_source():
+    js = source()
+    assert "async function showRows(" in js
+    return js.split("async function showRows(", 1)[1].split("// ---- All values", 1)[0]
+
+
+def test_show_rows_is_exported_and_uses_the_shared_limit():
+    js = source()
+    assert "export { drillColumn, showRows };" in js
+    body = rows_source()
+    assert "R.DRILL_ROWS_LIMIT" in js
+    assert "= 1000" not in body and "LIMIT 100" not in body and "1001" not in body
+
+
+def test_rows_stream_with_row_numbers_and_stop_early():
+    """One pass over the file, numbered by a POSITIONAL JOIN with range(N),
+    stopping after limit + 1 rows: no window over the whole file, no ORDER
+    BY (that would read every row), no IN over a whole-file hash."""
+    body = rows_source()
+    assert "range(${totalRows})" in body
+    assert "POSITIONAL JOIN" in body
+    assert "LIMIT ${limit + 1}" in body
+    assert "ORDER BY" not in body and "OVER (" not in body
+
+
+def test_item_rows_use_the_drill_conditions():
+    """An item's rows come from the same conditions as its count: the item's
+    values are collected by family() (trimmed and as stored), as Python."""
+    js = source()
+    assert "class Hits" in js
+    family = js.split("async function family(", 1)[1].split("\n}\n", 1)[0]
+    assert "instanceof Hits" in family
+    assert "fillItems(conn, column, dayOf(options), hits)" in rows_source()
+    # Several items (a combined count) are collected in one pass.
+    assert "new Hits(wanted)" in rows_source()
+    assert "IN (${items.want.map(S.sqlString).join(\", \")})" in family
+
+
+def test_a_changed_file_is_refused():
+    body = rows_source()
+    assert "FILE_CHANGED" in body
+    js = source()
+    assert '"The file has changed since it was profiled. Profile it again to see rows."' in js
+    # Rows read past the profile's count, or a profile count past the file.
+    assert "f.r IS NULL OR data.p IS NULL" in body
+
+
+def test_cells_are_cut_by_code_points_and_keep_a_leading_bom():
+    body = rows_source()
+    assert "S.keepLeadingBom(" in body
+    assert "Array.from(" in body and "cut" in body
+
+
+def test_rows_are_not_stored_or_downloaded():
+    js = source()
+    for word in ["localStorage", "sessionStorage", "indexedDB", "download", "createObjectURL", "Blob("]:
+        assert word not in js, word
+

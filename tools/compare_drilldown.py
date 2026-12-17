@@ -7,6 +7,12 @@ profile (browser-drilldown.js), as the page does. Python profiles the same file
 the same fixed "today", so future dates agree. Timings ("seconds") are not
 compared.
 
+Show rows is compared too: for every item, null and blank, both engines list
+the rows (browser showRows, Python rows_for); for the first two listed values
+of each item, with a limit of 3 rows, so "more" and the first rows in file
+order are checked; and for two items together (a combined count). Each Show rows reads the file again with a fresh engine,
+so the curated file takes about 7 minutes (hence --timeout 1200).
+
 Mismatches are reported by column, item kind and field only. --show-values
 prints the item ids and values too: synthetic files only, never real data.
 
@@ -15,13 +21,16 @@ Usage (from the repo root, venv active):
     python tools/compare_drilldown.py --addresses
     python tools/compare_drilldown.py FILE.csv --multipass
     python tools/compare_drilldown.py --changed
+    python tools/compare_drilldown.py --many
 
 --addresses also checks a generated file with line breaks inside quoted
 addresses (tools/make_drilldown_fixture.py), with CRLF and with LF line
 endings; it is written to a temporary folder and deleted afterwards.
 --changed profiles a small generated file and drills a changed copy of it
 with the old profile (as after an Excel re-upload or an edited CSV),
-including a numeric column with no valid numbers left.
+including a numeric column with no valid numbers left; there the browser
+must refuse Show rows ("The file has changed...").
+--many checks a generated file with more matching rows than the row limit.
 Exit code: 0 all equal, 1 mismatches, 2 a run failed. Needs Chrome or Edge
 and the same network access as tools/compare_engines.py.
 """
@@ -49,6 +58,19 @@ DRILL_PAGE = """<!DOCTYPE html>
 <script src="/static/lab/profile-rules.js"></script></head>
 <body><script type="module">
 const changedText = __CHANGED__;
+const R = window.OpenProfileRules;
+function rowTargets(drilled) {
+  const targets = [{ item: "null" }, { item: "blank" }];
+  const ids = Object.keys(drilled.items).sort();
+  if (ids.length > 1) targets.push({ items: ids.slice(0, 2) });
+  for (const [id, entry] of Object.entries(drilled.items)) {
+    targets.push({ item: id });
+    const basis = R.drillValueBasis(id);
+    entry.values.filter((v) => !v.truncated).slice(0, 2)
+      .forEach((v) => targets.push({ value: v.value, basis, limit: 3 }));
+  }
+  return targets;
+}
 const post = (body) => fetch("/result", { method: "POST", body: JSON.stringify(body) });
 try {
   const params = new URLSearchParams(location.search);
@@ -65,12 +87,33 @@ try {
   for (const column of profile.columns) {
     drills[column.name] = await drill.drillColumn(target, "auto", column, () => {}, { today: "__TODAY__" });
   }
-  await post({ ok: true, result: { profile, drills } });
+  // Show rows for every item, null and blank, and a few values (see rowTargets in Python).
+  const rows = [];
+  for (const column of profile.columns) {
+    const targets = changedText === null
+      ? rowTargets(drills[column.name])
+      : [{ item: "null" }, { value: "Pune", basis: "trimmed" }];
+    for (const t of targets) {
+      const options = { totalRows: profile.total_rows, today: "__TODAY__" };
+      if (t.limit) options.limit = t.limit;
+      try {
+        const got = await drill.showRows(target, "auto", column, t, () => {}, options);
+        delete got.seconds;
+        rows.push([column.name, t, got]);
+      } catch (error) {
+        rows.push([column.name, t, { error: String(error.message || error) }]);
+      }
+    }
+  }
+  await post({ ok: true, result: { profile, drills, rows } });
 } catch (error) {
   await post({ ok: false, error: String((error && error.stack) || error) });
 }
 </script></body></html>
 """.replace("__TODAY__", TODAY)
+
+VALUE_LIMIT = 3
+FILE_CHANGED = "The file has changed since it was profiled. Profile it again to see rows."
 
 
 def drill_page(changed_text: str | None = None) -> str:
@@ -78,6 +121,64 @@ def drill_page(changed_text: str | None = None) -> str:
     profiling csv_path (embedded in the page, so the server is unchanged)."""
     literal = "null" if changed_text is None else json.dumps(changed_text).replace("</", "<\\/")
     return DRILL_PAGE.replace("__CHANGED__", literal)
+
+
+def row_targets(drilled: dict) -> list[dict]:
+    """As rowTargets in the page."""
+    from backend.app.core.drilldown import value_basis
+
+    targets: list[dict] = [{"item": "null"}, {"item": "blank"}]
+    ids = sorted(drilled["items"])
+    if len(ids) > 1:
+        targets.append({"items": ids[:2]})
+    for item, entry in drilled["items"].items():
+        targets.append({"item": item})
+        basis = value_basis(item)
+        listed = [v for v in entry["values"] if not v.get("truncated")][:2]
+        targets += [{"value": v["value"], "basis": basis, "limit": VALUE_LIMIT} for v in listed]
+    return targets
+
+
+def target_key(column: str, target: dict) -> str:
+    return json.dumps([column, target], sort_keys=True)
+
+
+def python_rows(csv_path: Path, drills: dict) -> dict:
+    import polars as pl
+
+    from backend.app.core.drilldown import ROWS_LIMIT, rows_for
+    from backend.app.services.file_profiler import profile_csv
+
+    profile = profile_csv(str(csv_path))
+    df = pl.read_csv(csv_path, separator=profile["delimiter_character"], infer_schema=False,
+                     try_parse_dates=False)
+    today = date.fromisoformat(TODAY)
+    columns = {c["name"]: c for c in profile["columns"]}
+    result = {}
+    for name in df.columns:
+        for target in row_targets(drills[name]):
+            got = rows_for(df, columns[name], target, today=today, limit=target.get("limit", ROWS_LIMIT))
+            result[target_key(name, target)] = json.loads(json.dumps(got))
+    return result
+
+
+def compare_rows(py: dict, br_list: list, show_values: bool) -> list[str]:
+    problems: list[str] = []
+    br = {target_key(name, target): got for name, target, got in br_list}
+    for key in sorted(set(py) | set(br)):
+        name, target = json.loads(key)
+        what = target.get("item") if show_values else kind(target.get("item", "value:"))
+        label = f"{name}.rows[{what}]"
+        a, b = py.get(key), br.get(key)
+        if a is None or b is None:
+            problems.append(f"{label}: only in {'Python' if b is None else 'browser'}")
+        elif "error" in b:
+            problems.append(f"{label}: browser failed" + (f": {b['error']}" if show_values else ""))
+        elif a != b:
+            fields = [f for f in ("column", "columns", "limit", "more", "rows") if a.get(f) != b.get(f)]
+            detail = f": {a!r}\n    != {b!r}" if show_values else ""
+            problems.append(f"{label}: {', '.join(fields)} differ{detail}")
+    return problems
 
 
 def python_drills(csv_path: Path, drill_path: Path | None = None) -> dict:
@@ -138,13 +239,23 @@ def run(csv_path: Path, args, label: str, drill_path: Path | None = None) -> int
     for drill in br.values():
         drill.pop("seconds", None)
     problems = compare(py, br, args.show_values)
+    if drill_path is None:
+        py_rows = python_rows(csv_path, py)
+        problems += compare_rows(py_rows, result["rows"], args.show_values)
+        checked = f", rows for {len(py_rows)} targets"
+    else:
+        # The file changed: the browser refuses Show rows.
+        refused = [got for _, _, got in result["rows"] if got.get("error") == FILE_CHANGED]
+        if len(refused) != len(result["rows"]):
+            problems.append(f"rows: {len(result['rows']) - len(refused)} target(s) not refused as a changed file")
+        checked = f", Show rows refused for {len(refused)} targets"
     items = sum(len(d["items"]) for d in py.values())
     if problems:
-        print(f"{label}: {len(problems)} mismatch(es) over {len(py)} columns, {items} items")
+        print(f"{label}: {len(problems)} mismatch(es) over {len(py)} columns, {items} items{checked}")
         for line in problems[: args.limit]:
             print("  " + line)
         return 1
-    print(f"{label}: ALL EQUAL ({len(py)} columns, {items} items)")
+    print(f"{label}: ALL EQUAL ({len(py)} columns, {items} items{checked})")
     return 0
 
 
@@ -181,20 +292,37 @@ def changed_files(folder: Path) -> tuple[Path, Path]:
     return before, after
 
 
+def many_file(folder: Path) -> Path:
+    """More matching rows than the row limit: code "x" on 1,250 of 3,000 rows,
+    spread through the file, with a blank and a padded form among them."""
+    lines = ["n,code,note"]
+    for i in range(3000):
+        code = "x" if i % 12 < 5 else f"c{i % 7}"
+        if i == 2:
+            code = " x"
+        if i == 5:
+            code = "  "
+        lines.append(f"{i},{code},row {i}")
+    path = folder / "many.csv"
+    path.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))
+    return path
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("files", nargs="*", type=Path)
     parser.add_argument("--addresses", action="store_true", help="also check the generated address files")
     parser.add_argument("--changed", action="store_true", help="also drill a changed copy with the old profile")
+    parser.add_argument("--many", action="store_true", help="also check more matching rows than the row limit")
     parser.add_argument("--multipass", nargs="?", const=CE.SMALL_MULTIPASS_BUDGET, default=None)
     parser.add_argument("--show-values", action="store_true", help="synthetic files only")
     parser.add_argument("--browser")
     parser.add_argument("--engine")
-    parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument("--timeout", type=float, default=1200)
     parser.add_argument("--limit", type=int, default=40)
     args = parser.parse_args()
-    if not args.files and not args.addresses and not args.changed:
-        parser.error("give CSV files, --addresses or --changed")
+    if not args.files and not args.addresses and not args.changed and not args.many:
+        parser.error("give CSV files, --addresses, --changed or --many")
 
     worst = 0
     for path in args.files:
@@ -207,6 +335,9 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="openprofile-drill-") as folder:
             before, after = changed_files(Path(folder))
             worst = max(worst, run(before, args, "changed (no number left)", drill_path=after))
+    if args.many:
+        with tempfile.TemporaryDirectory(prefix="openprofile-drill-") as folder:
+            worst = max(worst, run(many_file(Path(folder)), args, "many (over the row limit)"))
     return worst
 
 

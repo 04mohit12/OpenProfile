@@ -888,5 +888,8 @@ def test_distinct_counts_follow_the_memory_budget(rows, count, budget, plan):
 def test_drilldown_limits_match_python():
     from backend.app.core import drilldown
 
-    got = run_js("return [rules.DRILL_VALUE_LIMIT, rules.DRILL_VALUE_MAX_CHARS];", None)
-    assert got == [drilldown.DRILL_VALUE_LIMIT, drilldown.DRILL_VALUE_MAX_CHARS] == [20, 200]
+    got = run_js("return [rules.DRILL_VALUE_LIMIT, rules.DRILL_VALUE_MAX_CHARS, rules.DRILL_ROWS_LIMIT,"
+                 " rules.DRILL_STORED_ITEMS];", None)
+    assert got == [drilldown.DRILL_VALUE_LIMIT, drilldown.DRILL_VALUE_MAX_CHARS,
+                   drilldown.ROWS_LIMIT, list(drilldown.STORED_ITEMS)]
+    assert got[:3] == [20, 200, 1000]
