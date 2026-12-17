@@ -44,7 +44,7 @@
 - **Counts:** nulls, blanks, distinct, trimmed and case-insensitive distinct, punctuation variants.
 - **Lengths:** as stored, plus cleaned min/max/avg following Excel TRIM rules. Line breaks, non-breaking spaces and zero-width spaces are reported separately.
 - **Text quality:** placeholders, surrounding and repeated spaces, special and non-ASCII characters, letter case.
-- **Patterns and masks, top values.**
+- **Patterns and masks, top values.** `main_pattern`: the mask of at least 80% of values (`MAIN_PATTERN_SHARE`), with `other_count` values not matching it; computed from fields already in hand.
 - **Numbers:** statistics (skipped for code-like names).
 - **Dates:** min/max, future and dummy dates, mixed formats, year-wise distribution.
 - **Other checks:** Y/N-style flag checks, email and phone validation.
@@ -72,6 +72,7 @@
 - Row key and Column relationships panels. Relationship exceptions are one line each (examples on click), grouped as possible duplicates (one identity, several IDs), ID / merge consistency, identity attributes, geography and other; tendencies sit in a collapsed "Mostly consistent (tendencies)" section; columns with rows left out as placeholders are listed.
 - Column explorer and field inspector, with a comment and relationship lines for each column.
 - Browser profiling progress and a Cancel button.
+- **Drill-down (values behind a count):** in the field inspector, counts above 0 are buttons (same text). A click opens a panel under the row with the top 20 values behind that count, how many distinct values there are, and hidden spaces shown as marks. Values are computed only on a click, one read of that column (CSV/TXT: `browser-drilldown.js` `drillColumn`, a fresh engine as for duplicates; Excel: `POST /api/v1/excel/drilldown` with the workbook sent again on an explicit click, then deleted; Python `backend/app/core/drilldown.py`). Progress and Cancel while it runs; the result is kept in page memory per column until the next profile, never in browser storage. A saved profile shows "Counts only". Item ids and the result format: `docs/design-drilldown.md`; browser vs Python: `tools/compare_drilldown.py`. Panel: `drilldown-panel.js` (`OpenProfileDrillPanel`), wiring in `app.js` between `// ---- Drill-down` and `// ---- End of drill-down`.
 - Possible duplicate records panel (CSV/TXT profiled in the browser only): never runs on its own; "Find duplicates" restarts the engine, reads the file again and leaves the profile unchanged. Rules and thresholds: `duplicate-rules.js` (`DUPLICATE_THRESHOLDS`); design: `docs/design-duplicate-candidates.md`. Saved profiles and the export keep counts only (`duplicate_check`).
 
 ## Excel export

@@ -1,12 +1,13 @@
 # Status
 
-**As of 2026-12-16.**
+**As of 2026-12-17.**
 
 ## Latest
 - **Pushed:** everything up to `cbfa8b3` (save and compare, its fixes, the counts-only policy, the saved-profile badge, `.gitattributes`, the sign-in redesign and the login rate-limit fix).
 - **Not pushed:** the commits of 2026-12-11 below (CSV/Excel, docs, warning style, cleanup) and the duplicate-candidates commits of 2026-12-12.
 - **Not pushed (2026-12-16):** the five large-file commits (`f49560b` to `69a62f6`).
-- **Tests:** 1376 passed, 24 skipped.
+- **Not pushed (2026-12-16/17):** the drill-down commits (`d384de1` to the docs commit below).
+- **Tests:** 1439 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
@@ -97,6 +98,16 @@ Design and measurements: in the side-session notes (`design-large-csv-browser.md
 - `69a62f6` Limit 1000 MB: 1 GB passed (3.93 / 4.86 GB peak), and so did 1.2 GB.
 - **Checked:** `compare_engines` all equal in both modes (curated file, synthetic 20k x 29, edge cases); multi-pass vs one pass on a 300 MB synthetic file: 0 of 3,706 fields differ. Tests: 1376 passed, 24 skipped.
 - **Not yet checked:** a real large file in the browser (the user tests it); the office laptop's time per MB.
+
+## Done on 2026-12-17: drill-down, values behind a count (not pushed)
+- Design: `docs/design-drilldown.md` (compute on click; decisions at the end).
+- `0fee704` Main format (`main_pattern`, 80%) in both engines.
+- `2bac522` Python `drilldown_column`; `302cdbe` Excel route `/api/v1/excel/drilldown` (workbook sent again on click, deleted in `finally`).
+- `7d385e3` Delimiter detection: quoted line breaks no longer hide the delimiter.
+- `7f18ab6` Browser `drillColumn`; `e950fa0` `tools/compare_drilldown.py` (ALL EQUAL, one pass and multi-pass, CRLF/LF).
+- `8e148f0` Inspector panel: counts are buttons; progress, Cancel, per-column cache; saved profile counts only; Excel only on an explicit click; nothing in browser storage. `7212107` contrast guard.
+- **Measured:** default profiling time and peak unchanged on 300 MB (browser and Python); one drill click 23 s.
+- **Checked:** panel in light, dark and 375 px on synthetic data. **Not yet checked:** live on Render (the user tests it); Show rows and the later steps of section 7.8.
 
 ## Next (suggested order)
 0. **Duplicates:** live check on Render; masked validation on real files when named (step 12: counts only, no values).

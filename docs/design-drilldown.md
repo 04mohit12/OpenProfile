@@ -1,6 +1,6 @@
 # Design: drill-down from every count to its values and rows
 
-**Status:** design approved 2026-12-16 with the decisions at the end. Step 1 (spike and measure) missed the targets for collecting values during profiling (section 1.3), so values are **computed on click** (decision 7). Building now, in the order of section 7.
+**Status:** design approved 2026-12-16 with the decisions at the end. Step 1 (spike and measure) missed the targets for collecting values during profiling (section 1.3), so values are **computed on click** (decision 7). Steps 2-7 of section 7 are built (2026-12-17, not pushed).
 Mock-up: `docs/mockups/drilldown.html` (synthetic data generated in the page, no real file). Serve the repo folder, or open the file in a browser that loads `../../frontend/static/styles.css`.
 
 ## Goal
@@ -84,7 +84,14 @@ The profile gets one new column field, `main_pattern` (section 2), derived from 
 
 Every item count equalled the profile count; the drill-down JSON was 190-194 KB per file. Both engines missed the targets (+10% time, +100 MB), so values are not collected during profiling: **compute on click** (decision 7).
 
-- **Default profiling:** unchanged; `main_pattern` is computed from `top_patterns` and totals already in hand (no query). Checked by measuring the 300 MB synthetic file before and after.
+- **Default profiling:** unchanged; `main_pattern` is computed from `top_patterns` and totals already in hand (no query). **Measured 2026-12-17** on the 300 MB synthetic file (1,000,000 rows x 29 columns, 301,041,526 bytes, so one pass as in the app), before = `abb9be6`, after = `7212107`, two runs each:
+
+| Engine | Before | After |
+|---|---|---|
+| Browser (Edge headless) | 237.5 s, 259.0 s; peak 4.76 GB | 205.8 s, 235.7 s; peak 4.76 GB |
+| Python (`profile_dataframe`) | 128.3 s, 146.9 s; peak 2.93, 2.82 GB | 134.8 s, 147.9 s; peak 2.95, 2.89 GB |
+
+Run-to-run spread (up to 14%) is larger than any difference; Python peak +20-70 MB, under the 100 MB target. **One drill-down click** (browser, `full_name`, 17 items): 23.4 s, no new peak (4.76 GB is the profile's own).
 - **On click (browser):** a fresh DuckDB engine (as "Find duplicates") reads only the opened column: one read of the file (about 10 s per GB) plus one grouped query per item family over that column's `g`/`u` (from the spike: 0.2-0.5 s per column on 300 MB). Memory: one column's distinct values, bounded top-20 aggregates (`min_by({value, count}, {-n, value}, 20)`).
 - **On click (Excel, Python):** the workbook is sent again, the sheet is read, the column profiled and drilled, and the workbook deleted: the time and memory of profiling the sheet.
 - **Size bound:** about 45 items x 20 values x 200 characters = at most about 225 KB per opened column; it is independent of the number of rows.
@@ -177,8 +184,8 @@ Each step: the failing test first, then the code, then the full suite; `compare_
 3. **Python drill-down:** `drilldown_column` for pattern, main format, length, class, text-quality, hidden-character, validation, numeric, date and flag items; curated fixture with exact expected values; count-equals-count test.
 4. **Excel route:** `/excel/drilldown`, explicit upload, workbook deleted in `finally` (tests: gone on success and on error; sign-in required; size limit).
 5. **Browser drill-down:** `browser-drilldown.js` `drillColumn`, the same items; `tools/compare_drilldown.py` ALL EQUAL against Python on the curated file and the test pack.
-6. **Inspector panel:** counts become buttons; panel with progress, Cancel, "top 20 of N", hidden spaces shown; cached per column; saved profile: "Open the file again to see values"; Excel: explicit "Send the workbook again" with the save-as-CSV note. Values never reach browser storage (test).
-7. **Measure:** the 300 MB synthetic profile before and after (time and peak unchanged), and a drill-down click on it.
+6. **Inspector panel (done 2026-12-17):** counts become buttons; panel with progress, Cancel, "top 20 of N", hidden spaces shown; cached per column; saved profile: "Open the file again to see values"; Excel: explicit "Send the workbook again" with the save-as-CSV note. Values never reach browser storage (test).
+7. **Measure (done 2026-12-17, section 1.3):** the 300 MB synthetic profile before and after (time and peak unchanged), and a drill-down click on it.
 8. **Later steps:** variant groups (whitespace, case, punctuation), main format line in the comment and export, Show rows (CSV/TXT, then Excel), full value list, group by another column, then `profiling-engine.md` and `status.md`.
 
 ## Decisions (2026-12-16)
