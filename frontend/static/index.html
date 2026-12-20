@@ -13,6 +13,7 @@
   <script src="/static/lab/profile-rules.js" defer></script>
   <script src="/static/profile-store.js" defer></script>
   <script src="/static/profile-compare.js" defer></script>
+  <script src="/static/profile-issues.js" defer></script>
   <script src="/static/duplicate-rules.js" defer></script>
   <script src="/static/duplicate-panel.js" defer></script>
   <script src="/static/signin.js" defer></script>
@@ -244,6 +245,15 @@
           </div>
         </form>
 
+        <div class="result-tabs" id="resultTabs" role="tablist" aria-label="Profile views">
+          <button class="result-tab" id="tab-overview" type="button" role="tab" data-tab="overview" aria-controls="view-overview" aria-selected="true">Overview <span class="tab-count" id="tabCountOverview"></span></button>
+          <button class="result-tab" id="tab-columns" type="button" role="tab" data-tab="columns" aria-controls="view-columns" aria-selected="false" tabindex="-1">Columns <span class="tab-count" id="tabCountColumns"></span></button>
+          <button class="result-tab" id="tab-relationships" type="button" role="tab" data-tab="relationships" aria-controls="view-relationships" aria-selected="false" tabindex="-1">Relationships <span class="tab-count" id="tabCountRelationships"></span></button>
+          <button class="result-tab" id="tab-duplicates" type="button" role="tab" data-tab="duplicates" aria-controls="view-duplicates" aria-selected="false" tabindex="-1">Duplicates</button>
+          <button class="result-tab hidden" id="tab-compare" type="button" role="tab" data-tab="compare" aria-controls="view-compare" aria-selected="false" tabindex="-1">Compare <span class="tab-count" id="tabCountCompare"></span></button>
+        </div>
+
+        <div class="tab-view" id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
         <div class="metrics-grid">
           <article class="metric-card">
             <div class="metric-top"><span>Total rows</span><span class="metric-icon violet">↔</span></div>
@@ -263,6 +273,32 @@
           </article>
         </div>
 
+        <section class="panel issues-panel hidden" id="issuesPanel" aria-labelledby="issuesHeadline">
+          <div class="key-panel-top">
+            <div class="section-kicker">TOP ISSUES</div>
+            <span class="key-note" id="issuesNote"></span>
+          </div>
+          <h3 class="key-headline" id="issuesHeadline"></h3>
+          <ol class="issue-list" id="issuesList"></ol>
+          <button class="button button-secondary button-small hidden" id="issuesShowAll" type="button" aria-expanded="false">Show all</button>
+          <details class="changes-rated" id="issuesRanked">
+            <summary>How issues are ranked</summary>
+            <p class="issues-ranked-lede">By issue type first, in this order; within a type, the issue with more rows affected comes first.</p>
+            <ol class="issues-ranked-list" id="issuesRankedList"></ol>
+          </details>
+        </section>
+
+        <section class="panel key-panel hidden" id="keyPanel" aria-labelledby="keyHeadline">
+          <div class="key-panel-top">
+            <div class="section-kicker">ROW KEY</div>
+            <span class="key-note" id="keyNote"></span>
+          </div>
+          <h3 class="key-headline" id="keyHeadline"></h3>
+          <div class="key-details" id="keyDetails"></div>
+        </section>
+        </div>
+
+        <div class="tab-view hidden" id="view-compare" role="tabpanel" aria-labelledby="tab-compare">
         <section class="panel changes-panel hidden" id="changesPanel" aria-labelledby="changesVerdict">
           <div class="key-panel-top">
             <div class="section-kicker">CHANGES SINCE BASELINE</div>
@@ -283,16 +319,10 @@
             <table class="key-repeats" id="changesRatedTable"></table>
           </details>
         </section>
+        <p class="tab-empty">Compare this profile with a saved one: choose Compare and pick the saved profile.</p>
+        </div>
 
-        <section class="panel key-panel hidden" id="keyPanel" aria-labelledby="keyHeadline">
-          <div class="key-panel-top">
-            <div class="section-kicker">ROW KEY</div>
-            <span class="key-note" id="keyNote"></span>
-          </div>
-          <h3 class="key-headline" id="keyHeadline"></h3>
-          <div class="key-details" id="keyDetails"></div>
-        </section>
-
+        <div class="tab-view hidden" id="view-relationships" role="tabpanel" aria-labelledby="tab-relationships">
         <section class="panel key-panel hidden" id="relPanel" aria-labelledby="relHeadline">
           <div class="key-panel-top">
             <div class="section-kicker">COLUMN RELATIONSHIPS</div>
@@ -301,7 +331,10 @@
           <h3 class="key-headline" id="relHeadline"></h3>
           <div class="key-details" id="relDetails"></div>
         </section>
+        <p class="tab-empty">This profile has no relationship search.</p>
+        </div>
 
+        <div class="tab-view hidden" id="view-duplicates" role="tabpanel" aria-labelledby="tab-duplicates">
         <section class="panel key-panel hidden" id="dupPanel" aria-labelledby="dupHeadline">
           <div class="key-panel-top">
             <div class="section-kicker">POSSIBLE DUPLICATE RECORDS</div>
@@ -310,7 +343,10 @@
           <h3 class="key-headline" id="dupHeadline"></h3>
           <div class="key-details" id="dupDetails"></div>
         </section>
+        <p class="tab-empty">The duplicate check needs the CSV file profiled in this browser. Profile the file again to run it.</p>
+        </div>
 
+        <div class="tab-view hidden" id="view-columns" role="tabpanel" aria-labelledby="tab-columns">
         <div class="content-grid">
           <section class="panel explorer-panel" id="explorerSection">
             <div class="panel-heading explorer-heading">
@@ -348,7 +384,7 @@
           <div class="pane-divider" id="paneDivider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize the field inspector" aria-controls="columnDetailsPanel" aria-valuemin="260" aria-valuemax="720" aria-valuenow="340" title="Drag, or use the arrow keys, to resize"></div>
 
           <aside class="panel details-panel" id="columnDetailsPanel">
-            <div class="details-header"><div><div class="section-kicker">FIELD INSPECTOR</div><h2>Column details</h2></div><div class="details-actions"><button class="button button-secondary button-small" id="expandInspector" type="button" aria-pressed="false" aria-controls="columnDetailsPanel">Expand</button><button class="icon-button" id="closeColumnDetails" type="button" aria-label="Close column details">×</button></div></div>
+            <div class="details-header"><div><div class="section-kicker">FIELD INSPECTOR</div><h2>Column details</h2></div><div class="details-actions"><button class="button button-secondary button-small details-back" id="backToColumns" type="button">&larr; All columns</button><button class="button button-secondary button-small" id="expandInspector" type="button" aria-pressed="false" aria-controls="columnDetailsPanel">Expand</button><button class="icon-button" id="closeColumnDetails" type="button" aria-label="Close column details">×</button></div></div>
             <div class="details-empty" id="detailsEmpty"><div class="empty-icon">⌕</div><strong>Select a column</strong><p>Choose a field in the explorer to inspect its available statistics.</p></div>
             <div class="details-content hidden" id="detailsContent">
               <div class="detail-column-title"><span class="type-mark" id="detailTypeMark" aria-hidden="true">Aa</span><div><h3 id="detailColumnName">Column</h3><span id="detailColumnType" class="type-label">String</span><div id="detailBadges" class="detail-badges"></div></div></div>
@@ -428,6 +464,7 @@
               <div class="value-list-section"><h4 id="topValuesTitle">Top values</h4><div id="topValues" class="top-values"><p class="muted-copy">No value distribution available.</p></div></div>
             </div>
           </aside>
+        </div>
         </div>
         <div class="inline-message result-message" id="resultsMessage" role="status"></div>
       </section>

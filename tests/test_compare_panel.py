@@ -210,14 +210,16 @@ def test_page_loads_the_comparison_before_the_app():
         < html.index('src="/static/app.js"')
 
 
-def test_changes_panel_sits_under_the_metrics_and_above_the_row_key():
+def test_changes_panel_has_its_own_compare_tab():
+    # Results are in tabs: the changes panel is the Compare tab, after the Overview.
     html = _text(STATIC / "index.html")
-    assert html.index('class="metrics-grid"') < html.index('id="changesPanel"') < html.index('id="keyPanel"')
+    assert html.index('id="view-overview"') < html.index('id="view-compare"') < html.index('id="changesPanel"')
+    assert html.index('id="changesPanel"') < html.index('id="view-relationships"')
 
 
 def test_changes_panel_content():
     html = _text(STATIC / "index.html")
-    panel = html[html.index('id="changesPanel"'):html.index('id="keyPanel"')]
+    panel = html[html.index('id="changesPanel"'):html.index('id="view-relationships"')]
     assert "changes since baseline" in panel.lower()
     for needle in ["Compares profiles, not individual records.", 'id="changesVerdict"',
                    'id="changesStrip"', 'id="changesWarning"', 'id="changesBody"', 'name="changesFilter"',

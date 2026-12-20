@@ -566,13 +566,141 @@ function navigateTo(view) {
     view === "explorer" &&
     !el.resultsPanel.classList.contains("hidden")
   ) {
-    $("explorerSection").scrollIntoView({ behavior: "smooth", block: "start" });
+    showTab("columns");
+    el.resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
   } else if (
     view === "overview" &&
     !el.resultsPanel.classList.contains("hidden")
   ) {
+    showTab("overview");
     el.resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
+}
+
+// ------------------------------------------------------------
+// Result tabs and Top issues
+// ------------------------------------------------------------
+
+// One tab view shows at a time; Compare only while a baseline is loaded.
+const RESULT_TABS = ["overview", "columns", "relationships", "duplicates", "compare"];
+// Top issues listed before "Show all".
+const ISSUES_SHOWN = 8;
+
+function showTab(name) {
+  const tab = RESULT_TABS.includes(name) && !$(`tab-${name}`).classList.contains("hidden")
+    ? name : "overview";
+  for (const other of RESULT_TABS) {
+    const on = other === tab;
+    $(`tab-${other}`).setAttribute("aria-selected", String(on));
+    $(`tab-${other}`).tabIndex = on ? 0 : -1;
+    $(`view-${other}`).classList.toggle("hidden", !on);
+  }
+  state.tab = tab;
+}
+
+// Left and right arrows move between the visible tabs, as in any tab list.
+function onTabKey(event) {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+  if (!step) return;
+  const shown = RESULT_TABS.filter((name) => !$(`tab-${name}`).classList.contains("hidden"));
+  const next = shown[(shown.indexOf(state.tab) + step + shown.length) % shown.length];
+  event.preventDefault();
+  showTab(next);
+  $(`tab-${next}`).focus();
+}
+
+function setTabCount(id, count, hasIssue) {
+  $(id).textContent = count ? formatNumber(count) : "";
+  $(id).classList.toggle("has-issue", Boolean(hasIssue));
+}
+
+function renderIssueRanking() {
+  const I = window.OpenProfileIssues;
+  if (!I) return;
+  const labels = { problem: "Problem", warning: "Warning" };
+  $("issuesRankedList").replaceChildren(...I.ISSUE_RANKING.map((rule) => {
+    const item = document.createElement("li");
+    const label = document.createElement("strong");
+    label.textContent = rule.label;
+    item.append(label, ` (${labels[rule.severity]}): ${rule.explanation}`);
+    return item;
+  }));
+}
+
+function renderIssues(data) {
+  const I = window.OpenProfileIssues;
+  state.issues = I ? I.topIssues(data) : [];
+  state.issuesAll = false;
+  $("issuesPanel").classList.toggle("hidden", !I);
+  if (!$("issuesRankedList").children.length) renderIssueRanking();
+  drawIssues();
+}
+
+function showAllIssues() {
+  state.issuesAll = true;
+  drawIssues();
+}
+
+function drawIssues() {
+  const issues = state.issues || [];
+  const problems = issues.filter((issue) => issue.severity === "problem").length;
+  const warnings = issues.length - problems;
+  const count = (n, one, many) => `${formatNumber(n)} ${n === 1 ? one : many}`;
+  $("issuesHeadline").textContent = issues.length
+    ? `${count(problems, "problem", "problems")}, ${count(warnings, "warning", "warnings")}`
+    : "No issues found";
+  $("issuesNote").textContent = issues.length ? "Most serious first" : "";
+  const shown = state.issuesAll ? issues : issues.slice(0, ISSUES_SHOWN);
+  $("issuesList").replaceChildren(...shown.map(issueItem));
+  $("issuesShowAll").textContent = `Show all ${formatNumber(issues.length)}`;
+  $("issuesShowAll").classList.toggle("hidden", shown.length >= issues.length);
+  setTabCount("tabCountOverview", issues.length, problems > 0);
+}
+
+function issueItem(issue) {
+  const item = document.createElement("li");
+  item.className = "issue";
+  const severity = document.createElement("span");
+  severity.className = `issue-sev sev-${issue.severity}`;
+  severity.textContent = issue.severity === "problem" ? "Problem" : "Warning";
+  const what = document.createElement("span");
+  what.className = "issue-what";
+  const link = document.createElement("button");
+  link.type = "button";
+  link.className = "issue-link";
+  link.addEventListener("click", () => openIssue(issue));
+  if (issue.column) {
+    link.textContent = issue.column;
+    what.append(link, `: ${issue.what}`);
+  } else {
+    link.textContent = issue.what;
+    what.append(link);
+  }
+  const rows = document.createElement("span");
+  rows.className = "issue-rows";
+  if (issue.rows) {
+    const unit = issue.type === "rule_exception" ? ["value", "values"] : ["row", "rows"];
+    rows.textContent = `${formatNumber(issue.rows)} ${issue.rows === 1 ? unit[0] : unit[1]}`;
+  }
+  item.append(severity, what, rows);
+  return item;
+}
+
+// An issue opens where it can be seen: its column in the inspector, or its tab.
+function openIssue(issue) {
+  const column = issue.tab === "columns" && issue.column
+    ? state.columns.find((c) => c.name === issue.column) : null;
+  if (column) {
+    showTab("columns");
+    showColumnDetails(column);
+    return;
+  }
+  showTab(issue.tab);
+}
+
+function relationshipCount(rel) {
+  const list = (value) => (Array.isArray(value) ? value : []);
+  return { all: list(rel?.rules).length + list(rel?.exceptions).length, exceptions: list(rel?.exceptions).length };
 }
 
 function setFile(file) {
@@ -1292,6 +1420,12 @@ function renderResults(data, filename) {
 
   el.resultsPanel.classList.remove("hidden");
 
+  renderIssues(data);
+  setTabCount("tabCountColumns", state.columns.length, false);
+  const related = relationshipCount(data?.relationships);
+  setTabCount("tabCountRelationships", related.all, related.exceptions > 0);
+  showTab("overview");
+
   showMessage(el.resultsMessage, "");
   renderColumnTable();
   clearColumnDetails();
@@ -1467,6 +1601,7 @@ function highlightSelectedRow() {
 
 function clearColumnDetails() {
   state.selectedColumnName = null;
+  document.querySelector(".content-grid")?.classList.remove("inspecting");
   highlightSelectedRow();
   el.detailsEmpty.classList.remove("hidden");
   el.detailsContent.classList.add("hidden");
@@ -1517,6 +1652,8 @@ function refreshSelectedColumn() {
 function showColumnDetails(column) {
   closeDrill();
   state.selectedColumnName = column.name;
+  // On a narrow screen the inspector replaces the list until "All columns".
+  document.querySelector(".content-grid")?.classList.add("inspecting");
   highlightSelectedRow();
   el.detailsEmpty.classList.add("hidden");
   el.detailsContent.classList.remove("hidden");
@@ -2455,6 +2592,9 @@ const METRIC_DELTAS = ["totalRowsDelta", "totalColumnsDelta", "overallCompletene
 function clearComparison() {
   state.comparison = null;
   $("changesPanel").classList.add("hidden");
+  $("tab-compare").classList.add("hidden");
+  setTabCount("tabCountCompare", 0, false);
+  if (state.tab === "compare") showTab("overview");
   $("changesBody").replaceChildren();
   for (const id of METRIC_DELTAS) {
     $(id).textContent = "";
@@ -2494,7 +2634,7 @@ async function compareWithSaved(event) {
     renderColumnTable();
     refreshSelectedColumn();
     showMessage(el.resultsMessage, "");
-    $("changesPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+    showTab("compare");
   } catch (error) {
     showMessage(el.resultsMessage, `Could not compare: ${error.message || error}`, "error");
   }
@@ -2565,6 +2705,8 @@ function renderComparison() {
   }
   const result = comparison.result;
   panel.classList.remove("hidden");
+  $("tab-compare").classList.remove("hidden");
+  setTabCount("tabCountCompare", result.verdict.significant, result.verdict.significant > 0);
 
   $("changesVerdict").textContent = result.verdict.text;
   $("changesVerdict").classList.toggle("has-issue", result.verdict.significant > 0);
@@ -3354,6 +3496,14 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   document.querySelectorAll('input[name="changesFilter"]').forEach((radio) => {
     radio.addEventListener("change", renderComparison);
+  });
+  RESULT_TABS.forEach((name) => {
+    $(`tab-${name}`).addEventListener("click", () => showTab(name));
+    $(`tab-${name}`).addEventListener("keydown", onTabKey);
+  });
+  $("issuesShowAll").addEventListener("click", showAllIssues);
+  $("backToColumns").addEventListener("click", () => {
+    document.querySelector(".content-grid").classList.remove("inspecting");
   });
   setupPaneDivider();
   makeColumnsResizable($("columnsTable").closest("table"));
