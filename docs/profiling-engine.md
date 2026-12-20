@@ -68,6 +68,9 @@
   - reported only with real evidence: an evidence test against chance agreement, plus at least 5 values of A seen on 2+ rows (2 for same-information groups).
 
 ## UI
+- **Tabs** (`app.js` `RESULT_TABS`, `showTab`): Overview, Columns, Relationships, Duplicates, and Compare while a baseline is loaded.
+- **Top issues** on the Overview: `profile-issues.js` (`OpenProfileIssues.topIssues`), ranked by `ISSUE_RANKING` (invalid values, key and format problems, rule exceptions, placeholders, missing in ID/code/contact columns are Problems; other warnings and missing in free-text columns are Warnings, last), then rows affected. The rules are listed under "How issues are ranked". 8 shown, then "Show all".
+- **Progressive results (CSV/TXT in the browser):** the engine calls `options.onPartial(result)` once, after the columns and before keys and relationships (`partial: true`, `key_analysis` and `relationships` null, columns copied). The page shows the columns with a "Still checking keys and relationships" note; Save, Compare and Export stay off; the final result replaces it and keeps the open tab. A file with bad rows never shows early; cancel, failure or New dataset removes the early results. `compare_engines.py` checks the early result equals the final one.
 - Metric cards; the Total rows card shows duplicate rows.
 - Row key and Column relationships panels. Relationship exceptions are one line each (examples on click), grouped as possible duplicates (one identity, several IDs), ID / merge consistency, identity attributes, geography and other; tendencies sit in a collapsed "Mostly consistent (tendencies)" section; columns with rows left out as placeholders are listed.
 - Column explorer and field inspector, with a comment and relationship lines for each column.

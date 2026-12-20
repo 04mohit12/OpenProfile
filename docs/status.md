@@ -1,13 +1,14 @@
 # Status
 
-**As of 2026-12-17.**
+**As of 2026-12-20.**
 
 ## Latest
 - **Pushed:** everything up to `cbfa8b3` (save and compare, its fixes, the counts-only policy, the saved-profile badge, `.gitattributes`, the sign-in redesign and the login rate-limit fix).
 - **Not pushed:** the commits of 2026-12-11 below (CSV/Excel, docs, warning style, cleanup) and the duplicate-candidates commits of 2026-12-12.
 - **Not pushed (2026-12-16):** the five large-file commits (`f49560b` to `69a62f6`).
 - **Not pushed (2026-12-16/17):** the drill-down commits (`d384de1` to the docs commit below).
-- **Tests:** 1502 passed, 24 skipped.
+- **Not pushed (2026-12-20):** speed and simpler UI, `1f837c0` to `596b75c` and this docs commit.
+- **Tests:** 1546 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
@@ -113,6 +114,17 @@ Design and measurements: in the side-session notes (`design-large-csv-browser.md
 - All values (CSV only): `a647678` browser `openValues` (search, most/fewest, once-only, stored/trimmed, group by another column, pages of 100) with a Polars oracle in `compare_drilldown`; `fd96269` panel from the Distinct count; Excel says "Save the sheet as CSV to see all values".
 - **compare_drilldown:** ALL EQUAL on the curated file (97 items, rows for 183 targets, 72 All values queries), `--many`, `--changed`, and `--addresses --multipass` (CRLF and LF).
 - **Not yet checked:** live on Render (the user tests it); Show rows and All values on a large real file.
+
+## Done on 2026-12-20: speed and simpler UI (not pushed)
+- Design and timings: `docs/design-speed-and-ui.md`, mock-up `docs/mockups/simple-layout.html` (both kept outside git for now).
+- `1f837c0` Browser profiler skips the placeholder scan when no value is one.
+- `4583cc9` Multi-pass start stays at 300 MB: single vs multi-pass 100 MB 87 s vs 111 s, 150 MB 141 s vs 145 s, 300 MB (median of 3) 207 s vs 191 s.
+- `8b17f86` Top issues ranked by issue type, then rows affected (`ISSUE_RANKING` in `profile-issues.js`); missing values in free-text columns are a Warning and come last.
+- `f3d48d8` Results in tabs: Overview (with Top issues and "How issues are ranked"), Columns, Relationships, Duplicates, Compare (only with a baseline). At 375 px the inspector opens over the list.
+- `596b75c` Progressive results: the columns show before the key and relationship checks finish; Save, Compare and Export wait for the final result.
+- **compare_engines:** ALL EQUAL on the test pack and a 50 MB synthetic file, single and `--multipass`; the early result equals the final one on every file.
+- **Checked:** tabs and the "still checking" state in light, dark and 375 px on synthetic data.
+- **Not yet checked:** a real large file with the new layout (the user tests it); live on Render.
 
 ## Next (suggested order)
 0. **Duplicates:** live check on Render; masked validation on real files when named (step 12: counts only, no values).
