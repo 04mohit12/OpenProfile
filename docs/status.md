@@ -7,7 +7,7 @@
 - **Not pushed:** the commits of 2026-12-11 below (CSV/Excel, docs, warning style, cleanup) and the duplicate-candidates commits of 2026-12-12.
 - **Not pushed (2026-12-16):** the five large-file commits (`f49560b` to `69a62f6`).
 - **Not pushed (2026-12-16/17):** the drill-down commits (`d384de1` to the docs commit below).
-- **Not pushed (2026-12-20):** speed and simpler UI, `1f837c0` to `596b75c` and this docs commit.
+- **Not pushed (2026-12-20):** speed and simpler UI, `1f837c0` to `4b34a99` and this status fix.
 - **Tests:** 1546 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
@@ -116,7 +116,7 @@ Design and measurements: in the side-session notes (`design-large-csv-browser.md
 - **Not yet checked:** live on Render (the user tests it); Show rows and All values on a large real file.
 
 ## Done on 2026-12-20: speed and simpler UI (not pushed)
-- Design and timings: `docs/design-speed-and-ui.md`, mock-up `docs/mockups/simple-layout.html` (both kept outside git for now).
+- Design and timings: `docs/design-speed-and-ui.md`, mock-up `docs/mockups/simple-layout.html` (`4b34a99`).
 - `1f837c0` Browser profiler skips the placeholder scan when no value is one.
 - `4583cc9` Multi-pass start stays at 300 MB: single vs multi-pass 100 MB 87 s vs 111 s, 150 MB 141 s vs 145 s, 300 MB (median of 3) 207 s vs 191 s.
 - `8b17f86` Top issues ranked by issue type, then rows affected (`ISSUE_RANKING` in `profile-issues.js`); missing values in free-text columns are a Warning and come last.
