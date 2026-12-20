@@ -813,6 +813,10 @@ const isPlaceholderSql = (x) => `(list_contains(${PLACEHOLDER_LIST}, upper(${x})
 // placeholder values with their distinct rows, found by testing distinct
 // values only, while the column is loaded (data).
 async function placeholderValues(conn, c, column) {
+  // u holds the same values (distinct, trimmed, not blank) for all rows:
+  // with no placeholder among them there is nothing to scan for.
+  const any = (await conn.query(`SELECT 1 FROM u WHERE ${isPlaceholderSql("t")} LIMIT 1`)).toArray();
+  if (!any.length) return;
   await conn.query(`INSERT INTO ph SELECT ${c}, x, n FROM (
       SELECT x, count(*) AS n FROM (SELECT ${relationshipValue(column)} AS x FROM data WHERE data.rowid IN (SELECT first_row FROM dr))
       WHERE x IS NOT NULL AND x <> '' GROUP BY x)
@@ -928,6 +932,7 @@ async function keyAnalysis(conn, profiled, totalRows, distinctRows, rows, budget
 // app (R.findRelationships). Counted on distinct rows (dr), in file order.
 // ------------------------------------------------------------------
 const REL_BATCH = 30;   // dependents counted per query
+const PLACEHOLDER_LIST_MAX = 1000;   // placeholders written into a query as a list
 
 async function relationships(conn, profiled, totalRows, distinctRows, rows, budget) {
   if (totalRows < 2 || profiled.length < 2 || distinctRows < 2) return null;
@@ -939,10 +944,18 @@ async function relationships(conn, profiled, totalRows, distinctRows, rows, budg
   const trimmedOf = (name) => relationshipValue(byName.get(name));
   const placeholderStats = new Map((await conn.query("SELECT c, count(*) AS k, sum(n) AS n FROM ph GROUP BY c"))
     .toArray().map((r) => r.toJSON()).map((r) => [Number(r.c), { k: Number(r.k), n: Number(r.n) }]));
+  // A column's placeholders as a list literal (much faster than a subquery
+  // per row); a column with very many keeps the subquery.
+  const placeholderLists = new Map((await conn.query(
+    `SELECT c, list(x ORDER BY x) AS xs FROM ph GROUP BY c HAVING count(*) <= ${PLACEHOLDER_LIST_MAX}`))
+    .toArray().map((r) => r.toJSON())
+    .map((r) => [Number(r.c), `[${Array.from(r.xs, (v) => sqlString(String(v))).join(", ")}]::VARCHAR[]`]));
   const textOf = (name) => {
     const x = trimmedOf(name);
     const i = index.get(name);
-    const left = placeholderStats.has(i) ? ` OR ${x} IN (SELECT x FROM ph WHERE c = ${i})` : "";
+    const left = !placeholderStats.has(i) ? ""
+      : placeholderLists.has(i) ? ` OR list_contains(${placeholderLists.get(i)}, ${x})`
+      : ` OR ${x} IN (SELECT x FROM ph WHERE c = ${i})`;
     return `CASE WHEN ${x} = ''${left} THEN NULL ELSE ${x} END`;
   };
   // rc: one row per distinct row (r = its first row), each value as a 64-bit

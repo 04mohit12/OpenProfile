@@ -191,3 +191,27 @@ def test_rows_read_again_are_kept_by_a_flag_not_an_in_filter():
     assert "rowid IN (SELECT first_row FROM dr) AS k FROM rh ORDER BY r" in engine
     assert 'POSITIONAL JOIN (SELECT * FROM ${src}${limit}) data${distinct ? " WHERE f.k" : ""}' in engine
     assert "WHERE f.h IN (SELECT h FROM dh" not in engine
+
+def test_placeholder_scan_is_skipped_when_no_value_is_a_placeholder():
+    # Measured on synthetic 50 and 300 MB files: the placeholder scan read
+    # every row of every column (20 to 30% of the profile time) even when the
+    # column had no placeholder at all. u holds the column's distinct trimmed
+    # non-blank values, the same values the scan tests, so testing them first
+    # is exact. tools/compare_engines.py checks the result is unchanged.
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    start = engine.index("async function placeholderValues(conn, c, column) {")
+    body = engine[start:engine.index("\n}\n", start)]
+    check = body.index('FROM u WHERE ${isPlaceholderSql("t")} LIMIT 1')
+    assert check < body.index("INSERT INTO ph")
+    assert "if (!any.length) return;" in body
+
+
+def test_relationship_placeholders_are_a_list_not_a_subquery():
+    # "x IN (SELECT x FROM ph WHERE c = i)" was evaluated per row of the
+    # relationship tables; a list literal of the column's placeholders
+    # gives the same answer faster. A column with very many placeholders
+    # keeps the subquery so the query text stays small.
+    engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
+    assert "const PLACEHOLDER_LIST_MAX = 1000;" in engine
+    assert "list_contains(${placeholderLists.get(i)}, ${x})" in engine
+    assert "SELECT c, list(x ORDER BY x) AS xs FROM ph GROUP BY c HAVING count(*) <= ${PLACEHOLDER_LIST_MAX}" in engine
