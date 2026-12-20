@@ -1075,6 +1075,8 @@ async function relationships(conn, profiled, totalRows, distinctRows, rows, budg
 
 // options.multipass: profile a large file in several passes (see
 // MULTIPASS_BUDGET); true, or an object that overrides the budget.
+// options.onPartial(result): called once, after the columns and before the
+// key and relationship checks, with the result known by then (partial: true).
 async function profile(file, chosenDelimiter = "auto", onStatus = () => {}, options = {}) {
   // An old profile-rules.js kept by the browser after a deploy lacks newer rules.
   if (typeof R?.findKeys !== "function" || typeof R?.leadingEmptyLines !== "function") {
@@ -1347,6 +1349,29 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
       }
     }
     pass = passes - 1;
+    // Early results for the page: everything but keys and relationships is
+    // final here. A copy, so the checks below cannot change what is shown.
+    if (typeof options.onPartial === "function") {
+      const totalRows = Number(stats.total_rows);
+      options.onPartial({
+        engine: `duckdb-wasm ${VERSION}`,
+        delimiter: delimiterLabel(delimiter),
+        delimiter_character: delimiter === SINGLE_COLUMN ? null : delimiter,
+        total_rows: num(stats.total_rows),
+        total_columns: columns.length,
+        distinct_row_count: totalRows ? distinctRows : 0,
+        duplicate_row_count: totalRows - (totalRows ? distinctRows : 0),
+        duplicate_row_percentage: totalRows ? round2((totalRows - distinctRows) / totalRows * 100) : 0.0,
+        rejected_rows: rejectCount + extraFieldRows,
+        extra_field_rows: extraFieldRows,
+        relaxed_parsing: relaxed,
+        rejected_examples: rejects.map((r) => ({ line: num(r.line), error: String(r.error_type), text: String(r.csv_line) })),
+        partial: true,
+        key_analysis: null,
+        relationships: null,
+        columns: structuredClone(profiledColumns),
+      });
+    }
     report("Looking for key columns\u2026", { step: "rows", done: columns.length, total: columns.length });
     const statsDone = performance.now();
     const topDone = performance.now();

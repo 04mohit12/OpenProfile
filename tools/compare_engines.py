@@ -89,8 +89,11 @@ try {
   await engine.startEngine();
   const multipass = params.get("multipass");
   const options = multipass ? { multipass: JSON.parse(multipass) } : {};
+  let partial = null;
+  let partials = 0;
+  options.onPartial = (early) => { partial = early; partials += 1; };
   const result = await engine.profileFile(file, "auto", () => {}, options);
-  await post({ ok: true, result });
+  await post({ ok: true, result, partial, partials });
 } catch (error) {
   await post({ ok: false, error: String((error && error.stack) || error) });
 }
@@ -224,12 +227,45 @@ def browser_profile(csv_path: Path, browser: str, engine: str | None, timeout: f
 
     result = outcome["result"]
 
+    # The early result the page shows first must equal the final one.
+    problems = partial_problems(outcome, result)
+    if problems:
+        raise RuntimeError("browser engine early result differs: " + "; ".join(problems))
+
     # The page refuses a result with rows of the wrong width (app.js), as
     # the main app refuses the file.
     if result.get("rejected_rows"):
         raise RuntimeError(f"browser engine refused: {result['rejected_rows']} row(s) with the wrong number of fields")
 
     return result
+
+
+def partial_problems(outcome: dict, result: dict) -> list[str]:
+    """What is wrong with the early result (options.onPartial), if anything.
+
+    It must come once, be marked partial, have no keys or relationships yet,
+    and every other field must equal the final result. Pages that do not
+    collect it (no "partials" key) are not checked.
+    """
+
+    if "partials" not in outcome:
+        return []
+    if outcome["partials"] != 1:
+        return [f"onPartial called {outcome['partials']} times, not once"]
+    partial = outcome.get("partial") or {}
+    problems = []
+    if partial.get("partial") is not True:
+        problems.append("not marked partial")
+    if partial.get("key_analysis") is not None or partial.get("relationships") is not None:
+        problems.append("has keys or relationships")
+    for key, value in partial.items():
+        if key in ("partial", "key_analysis", "relationships"):
+            continue
+        if key not in result:
+            problems.append(f"{key} is not in the final result")
+        elif value != result[key]:
+            problems.append(f"{key} differs from the final result")
+    return problems
 
 
 # ------------------------------------------------------------------

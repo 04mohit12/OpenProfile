@@ -222,6 +222,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .button-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .button-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .button-primary:disabled { cursor: not-allowed; background: var(--track); border-color: var(--border); color: var(--muted); }
+.button-secondary:disabled { cursor: not-allowed; color: var(--muted); opacity: 0.6; }
 .button-secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
 .button-secondary:hover { background: var(--sunken); }
 .button-small { min-height: 28px; padding: 0 10px; font-size: var(--fs-sm); }
@@ -836,6 +837,11 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 .tab-count.has-issue { background: var(--bad-bg); color: var(--bad); }
 .tab-empty { color: var(--muted); font-size: var(--fs-sm); }
 .tab-view > .panel:not(.hidden) ~ .tab-empty { display: none; }
+/* Early results: columns shown while keys and relationships are checked. */
+.partial-note { margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: 6px; background: var(--accent-bg); color: var(--text); font-size: var(--fs-sm); }
+.tab-pending { display: none; color: var(--muted); font-size: var(--fs-sm); }
+.is-partial .tab-empty { display: none; }
+.is-partial .tab-pending { display: block; }
 .issues-panel { margin-bottom: var(--sp-4); padding: var(--sp-4) var(--sp-5); }
 .issue-list { list-style: none; margin: var(--sp-2) 0; padding: 0; }
 .issue { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: var(--sp-3); align-items: baseline; padding: var(--sp-2) 0; border-top: 1px solid var(--border); }

@@ -806,6 +806,20 @@ function singleColumnMessage(chosenDelimiter) {
       "Check the delimiter and click Analyze dataset again.";
 }
 
+// Early results: the columns show while the engine still checks keys and
+// relationships. Save, Compare and Export wait for the final result.
+const PARTIAL_ACTIONS = ["saveProfileButton", "compareButton", "exportExcelButton"];
+
+function setPartialResults(on) {
+  el.resultsPanel.classList.toggle("is-partial", on);
+  $("partialNote").classList.toggle("hidden", !on);
+  if (on) {
+    $("profileCompleteTag").classList.add("hidden");
+    toggleSavePanel(false);
+  }
+  for (const id of PARTIAL_ACTIONS) $(id).disabled = on;
+}
+
 // Profiles a CSV/TXT file with DuckDB-WASM in this browser. Same rules and
 // results as the server; the file never leaves the computer. Like the
 // server, a file with rows of the wrong width is refused, not profiled.
@@ -821,7 +835,10 @@ async function profileTextFileInBrowser() {
 
   // Status line with elapsed time, refreshed every second.
   const elapsed = () => `${Math.round((performance.now() - started) / 1000)} s`;
-  const show = () => showMessage(el.uploadMessage, `${lastText} | ${elapsed()}${estimate}`);
+  let shownEarly = false;   // the columns are on screen before keys and relationships
+  let completed = false;
+  const show = () => showMessage(el.uploadMessage, `${lastText} | ${elapsed()}${estimate}` +
+    (shownEarly ? ". The column results are shown below." : ""));
   const timer = setInterval(show, 1000);
   const onStatus = (text, progress) => {
     lastText = text;
@@ -856,16 +873,36 @@ async function profileTextFileInBrowser() {
   el.cancelBrowserButton.addEventListener("click", onCancel, { once: true });
   show();
 
+  const pageProfile = (result) => {
+    const character = result.delimiter_character;
+    return {
+      ...result,
+      delimiter: character ? formatDelimiter(character) : "None (single column)",
+      profiled_in_browser: true,
+    };
+  };
+  // A file with rows of the wrong width is refused below, so it never shows.
+  const onPartial = (early) => {
+    if (early.rejected_rows || state.file !== file) return;
+    rememberDuplicateSource(file, early.delimiter_character || "none");
+    renderResults(pageProfile(early), file.name);
+    setPartialResults(true);
+    shownEarly = true;
+    show();
+  };
+
   try {
     engine = await loadBrowserEngine();
+    const options = large ? { multipass: true, onPartial } : { onPartial };
     const outcome = await Promise.race([
-      engine.startEngine().then(() => engine.profileFile(file, chosenDelimiter, onStatus, large ? { multipass: true } : {})),
+      engine.startEngine().then(() => engine.profileFile(file, chosenDelimiter, onStatus, options)),
       cancelled,
     ]);
     if (outcome && outcome.cancelled) {
       showMessage(el.uploadMessage, "Cancelled. Nothing was uploaded.");
       return;
     }
+    if (state.file !== file) return;   // New dataset was chosen meanwhile
     const result = outcome;
 
     if (result.rejected_rows) {
@@ -879,13 +916,11 @@ async function profileTextFileInBrowser() {
       );
     }
 
-    const character = result.delimiter_character;
-    rememberDuplicateSource(file, character || "none");
-    renderResults({
-      ...result,
-      delimiter: character ? formatDelimiter(character) : "None (single column)",
-      profiled_in_browser: true,
-    }, file.name);
+    rememberDuplicateSource(file, result.delimiter_character || "none");
+    const tab = state.tab;
+    renderResults(pageProfile(result), file.name);
+    setPartialResults(false);
+    completed = true;
 
     const seconds = ((performance.now() - started) / 1000).toFixed(1);   // includes loading the engine
     showMessage(el.uploadMessage,
@@ -895,12 +930,24 @@ async function profileTextFileInBrowser() {
       "Profiled in this browser: the file was not uploaded." +
       (singleColumn ? ` ${singleColumnMessage(chosenDelimiter)}` : ""),
       singleColumn ? "error" : "success");
-    navigateTo("overview");
+    // After early results the user may be reading another tab: keep it.
+    if (shownEarly) showTab(tab);
+    else navigateTo("overview");
   } catch (error) {
     const text = String(error && error.message || error);
     showMessage(el.uploadMessage, browserFailureMessage(text), "error");
   } finally {
     clearInterval(timer);
+    // Cancelled, failed or refused after early results: they are not a profile.
+    if (shownEarly && !completed) {
+      setPartialResults(false);
+      if (state.profile && state.profile.partial) {
+        state.profile = null;
+        state.columns = [];
+        rememberDuplicateSource(null);
+        el.resultsPanel.classList.add("hidden");
+      }
+    }
     el.cancelBrowserButton.removeEventListener("click", onCancel);
     el.cancelBrowserButton.classList.add("hidden");
     el.browserProgress.classList.add("hidden");
@@ -2904,6 +2951,10 @@ async function renderDuplicatePanel() {
   state.dupInfo = null;
   if (!P || !parts.panel) return;
   const profile = state.profile || {};
+  if (profile.partial) {   // the check waits for the final result
+    parts.panel.classList.add("hidden");
+    return;
+  }
   if (state.savedProfile && state.savedProfile.profile === state.profile) {
     parts.panel.classList.remove("hidden");
     P.renderSaved(document, parts, profile.duplicate_check || null);

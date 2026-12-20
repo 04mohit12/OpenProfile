@@ -43,7 +43,10 @@ def test_browser_path_refuses_files_with_bad_rows_like_the_server():
     start = js.index("async function profileTextFileInBrowser(")
     body = js[start:js.index("\n}\n", start)]
     assert "if (result.rejected_rows)" in body
-    assert body.index("if (result.rejected_rows)") < body.index("renderResults(")
+    assert body.index("if (result.rejected_rows)") < body.index("renderResults(pageProfile(result)")
+    # Early results (onPartial) are refused the same way before they show.
+    early = body.index("const onPartial")
+    assert body.index("if (early.rejected_rows", early) < body.index("renderResults(", early)
 
 
 def test_upload_card_has_progress_and_cancel_hidden_by_default():

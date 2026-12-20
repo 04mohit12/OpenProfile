@@ -245,6 +245,8 @@
           </div>
         </form>
 
+        <p class="partial-note hidden" id="partialNote" role="status">Still checking keys and relationships. The column results are final; Save, Compare and Export are available when the checks finish.</p>
+
         <div class="result-tabs" id="resultTabs" role="tablist" aria-label="Profile views">
           <button class="result-tab" id="tab-overview" type="button" role="tab" data-tab="overview" aria-controls="view-overview" aria-selected="true">Overview <span class="tab-count" id="tabCountOverview"></span></button>
           <button class="result-tab" id="tab-columns" type="button" role="tab" data-tab="columns" aria-controls="view-columns" aria-selected="false" tabindex="-1">Columns <span class="tab-count" id="tabCountColumns"></span></button>
@@ -332,6 +334,7 @@
           <div class="key-details" id="relDetails"></div>
         </section>
         <p class="tab-empty">This profile has no relationship search.</p>
+        <p class="tab-pending">Still checking relationships. They appear here when the check finishes.</p>
         </div>
 
         <div class="tab-view hidden" id="view-duplicates" role="tabpanel" aria-labelledby="tab-duplicates">
@@ -344,6 +347,7 @@
           <div class="key-details" id="dupDetails"></div>
         </section>
         <p class="tab-empty">The duplicate check needs the CSV file profiled in this browser. Profile the file again to run it.</p>
+        <p class="tab-pending">The duplicate check is available when profiling finishes.</p>
         </div>
 
         <div class="tab-view hidden" id="view-columns" role="tabpanel" aria-labelledby="tab-columns">
