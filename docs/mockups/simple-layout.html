@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up: simpler layout and progressive results (synthetic data)</title>
+<!-- Mock-up for docs/design-speed-and-ui.md. Synthetic data only (a made-up doctor
+     master of 205,480 rows). Uses the app's own stylesheet, so the tokens are the
+     current ones. URL options: ?theme=dark&state=running|done&baseline=1&tab=overview -->
+<link rel="stylesheet" href="../../frontend/static/styles.css">
+<style>
+  /* Proposed new rules: tokens only, so the dark theme follows. */
+  body { background: var(--bg); }
+  .mock-banner { max-width: 1280px; margin: var(--sp-3) auto 0; padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--muted); font-size: var(--fs-sm); display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; justify-content: space-between; }
+  .mock-banner label { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); }
+  .shell { max-width: 1280px; margin: 0 auto; padding: var(--sp-3) var(--sp-5) var(--sp-8); }
+
+  /* Top bar: brand, the file, its actions. Replaces sidebar + breadcrumb + page heading + dataset heading. */
+  .bar { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .bar .brand-wordmark { font-size: var(--fs-lg); font-weight: 700; color: var(--text); margin-right: var(--sp-2); }
+  .file-id { display: flex; flex-direction: column; min-width: 0; flex: 1 1 260px; }
+  .file-id strong { font-size: var(--fs-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-id span { color: var(--muted); font-size: var(--fs-sm); }
+  .bar-actions { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+  .menu { position: relative; }
+  .menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; min-width: 220px; padding: var(--sp-1); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: 0 4px 16px rgb(0 0 0 / .12); display: grid; }
+  .menu-list[hidden] { display: none; }
+  .menu-list button { text-align: left; padding: var(--sp-2) var(--sp-3); border: 0; background: none; color: var(--text); font: inherit; border-radius: var(--radius-sm); cursor: pointer; }
+  .menu-list button:hover { background: var(--accent-bg); }
+  .menu-list hr { border: 0; border-top: 1px solid var(--border); margin: var(--sp-1) 0; width: 100%; }
+
+  /* Progress while profiling: one line, per stage. */
+  .progress-line { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; margin: var(--sp-3) 0 0; padding: var(--sp-2) var(--sp-3); background: var(--sunken); border: 1px solid var(--border); border-radius: var(--radius); font-size: var(--fs-sm); color: var(--text-2); }
+  .stage { display: inline-flex; gap: 6px; align-items: center; }
+  .stage::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--track); }
+  .stage.done::before { background: var(--ok-bar); }
+  .stage.now::before { background: var(--accent); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .stage.now::before { animation: none; } }
+  .progress-line .grow { flex: 1; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: var(--sp-1); margin: var(--sp-4) 0 var(--sp-4); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+  .tabs button { flex: none; padding: var(--sp-2) var(--sp-3); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; margin-bottom: -1px; }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+  .tabs .n { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--track); color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
+  .tabs .n.bad { background: var(--bad-bg); color: var(--bad); }
+  .tabs .wait { color: var(--muted); font-weight: 400; font-size: var(--fs-xs); margin-left: 6px; }
+  .view[hidden] { display: none; }
+
+  /* Overview */
+  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--sp-3) var(--sp-4); }
+  .card .k { color: var(--muted); font-size: var(--fs-sm); }
+  .card .v { font-size: var(--fs-2xl); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .card .f { color: var(--text-2); font-size: var(--fs-sm); }
+  .card .f a, .issue a, .info { color: var(--accent); text-decoration: none; cursor: pointer; }
+  .two { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--sp-4); margin-top: var(--sp-4); align-items: start; }
+  .block { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--sp-4); }
+  .block h2 { margin: 0 0 var(--sp-1); font-size: var(--fs-lg); display: flex; justify-content: space-between; gap: var(--sp-2); align-items: baseline; }
+  .block .sub { margin: 0 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+  .info { font-size: var(--fs-sm); font-weight: 400; background: none; border: 0; padding: 0; font-family: inherit; }
+  .issue { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: var(--sp-3); align-items: baseline; padding: var(--sp-2) 0; border-top: 1px solid var(--border); }
+  .issue:first-of-type { border-top: 0; }
+  .sev { font-size: var(--fs-xs); font-weight: 600; padding: 1px var(--sp-2); border-radius: var(--radius-sm); text-align: center; }
+  .sev.bad { background: var(--bad-bg); color: var(--bad); }
+  .sev.warn { background: var(--warn-bg); color: var(--warn); }
+  .sev.ok { background: var(--ok-bg); color: var(--ok); }
+  .issue .what { color: var(--text-2); }
+  .issue .what strong { color: var(--text); font-weight: 600; }
+  .issue .rows { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .more { margin-top: var(--sp-2); }
+  .facts { display: grid; gap: var(--sp-3); }
+  .fact h3 { margin: 0 0 4px; font-size: var(--fs-md); }
+  .fact p { margin: 0; color: var(--text-2); font-size: var(--fs-sm); }
+  .skeleton { display: inline-block; height: 10px; width: 70%; border-radius: 3px; background: var(--track); }
+  .pending { color: var(--muted); font-size: var(--fs-sm); font-style: italic; }
+
+  /* Columns */
+  .cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: var(--sp-4); align-items: start; }
+  .cols table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .cols th, .cols td { text-align: left; padding: 6px var(--sp-2); border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .cols th { color: var(--muted); font-weight: 600; font-size: var(--fs-xs); }
+  .cols td.num, .cols th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .cols tbody tr { cursor: pointer; }
+  .cols tbody tr:hover { background: var(--sunken); }
+  .cols tbody tr[aria-selected="true"] { background: var(--accent-bg); }
+  .bar-mini { display: inline-block; width: 48px; height: 6px; background: var(--track); border-radius: 3px; vertical-align: middle; margin-right: 6px; overflow: hidden; }
+  .bar-mini i { display: block; height: 100%; background: var(--ok-bar); }
+  .bar-mini i.warn { background: var(--warn-bar); }
+  .flagdot { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: var(--fs-xs); font-weight: 600; text-align: center; }
+  .flagdot.bad { background: var(--bad-bg); color: var(--bad); }
+  .flagdot.warn { background: var(--warn-bg); color: var(--warn); }
+  .toolbar { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+  .toolbar input, .toolbar select { font: inherit; padding: 5px var(--sp-2); border: 1px solid var(--input-border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
+  .toolbar input { flex: 1 1 160px; }
+  .insp h2 { margin: 0; font-size: var(--fs-lg); }
+  .insp .type { color: var(--muted); font-size: var(--fs-sm); }
+  .insp .sum { margin: var(--sp-2) 0 var(--sp-3); color: var(--text-2); }
+  .kv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+  .kv div { background: var(--sunken); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px var(--sp-2); }
+  .kv span { display: block; color: var(--muted); font-size: var(--fs-xs); }
+  .kv strong { font-variant-numeric: tabular-nums; }
+  .insp details { border-top: 1px solid var(--border); padding: var(--sp-2) 0; }
+  .insp details:first-of-type { margin-top: var(--sp-3); }
+  .insp summary { cursor: pointer; font-weight: 600; display: flex; justify-content: space-between; gap: var(--sp-2); }
+  .insp summary .hint { color: var(--muted); font-weight: 400; font-size: var(--fs-sm); }
+  .line { display: flex; justify-content: space-between; gap: var(--sp-3); padding: 3px 0; font-size: var(--fs-sm); }
+  .line .val { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .line button { flex: none; }
+  .back { display: none; }
+
+  /* Relationships */
+  .rel details { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); margin-bottom: var(--sp-2); }
+  .rel summary { cursor: pointer; padding: var(--sp-2) var(--sp-3); font-weight: 600; display: flex; gap: var(--sp-2); justify-content: space-between; align-items: baseline; }
+  .rel summary .hint { color: var(--muted); font-weight: 400; font-size: var(--fs-sm); }
+  .rel .inner { padding: 0 var(--sp-3) var(--sp-3); }
+  .rel .key-chips { margin: 0; }
+
+  /* Duplicates: just the start */
+  .dup-start { display: flex; gap: var(--sp-4); align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .dup-start p { margin: 0; color: var(--text-2); max-width: 60ch; }
+
+  /* Info dialog */
+  dialog { max-width: 560px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); padding: var(--sp-4) var(--sp-5); }
+  dialog::backdrop { background: rgb(0 0 0 / .35); }
+  dialog h3 { margin-top: 0; }
+  dialog table { border-collapse: collapse; font-size: var(--fs-sm); width: 100%; }
+  dialog td { border-top: 1px solid var(--border); padding: 4px 6px; vertical-align: top; }
+
+  @media (max-width: 980px) {
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .two, .cols { grid-template-columns: minmax(0, 1fr); }
+  }
+  /* 375 px: the inspector opens over the list, with a way back. */
+  @media (max-width: 600px) {
+    .shell { padding: var(--sp-2) var(--sp-3) var(--sp-6); }
+    .bar-actions .wide { display: none; }
+    .card .v { font-size: var(--fs-xl); }
+    .issue { grid-template-columns: 64px minmax(0, 1fr); }
+    .issue .rows { grid-column: 2; }
+    .cols .hide-sm { display: none; }
+    .cols.inspecting .list { display: none; }
+    .cols:not(.inspecting) .insp { display: none; }
+    .back { display: inline-flex; margin-bottom: var(--sp-2); }
+    .kv { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="mock-banner">
+  <span>Mock-up on synthetic data. Nothing here runs a profile.</span>
+  <span>
+    <label>State <select id="stateSel"><option value="running">Profiling: columns done, keys running</option><option value="done">Profile complete</option></select></label>
+    <label><input type="checkbox" id="baselineChk"> Baseline loaded</label>
+    <button class="button button-secondary button-small" id="themeToggle" type="button">Dark theme</button>
+  </span>
+</div>
+
+<div class="shell">
+  <header class="bar">
+    <span class="brand-wordmark">OpenProfile</span>
+    <div class="file-id">
+      <strong>doctors_synth.csv</strong>
+      <span id="fileMeta">50 MB &middot; 205,480 rows &middot; 26 columns &middot; profiled in this browser</span>
+    </div>
+    <div class="bar-actions">
+      <button class="button button-primary button-small" type="button">New file</button>
+      <button class="button button-secondary button-small wide" type="button">Export to Excel</button>
+      <div class="menu">
+        <button class="button button-secondary button-small" id="moreBtn" type="button" aria-haspopup="true" aria-expanded="false">More &#9662;</button>
+        <div class="menu-list" id="moreMenu" hidden>
+          <button type="button">Export to Excel</button>
+          <button type="button">Save profile...</button>
+          <button type="button">Compare with a saved profile...</button>
+          <button type="button">Open saved profile...</button>
+          <hr>
+          <button type="button" id="menuTheme">Dark theme</button>
+          <button type="button">Sign out (a.user@example.com)</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="progress-line" id="progressLine" role="status">
+    <span class="stage done">Read file 2 s</span>
+    <span class="stage done">Columns 26 of 26</span>
+    <span class="stage now" id="stageKeys">Keys and relationships</span>
+    <span class="grow"></span>
+    <span>Column results are final. Keys and relationships follow.</span>
+    <button class="button button-secondary button-small" type="button">Cancel</button>
+  </div>
+
+  <nav class="tabs" role="tablist" aria-label="Profile sections">
+    <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+    <button role="tab" data-tab="columns" aria-selected="false">Columns<span class="n">26</span></button>
+    <button role="tab" data-tab="relationships" aria-selected="false">Relationships<span class="n bad" id="relCount">1</span><span class="wait" id="relWait">checking...</span></button>
+    <button role="tab" data-tab="duplicates" aria-selected="false">Duplicates</button>
+    <button role="tab" data-tab="compare" aria-selected="false" id="compareTab" hidden>Compare<span class="n bad">3</span></button>
+  </nav>
+
+  <!-- OVERVIEW -->
+  <section class="view" id="view-overview">
+    <div class="cards">
+      <div class="card"><div class="k">Rows</div><div class="v">205,480</div><div class="f">2,034 exact repeats (1.0%) <a data-go="duplicates">see</a></div></div>
+      <div class="card"><div class="k">Columns</div><div class="v">26</div><div class="f">9 text, 6 code, 4 date, 3 number, 4 flag</div></div>
+      <div class="card"><div class="k">Completeness</div><div class="v">94.1%</div><div class="f">7 columns have gaps</div></div>
+      <div class="card"><div class="k">Row key</div><div class="v" id="keyValue" style="font-size: var(--fs-lg)"><span class="skeleton"></span></div><div class="f" id="keyFoot"><span class="pending">checking...</span></div></div>
+    </div>
+
+    <div class="two">
+      <div class="block">
+        <h2>Top issues <button class="info" data-info="rank">How issues are ranked</button></h2>
+        <p class="sub">Most rows affected first. Select a column to see its rows.</p>
+        <div id="issues"></div>
+        <button class="text-button more" type="button">Show all 18 issues</button>
+      </div>
+      <div class="block facts">
+        <div class="fact"><h3>Repeated rows</h3><p>2,034 rows repeat another row exactly. Keys and relationships are checked on the 203,446 distinct rows.</p></div>
+        <div class="fact"><h3>Relationships</h3><p id="relFact"><span class="pending">Checking pincode, city, state and 20 other columns...</span></p></div>
+        <div class="fact"><h3>File</h3><p>Comma-separated, UTF-8, 0 rejected rows. <button class="info" data-info="read">How the file is read</button></p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COLUMNS -->
+  <section class="view" id="view-columns" hidden>
+    <div class="cols" id="cols">
+      <div class="block list">
+        <div class="toolbar">
+          <input type="search" placeholder="Search columns" aria-label="Search columns">
+          <select aria-label="Show"><option>All columns</option><option>With issues</option><option>Text</option><option>Dates</option><option>Numbers</option></select>
+          <select aria-label="Sort"><option>File order</option><option>Most issues</option><option>Least complete</option><option>Most distinct</option></select>
+        </div>
+        <table>
+          <thead><tr><th>Column</th><th class="hide-sm">Type</th><th class="num">Complete</th><th class="num hide-sm">Distinct</th><th class="num">Issues</th></tr></thead>
+          <tbody id="colRows"></tbody>
+        </table>
+      </div>
+      <aside class="block insp" aria-label="Column details">
+        <button class="button button-secondary button-small back" id="backBtn" type="button">&larr; All columns</button>
+        <h2 id="inName">email</h2>
+        <div class="type" id="inType">Text &middot; validated as email</div>
+        <p class="sum" id="inSum"></p>
+        <div class="kv" id="inKv"></div>
+        <details open><summary>Issues <span class="hint" id="inIssueHint"></span></summary><div id="inIssues"></div></details>
+        <details><summary>Formats and lengths <span class="hint">3 formats</span></summary>
+          <div class="line"><span class="val">aaaa.aaaa99@aaaaa.aaa</span><span>61.2%</span></div>
+          <div class="line"><span class="val">aaaaaaa@aaaa.aa</span><span>30.4%</span></div>
+          <div class="line"><span class="val">aaaa @aaaaa.aaa</span><span>0.6%</span></div>
+          <div class="line"><span>Length after TRIM</span><span>11 to 38, average 22.4</span></div>
+        </details>
+        <details><summary>Top values <span class="hint">10 shown</span></summary>
+          <div class="line"><span class="val">noemail@test.com</span><span>1,204</span></div>
+          <div class="line"><span class="val">na</span><span>311</span></div>
+          <div class="line"><span class="val">d.rao41@mail.example</span><span>3</span></div>
+          <div class="line"><button class="text-button" type="button">All values (155,619)</button></div>
+        </details>
+        <details><summary>Text quality <span class="hint">2 checks</span></summary>
+          <div class="line"><span>Leading or trailing spaces</span><span>612</span></div>
+          <div class="line"><span>Upper / lower / mixed case</span><span>48 / 154,980 / 591</span></div>
+        </details>
+      </aside>
+    </div>
+  </section>
+
+  <!-- RELATIONSHIPS -->
+  <section class="view rel" id="view-relationships" hidden>
+    <div class="block" style="margin-bottom: var(--sp-3)">
+      <h2>3 rules, 1 with exceptions <button class="info" data-info="rules">How rules are found</button></h2>
+      <p class="sub" style="margin:0">Checked on 203,446 distinct rows &middot; 21 of 26 columns considered</p>
+    </div>
+    <details open><summary>Rules with exceptions <span class="hint">1 &middot; geography</span></summary>
+      <div class="inner">
+        <details style="border:0;margin:0"><summary style="padding-left:0">pincode &rarr; city: 37 of 9,412 values have more than one city (99.6% consistent)</summary>
+          <table class="key-repeats"><thead><tr><th>pincode</th><th>city</th><th class="num">Rows</th></tr></thead>
+            <tbody><tr><td>560034</td><td>Bengaluru</td><td class="num">118</td></tr><tr><td></td><td>Bangalore</td><td class="num">9</td></tr>
+            <tr><td>600040</td><td>Chennai</td><td class="num">96</td></tr><tr><td></td><td>Madras</td><td class="num">4</td></tr></tbody></table>
+        </details>
+      </div>
+    </details>
+    <details><summary>Rules <span class="hint">2</span></summary><div class="inner"><div class="key-chips"><span class="key-chip">city <span class="rel-arrow"> &rarr; </span> state</span><span class="key-chip">branch_code <span class="rel-arrow"> &rarr; </span> branch_name</span></div></div></details>
+    <details><summary>Same information <span class="hint">1</span></summary><div class="inner"><div class="key-chips"><span class="key-chip">doctor_mdmid <span class="rel-arrow"> = </span> source_id</span></div></div></details>
+    <details><summary>Copies <span class="hint">0</span></summary><div class="inner"><p class="pending">No column copies another.</p></div></details>
+    <details><summary>Left out as placeholders <span class="hint">2 columns</span></summary><div class="inner"><div class="key-chips"><span class="key-chip">email <span class="key-tag">1,515 rows</span></span><span class="key-chip">mobile <span class="key-tag">402 rows</span></span></div></div></details>
+    <details><summary>Mostly consistent (tendencies) <span class="hint">0</span></summary><div class="inner"><p class="pending">None.</p></div></details>
+  </section>
+
+  <!-- DUPLICATES -->
+  <section class="view" id="view-duplicates" hidden>
+    <div class="block dup-start">
+      <div>
+        <h2 style="margin:0 0 4px">Possible duplicate records</h2>
+        <p>Finds rows that describe the same doctor with small differences (name spelling, spaces, mobile format). The file is read again; the profile does not change. <button class="info" data-info="dups">How duplicates are found</button></p>
+      </div>
+      <button class="button button-primary" type="button">Find possible duplicates</button>
+    </div>
+  </section>
+
+  <!-- COMPARE (only with a baseline) -->
+  <section class="view" id="view-compare" hidden>
+    <div class="block">
+      <h2>3 significant changes since <em>Doctor master - November</em> <button class="info" data-info="rated">How changes are rated</button></h2>
+      <p class="sub">Compares profiles, not individual records.</p>
+      <div class="issue"><span class="sev bad">Significant</span><span class="what"><strong>email</strong>: invalid addresses up from 0.4% to 2.9%</span><span class="rows">+5,120 rows</span></div>
+      <div class="issue"><span class="sev bad">Significant</span><span class="what"><strong>created_date</strong>: second format yyyy-mm-dd appeared</span><span class="rows">18,400 rows</span></div>
+      <div class="issue"><span class="sev bad">Significant</span><span class="what"><strong>speciality</strong>: 4 new values</span><span class="rows">212 rows</span></div>
+      <button class="text-button more" type="button">Show all 14 changes</button>
+    </div>
+  </section>
+</div>
+
+<dialog id="infoDlg"><h3 id="infoTitle"></h3><div id="infoBody"></div><form method="dialog" style="text-align:right;margin-top:var(--sp-3)"><button class="button button-secondary button-small">Close</button></form></dialog>
+
+<script>
+  // Synthetic data, made up for the mock-up.
+  var COLS = [
+    ["doctor_mdmid", "Code", 100, "205,480", []],
+    ["source_id", "Code", 100, "205,480", []],
+    ["doctor_name", "Text", 100, "171,322", [["warn", "2,940 values differ from another only by case", "2,940"]]],
+    ["first_name", "Text", 99.2, "8,120", [["warn", "1,644 blank", "1,644"]]],
+    ["last_name", "Text", 99.6, "6,034", []],
+    ["gender", "Flag", 100, "4", [["warn", "Flag M/F: 1,108 values are something else (U, Male)", "1,108"]]],
+    ["dob", "Date", 96.0, "18,950", [["bad", "Day and month cannot be told apart", "8,220"], ["warn", "214 dummy dates (1900-01-01)", "214"]]],
+    ["mobile", "Code", 97.1, "190,402", [["bad", "4,012 invalid phone numbers", "4,012"], ["warn", "402 placeholders (9999999999)", "402"]]],
+    ["email", "Text", 92.6, "155,619", [["bad", "5,981 invalid email addresses", "5,981"], ["warn", "1,515 placeholders (noemail@test.com, na)", "1,515"], ["warn", "612 with leading or trailing spaces", "612"]]],
+    ["registration_no", "Code", 88.0, "180,770", [["bad", "24,657 missing", "24,657"]]],
+    ["speciality", "Text", 100, "41", [["warn", "6 values differ only by punctuation (E.N.T / ENT)", "3,310"]]],
+    ["qualification", "Text", 99.9, "63", []],
+    ["address_line1", "Text", 98.7, "201,940", [["warn", "2,671 with repeated spaces", "2,671"]]],
+    ["city", "Text", 100, "412", [["warn", "Letter case is inconsistent", "1,902"]]],
+    ["state", "Text", 100, "29", []],
+    ["pincode", "Code", 99.5, "9,412", []],
+    ["country", "Text", 100, "1", [["warn", "Single value", "205,480"]]],
+    ["branch_code", "Code", 100, "220", []],
+    ["branch_name", "Text", 100, "220", []],
+    ["channel", "Text", 100, "5", []],
+    ["status", "Flag", 100, "2", []],
+    ["is_verified", "Flag", 100, "2", []],
+    ["created_date", "Date", 100, "3,650", [["warn", "Dates written in 2 formats", "18,400"]]],
+    ["last_visit", "Date", 81.3, "1,401", [["bad", "38,425 missing", "38,425"], ["warn", "93 dates in the future", "93"]]],
+    ["visit_amount", "Number", 81.3, "12,980", [["warn", "1,288 outliers by the IQR rule", "1,288"]]],
+    ["remarks", "Text", 12.4, "3,022", [["bad", "180,000 missing", "180,000"]]]
+  ];
+  var INFO = {
+    rank: ["How issues are ranked", "<p>Problems first (invalid values, missing values in an ID or a key column, rule exceptions), then warnings (placeholders, spaces, case, formats). Within each, the most rows affected first. Every issue comes from the profile already computed; ranking changes no number.</p>"],
+    read: ["How the file is read", "<p>CSV and TXT files are read in this browser and never uploaded. Values are read as text; quoted empty values are blanks, not NULL. Rows with the wrong number of fields are rejected and listed.</p>"],
+    rules: ["How rules are found", "<p>A rule: every value of the first column appears with one value of the second. Shown only when the data gives real evidence for it. Values are trimmed; blanks and placeholders are ignored.</p><table><tr><td>Rule</td><td>No exception on the distinct rows.</td></tr><tr><td>Exception</td><td>Some values break it; the examples show which.</td></tr><tr><td>Tendency</td><td>ID-like column with few rows per value: too few to call errors.</td></tr></table>"],
+    dups: ["How duplicates are found", "<p>Rows are grouped by a key built from name, mobile and email after cleaning, then compared field by field. Strong, possible and check grades say how sure the match is. Only counts are saved with the profile.</p>"],
+    rated: ["How changes are rated", "<table><tr><td>Significant</td><td>Validity, completeness or a key changed by more than 1 point, or a new format.</td></tr><tr><td>Notable</td><td>Smaller changes in counts or values.</td></tr></table>"]
+  };
+  var $ = function (id) { return document.getElementById(id); };
+  var params = new URLSearchParams(location.search);
+
+  function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
+  function rowsNum(s) { return Number(String(s).replace(/,/g, "")); }
+
+  // Top issues: problems first, then by rows affected.
+  function renderIssues(done) {
+    var all = [];
+    COLS.forEach(function (c) { c[4].forEach(function (i) { all.push({ col: c[0], sev: i[0], text: i[1], rows: i[2] }); }); });
+    if (done) {
+      all.push({ col: "pincode \u2192 city", sev: "bad", text: "37 pincodes have more than one city", rows: "127", rel: true });
+      all.push({ col: "doctor_name + mobile", sev: "warn", text: "No single-column key besides doctor_mdmid; 2 near keys", rows: "", rel: true });
+    }
+    all.sort(function (a, b) { return (a.sev === b.sev ? 0 : a.sev === "bad" ? -1 : 1) || rowsNum(b.rows) - rowsNum(a.rows); });
+    $("issues").innerHTML = all.slice(0, 8).map(function (i) {
+      return '<div class="issue"><span class="sev ' + i.sev + '">' + (i.sev === "bad" ? "Problem" : "Warning") + '</span>' +
+        '<span class="what"><a data-col="' + esc(i.rel ? "" : i.col) + '"' + (i.rel ? ' data-go="relationships"' : "") + '><strong>' + esc(i.col) + '</strong></a>: ' + esc(i.text) + '</span>' +
+        '<span class="rows">' + (i.rows ? esc(i.rows) + " rows" : "") + '</span></div>';
+    }).join("") + (done ? "" : '<div class="issue"><span class="sev ok" style="background:var(--track);color:var(--muted)">...</span><span class="pending">Key and relationship issues are added when those checks finish.</span><span></span></div>');
+  }
+
+  function renderColumns(selected) {
+    $("colRows").innerHTML = COLS.map(function (c) {
+      var bad = c[4].filter(function (i) { return i[0] === "bad"; }).length;
+      var n = c[4].length;
+      return '<tr data-col="' + c[0] + '" aria-selected="' + (c[0] === selected) + '"><td>' + c[0] + '</td><td class="hide-sm">' + c[1] + '</td>' +
+        '<td class="num"><span class="bar-mini"><i class="' + (c[2] < 95 ? "warn" : "") + '" style="width:' + c[2] + '%"></i></span>' + c[2] + '%</td>' +
+        '<td class="num hide-sm">' + c[3] + '</td><td class="num">' + (n ? '<span class="flagdot ' + (bad ? "bad" : "warn") + '">' + n + '</span>' : "") + '</td></tr>';
+    }).join("");
+  }
+
+  function inspect(name) {
+    var c = COLS.filter(function (x) { return x[0] === name; })[0] || COLS[8];
+    $("inName").textContent = c[0];
+    $("inType").textContent = c[1] + (c[0] === "email" ? " \u00b7 validated as email" : "");
+    $("inSum").textContent = c[4].length ? c[4].length + " issue" + (c[4].length > 1 ? "s" : "") + "; " + c[2] + "% of rows filled." : "No issues found; " + c[2] + "% of rows filled.";
+    $("inKv").innerHTML = [["Filled", c[2] + "%"], ["Distinct", c[3]], ["Missing", (Math.round((100 - c[2]) * 2054.8)).toLocaleString("en-US")], ["Blank", "0"], ["Length", "11 to 38"], ["Repeated", c[3] === "205,480" ? "0" : "yes"]]
+      .map(function (p) { return "<div><span>" + p[0] + "</span><strong>" + p[1] + "</strong></div>"; }).join("");
+    $("inIssueHint").textContent = c[4].length;
+    $("inIssues").innerHTML = c[4].length ? c[4].map(function (i) {
+      return '<div class="line"><span><span class="sev ' + i[0] + '">' + (i[0] === "bad" ? "Problem" : "Warning") + "</span> " + esc(i[1]) + '</span><button class="text-button" type="button">Show rows</button></div>';
+    }).join("") : '<p class="pending">None.</p>';
+    renderColumns(c[0]);
+    $("cols").classList.add("inspecting");
+  }
+
+  function tab(name) {
+    document.querySelectorAll(".tabs button").forEach(function (b) { b.setAttribute("aria-selected", String(b.dataset.tab === name)); });
+    document.querySelectorAll(".view").forEach(function (v) { v.hidden = v.id !== "view-" + name; });
+  }
+
+  function setState(state) {
+    var done = state === "done";
+    $("progressLine").hidden = done;
+    $("relWait").hidden = done;
+    $("relCount").hidden = !done;
+    $("keyValue").innerHTML = done ? "doctor_mdmid" : '<span class="skeleton"></span>';
+    $("keyFoot").innerHTML = done ? "One column; source_id also unique" : '<span class="pending">checking...</span>';
+    $("relFact").innerHTML = done ? '3 rules; <a data-go="relationships">pincode &rarr; city has 37 exceptions</a>.' : '<span class="pending">Checking pincode, city, state and 18 other columns...</span>';
+    renderIssues(done);
+  }
+
+  function setTheme(dark) {
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    $("themeToggle").textContent = dark ? "Light theme" : "Dark theme";
+    $("menuTheme").textContent = dark ? "Light theme" : "Dark theme";
+  }
+
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-tab],[data-go],[data-col],[data-info]");
+    if (!t) return;
+    if (t.dataset.info) { $("infoTitle").textContent = INFO[t.dataset.info][0]; $("infoBody").innerHTML = INFO[t.dataset.info][1]; $("infoDlg").showModal(); return; }
+    if (t.dataset.tab) return tab(t.dataset.tab);
+    if (t.dataset.go) return tab(t.dataset.go);
+    if (t.dataset.col) { tab("columns"); inspect(t.dataset.col); }
+  });
+  $("backBtn").addEventListener("click", function () { $("cols").classList.remove("inspecting"); });
+  $("moreBtn").addEventListener("click", function () { var m = $("moreMenu"); m.hidden = !m.hidden; this.setAttribute("aria-expanded", String(!m.hidden)); });
+  $("themeToggle").addEventListener("click", function () { setTheme(document.documentElement.getAttribute("data-theme") !== "dark"); });
+  $("menuTheme").addEventListener("click", function () { setTheme(document.documentElement.getAttribute("data-theme") !== "dark"); });
+  $("stateSel").addEventListener("change", function () { setState(this.value); });
+  $("baselineChk").addEventListener("change", function () { $("compareTab").hidden = !this.checked; if (!this.checked) tab("overview"); });
+
+  setTheme(params.get("theme") === "dark");
+  $("stateSel").value = params.get("state") === "done" ? "done" : "running";
+  setState($("stateSel").value);
+  $("baselineChk").checked = params.get("baseline") === "1";
+  $("compareTab").hidden = !$("baselineChk").checked;
+  inspect(params.get("col") || "email");
+  if (!params.get("col")) $("cols").classList.remove("inspecting");
+  tab(params.get("tab") || "overview");
+</script>
+</body>
+</html>
