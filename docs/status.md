@@ -1,13 +1,9 @@
 # Status
 
-**As of 2026-12-20.**
+**As of 2026-12-21.**
 
 ## Latest
-- **Pushed:** everything up to `cbfa8b3` (save and compare, its fixes, the counts-only policy, the saved-profile badge, `.gitattributes`, the sign-in redesign and the login rate-limit fix).
-- **Not pushed:** the commits of 2026-12-11 below (CSV/Excel, docs, warning style, cleanup) and the duplicate-candidates commits of 2026-12-12.
-- **Not pushed (2026-12-16):** the five large-file commits (`f49560b` to `69a62f6`).
-- **Not pushed (2026-12-16/17):** the drill-down commits (`d384de1` to the docs commit below).
-- **Not pushed (2026-12-20):** speed and simpler UI, `1f837c0` to `4b34a99` and this status fix.
+- **Pushed:** everything up to `d2c4e6b` (checked against `origin/feature/advanced-profiling` on 2026-12-21).
 - **Tests:** 1546 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
@@ -30,13 +26,13 @@
 - `b54fd13` The browser engine reads CSV like the main app: a quoted `""` is blank, not NULL; empty lines before the header are skipped.
 - `7db68c8` `compare_engines` masks mismatch paths by default.
 - **compare_engines:** all equal on the 13 files of the synthetic test pack (both engines refuse `09_inconsistent_rows`), and on the real 6-lakh file: 0 of 10,890 fields differ (600,000 rows x 101 columns; run without values).
-- MDM relationships audit (15-lakh doctor master), four commits, not yet pushed:
+- MDM relationships audit (15-lakh doctor master), four commits:
   - `f9d9cd9` Identifier names: joined names ending in `mdmid`, and `eid` as its own word.
   - `7de0f81` Rule coverage (`coverage_percentage`, `low_coverage` below 50%).
   - `4c08d68` Exceptions between two ID columns listed first; up to 20 listed, `exceptions_hidden` counts the rest.
   - `8eae08f` Copy columns (`copies`) listed apart and left out of the rules.
   - **compare_engines** on the 15-lakh file: 0 of 4,515 fields differ (1,500,470 rows x 26 columns; run without values).
-- Relationships panel, round 2 (15-lakh file), not yet pushed:
+- Relationships panel, round 2 (15-lakh file):
   - `a9fadde` One line per exception; examples open on click.
   - `bdfceef` Placeholders and dummy values (`dummy`, `test`, `noemail`, repeated digits) count as missing; rows left out listed per column.
   - `0fb9536` Exceptions grouped in the panel.
@@ -90,7 +86,7 @@ Design: `docs/design-duplicate-candidates.md` (approved with additions); mock-up
 - Profile export: one "Duplicates:" line in the summary note (in `b2cc1fc`).
 - **Checked:** curated synthetic totals in Node; the panel at 1280 px and 375 px, light and dark, on a preview page with the real scripts and styles (the app page itself needs sign-in, so the live check is on Render). Not yet run on a real file.
 
-## Done on 2026-12-16: large CSV files in the browser (300 MB - 1 GB), not pushed
+## Done on 2026-12-16: large CSV files in the browser (300 MB - 1 GB)
 Design and measurements: in the side-session notes (`design-large-csv-browser.md`); summary in `profiling-engine.md`.
 - `f49560b` Relationships: a missing value stays NULL as a hash (DuckDB's `hash(NULL)` is a number, which sent columns to text for nothing). Results identical; 300 MB peak 4.9 -> 4.7 GB.
 - `2bbe53f` Multi-pass engine (`options.multipass`): only row hashes stay in memory; the file is read again per step. Node tests for the planners; `compare_engines --multipass`.
@@ -100,7 +96,7 @@ Design and measurements: in the side-session notes (`design-large-csv-browser.md
 - **Checked:** `compare_engines` all equal in both modes (curated file, synthetic 20k x 29, edge cases); multi-pass vs one pass on a 300 MB synthetic file: 0 of 3,706 fields differ. Tests: 1376 passed, 24 skipped.
 - **Not yet checked:** a real large file in the browser (the user tests it); the office laptop's time per MB.
 
-## Done on 2026-12-17: drill-down, values behind a count (not pushed)
+## Done on 2026-12-17: drill-down, values behind a count
 - Design: `docs/design-drilldown.md` (compute on click; decisions at the end).
 - `0fee704` Main format (`main_pattern`, 80%) in both engines.
 - `2bac522` Python `drilldown_column`; `302cdbe` Excel route `/api/v1/excel/drilldown` (workbook sent again on click, deleted in `finally`).
@@ -115,7 +111,7 @@ Design and measurements: in the side-session notes (`design-large-csv-browser.md
 - **compare_drilldown:** ALL EQUAL on the curated file (97 items, rows for 183 targets, 72 All values queries), `--many`, `--changed`, and `--addresses --multipass` (CRLF and LF).
 - **Not yet checked:** live on Render (the user tests it); Show rows and All values on a large real file.
 
-## Done on 2026-12-20: speed and simpler UI (not pushed)
+## Done on 2026-12-20: speed and simpler UI
 - Design and timings: `docs/design-speed-and-ui.md`, mock-up `docs/mockups/simple-layout.html` (`4b34a99`).
 - `1f837c0` Browser profiler skips the placeholder scan when no value is one.
 - `4583cc9` Multi-pass start stays at 300 MB: single vs multi-pass 100 MB 87 s vs 111 s, 150 MB 141 s vs 145 s, 300 MB (median of 3) 207 s vs 191 s.
