@@ -521,8 +521,8 @@ def test_page_loads_the_store_before_the_app():
 
 def test_save_choice_and_warning_on_the_page():
     html = _text(STATIC / "index.html")
-    for needle in ['id="saveProfileButton"', 'id="savePanel"', 'value="include_values"', 'value="counts_only"',
-                   "Include values", "Counts only", "may contain personal data", 'id="saveProfileConfirm"',
+    for needle in ['id="exportJsonItem"', 'id="exportPanel"', 'value="include_values"', 'value="counts_only"',
+                   "Include values", "Counts only", "may contain personal data", 'id="exportConfirm"',
                    'id="openSavedInput"']:
         assert needle in html, needle
     app = _text(STATIC / "app.js")

@@ -136,10 +136,11 @@ def test_profile_and_changes_sheets_in_one_workbook():
 
 def test_export_adds_the_changes_sheet_only_when_comparing():
     app = (STATIC / "app.js").read_text(encoding="utf-8").replace("\r\n", "\n")
-    body = re.search(r"function exportProfileToExcel\(\) \{\n.*?\n\}\n", app, re.S).group(0)
-    assert "OpenProfileCompare.changesSheet(state.comparison.result" in body
+    body = re.search(r"function excelSheets\(saved\) \{\n.*?\n\}\n", app, re.S).group(0)
+    # The Changes sheet is compared again against the policy-applied profile, so it keeps no removed value.
+    assert "OpenProfileCompare.changesSheet(OpenProfileCompare.compare(state.comparison.baseline, saved)" in body
     assert re.search(r"state\.comparison\s*\?", body) or "if (state.comparison)" in body
-    assert "OpenProfileXlsx.write(sheets)" in body
+    assert "OpenProfileXlsx.write(excelSheets(saved))" in app
 
 
 @needs_node

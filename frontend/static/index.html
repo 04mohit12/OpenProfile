@@ -14,6 +14,7 @@
   <script src="/static/profile-store.js" defer></script>
   <script src="/static/profile-compare.js" defer></script>
   <script src="/static/profile-issues.js" defer></script>
+  <script src="/static/profile-csv.js" defer></script>
   <script src="/static/duplicate-rules.js" defer></script>
   <script src="/static/duplicate-panel.js" defer></script>
   <script src="/static/signin.js" defer></script>
@@ -220,32 +221,38 @@
           <div class="dataset-actions">
             <span class="status-tag status-success" id="profileCompleteTag"><span class="status-dot"></span> Profile complete</span>
             <span class="status-tag status-saved hidden" id="savedProfileTag"><span class="status-dot"></span> Saved profile</span>
-            <button class="button button-secondary button-small" id="saveProfileButton" type="button" aria-expanded="false" aria-controls="savePanel">Save profile</button>
             <button class="button button-secondary button-small" id="compareButton" type="button" title="Choose a saved profile: it becomes the baseline, the profile on screen is current">Compare...</button>
             <input id="compareInput" class="visually-hidden" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true">
-            <button class="button button-secondary button-small" id="exportExcelButton" type="button">Export to Excel</button>
+            <div class="export-wrap" id="exportWrap">
+              <button class="button button-secondary button-small export-button" id="exportButton" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="exportMenu">Export</button>
+              <div class="export-menu hidden" id="exportMenu" role="menu" aria-label="Export format">
+                <button type="button" role="menuitem" tabindex="-1" id="exportXlsxItem" data-format="xlsx">Excel (.xlsx)</button>
+                <button type="button" role="menuitem" tabindex="-1" id="exportCsvItem" data-format="csv">CSV (.csv)</button>
+                <button type="button" role="menuitem" tabindex="-1" id="exportJsonItem" data-format="json">JSON (.json)</button>
+              </div>
+            </div>
             <button class="button button-secondary button-small" id="newFileButton" type="button">＋ New dataset</button>
           </div>
         </div>
 
-        <form class="panel save-panel hidden" id="savePanel" aria-labelledby="saveHeadline">
-          <h3 id="saveHeadline">Save this profile</h3>
-          <p class="save-note">Saves the profile as a JSON file, to compare a later extract with it. No rows are saved.</p>
+        <form class="panel save-panel hidden" id="exportPanel" aria-labelledby="exportHeadline">
+          <h3 id="exportHeadline">Export</h3>
+          <p class="save-note" id="exportNote"></p>
           <fieldset class="save-choice">
-            <legend>What to save</legend>
-            <label><input type="radio" name="saveMode" value="include_values"> <strong>Include values</strong> - top values, examples and min/max, so value changes can be compared</label>
-            <label><input type="radio" name="saveMode" value="counts_only" checked> <strong>Counts only</strong> - counts, percentages, statistics and formats; no value lists or examples</label>
+            <legend>What to include</legend>
+            <label><input type="radio" name="exportMode" id="exportModeInclude" value="include_values"> <strong>Include values</strong> - top values, examples and min/max</label>
+            <label><input type="radio" name="exportMode" id="exportModeCounts" value="counts_only" checked> <strong>Counts only</strong> - counts, percentages, statistics and formats; no value lists or examples</label>
           </fieldset>
           <p class="save-warning" role="note">Values may contain personal data. Identity columns (PAN, email, mobile, phone, Aadhaar, registration, licence, MRN, passport and voter ID numbers) and name-like columns never keep values, even with "Include values". Store the file as you would the data itself.</p>
-          <label class="save-label">Label (optional) <input id="saveLabelInput" type="text" maxlength="120" placeholder="e.g. Doctor master - November"></label>
+          <label class="save-label" id="exportLabelField">Label (optional) <input id="exportLabelInput" type="text" maxlength="120" placeholder="e.g. Doctor master - November"></label>
           <div class="save-actions">
-            <button class="button button-primary button-small" id="saveProfileConfirm" type="submit">Save</button>
-            <button class="button button-secondary button-small" id="saveProfileCancel" type="button">Cancel</button>
-            <span class="helper-text" id="saveMessage" role="status"></span>
+            <button class="button button-primary button-small" id="exportConfirm" type="submit">Export</button>
+            <button class="button button-secondary button-small" id="exportCancel" type="button">Cancel</button>
+            <span class="helper-text" id="exportMessage" role="status"></span>
           </div>
         </form>
 
-        <p class="partial-note hidden" id="partialNote" role="status">Still checking keys and relationships. The column results are final; Save, Compare and Export are available when the checks finish.</p>
+        <p class="partial-note hidden" id="partialNote" role="status">Still checking keys and relationships. The column results are final; Export and Compare are available when the checks finish.</p>
 
         <div class="result-tabs" id="resultTabs" role="tablist" aria-label="Profile views">
           <button class="result-tab" id="tab-overview" type="button" role="tab" data-tab="overview" aria-controls="view-overview" aria-selected="true">Overview <span class="tab-count" id="tabCountOverview"></span></button>

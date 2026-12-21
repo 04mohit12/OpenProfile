@@ -230,7 +230,7 @@ def test_changes_panel_content():
 
 def test_compare_button_opens_a_saved_profile_picker():
     html = _text(STATIC / "index.html")
-    actions = html[html.index('class="dataset-actions"'):html.index('id="savePanel"')]
+    actions = html[html.index('class="dataset-actions"'):html.index('id="exportPanel"')]
     assert 'id="compareButton"' in actions and 'id="compareInput"' in actions
     assert re.search(r'id="compareInput"[^>]*accept="\.json', actions)
 

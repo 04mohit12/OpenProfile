@@ -144,7 +144,7 @@ const snap = () => ({{
   results: !el.resultsPanel.classList.contains("hidden"),
   note: !$("partialNote").classList.contains("hidden"),
   isPartial: el.resultsPanel.classList.contains("is-partial"),
-  disabled: ["saveProfileButton", "compareButton", "exportExcelButton"].map((id) => $(id).disabled),
+  disabled: ["exportButton", "compareButton"].map((id) => $(id).disabled),
   complete: !$("profileCompleteTag").classList.contains("hidden"),
   keys: !$("keyPanel").classList.contains("hidden"),
   dup: !$("dupPanel").classList.contains("hidden"),
@@ -180,12 +180,12 @@ def test_columns_show_before_keys_and_relationships():
     during = out["during"]
     assert during["results"] and during["columns"] == 2 and during["partial"] and during["busy"]
     assert during["note"] and during["isPartial"]
-    assert during["disabled"] == [True, True, True]   # Save, Compare, Export wait
+    assert during["disabled"] == [True, True]   # Export and Compare wait
     assert not during["complete"] and not during["keys"] and not during["dup"]
     after = out["after"]
     assert after["columns"] == 2 and not after["partial"] and not after["busy"]
     assert not after["note"] and not after["isPartial"]
-    assert after["disabled"] == [False, False, False]
+    assert after["disabled"] == [False, False]
     assert after["complete"] and after["keys"]
     assert after["tab"] == "overview"
     assert "Profiled in this browser" in after["upload"]
@@ -219,7 +219,7 @@ def test_a_failure_after_the_partial_removes_the_early_results():
     assert out["during"]["results"]
     after = out["after"]
     assert not after["results"] and not after["profile"] and after["columns"] == 0
-    assert not after["note"] and not after["isPartial"] and after["disabled"] == [False, False, False]
+    assert not after["note"] and not after["isPartial"] and after["disabled"] == [False, False]
 
 
 @needs_node

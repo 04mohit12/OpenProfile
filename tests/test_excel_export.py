@@ -190,9 +190,9 @@ def test_main_page_loads_the_export_scripts_and_has_the_button():
     app = html.index('<script src="/static/app.js" defer></script>')
     assert html.index('<script src="/static/xlsx-writer.js" defer></script>') < app
     assert html.index('<script src="/static/profile-export.js" defer></script>') < app
-    assert 'id="exportExcelButton"' in html
+    assert 'id="exportXlsxItem"' in html   # the Excel item of the Export menu (tests/test_export_menu.py)
     js = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert '$("exportExcelButton").addEventListener("click", exportProfileToExcel);' in js
+    assert "OpenProfileXlsx.write(excelSheets(saved))" in js
 
 
 @needs_node

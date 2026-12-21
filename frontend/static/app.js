@@ -807,15 +807,16 @@ function singleColumnMessage(chosenDelimiter) {
 }
 
 // Early results: the columns show while the engine still checks keys and
-// relationships. Save, Compare and Export wait for the final result.
-const PARTIAL_ACTIONS = ["saveProfileButton", "compareButton", "exportExcelButton"];
+// relationships. Export and Compare wait for the final result.
+const PARTIAL_ACTIONS = ["exportButton", "compareButton"];
 
 function setPartialResults(on) {
   el.resultsPanel.classList.toggle("is-partial", on);
   $("partialNote").classList.toggle("hidden", !on);
   if (on) {
     $("profileCompleteTag").classList.add("hidden");
-    toggleSavePanel(false);
+    toggleExportMenu(false);
+    closeExportPanel();
   }
   for (const id of PARTIAL_ACTIONS) $(id).disabled = on;
 }
@@ -2514,7 +2515,11 @@ function renderTopValues(column) {
 // ------------------------------------------------------------
 
 function downloadText(text, fileName, type) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+  downloadBytes(text, fileName, type);
+}
+
+function downloadBytes(data, fileName, type) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;
@@ -2524,42 +2529,152 @@ function downloadText(text, fileName, type) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-function toggleSavePanel(open) {
-  const panel = $("savePanel");
-  const show = open === undefined ? panel.classList.contains("hidden") : open;
-  panel.classList.toggle("hidden", !show);
-  $("saveProfileButton").setAttribute("aria-expanded", String(show));
-  showMessage($("saveMessage"), "");
-  if (show) panel.querySelector('input[name="saveMode"]:checked')?.focus();
+// ------------------------------------------------------------
+// Export: Excel (.xlsx), CSV (.csv) or JSON (.json), all built in this browser
+// from the profile on screen after the values policy (profile-store.js save):
+// identity and name-like columns never keep values, and "Counts only" keeps none.
+// An opened saved profile exports the same three formats; its own policy is
+// never loosened (Counts only stays Counts only).
+// ------------------------------------------------------------
+
+const EXPORT_FORMATS = {
+  xlsx: { title: "Export to Excel (.xlsx)", what: "Excel file",
+    note: "The report: one row per column with every check, plus a Changes sheet when a baseline is loaded." },
+  csv: { title: "Export to CSV (.csv)", what: "CSV file",
+    note: "One row per column with the key metrics and its top issue. UTF-8, opens in Excel or any tool." },
+  json: { title: "Export to JSON (.json)", what: "Saved profile",
+    note: "The saved profile: open it again later, or compare a later extract with it. No rows are saved." },
+};
+
+const EXPORT_MENU_ITEMS = [["exportXlsxItem", "xlsx"], ["exportCsvItem", "csv"], ["exportJsonItem", "json"]];
+
+function exportMenuItems() {
+  return EXPORT_MENU_ITEMS.map(([id]) => $(id));
 }
 
-function saveProfileFile(event) {
-  event.preventDefault();
-  if (!state.profile || state.savedProfile) return;   // the button is hidden for a saved profile
-  try {
-    const mode = $("savePanel").querySelector('input[name="saveMode"]:checked')?.value;
-    const source = {
-      file_name: state.profileFileName,
-      file_type: state.fileType || null,
-      delimiter: state.profile.delimiter || null,
-      engine: state.profile.profiled_in_browser ? "browser" : "server",
-    };
-    const saved = OpenProfileStore.save(state.profile, {
-      mode,
-      label: $("saveLabelInput").value.trim(),
-      source,
-    });
-    const fileName = OpenProfileStore.fileName(state.profileFileName);
-    downloadText(OpenProfileStore.serialize(saved), fileName, "application/json");
-    const withheld = saved.values_policy.withheld_columns.length;
-    toggleSavePanel(false);
-    showMessage(el.resultsMessage,
-      `Profile saved: ${fileName}` +
-      (withheld ? ` (no values kept for ${formatNumber(withheld)} identity or name-like column(s))` : ""),
-      "success");
-  } catch (error) {
-    showMessage($("saveMessage"), `Could not save the profile: ${error.message || error}`, "error");
+// Opens or closes the format menu; focus: "first" or "last" item when it opens.
+function toggleExportMenu(open, focus) {
+  const menu = $("exportMenu");
+  const show = open === undefined ? menu.classList.contains("hidden") : open;
+  if (show && $("exportButton").disabled) return;
+  menu.classList.toggle("hidden", !show);
+  $("exportButton").setAttribute("aria-expanded", String(show));
+  if (show && focus) {
+    const items = exportMenuItems();
+    items[focus === "last" ? items.length - 1 : 0].focus();
   }
+}
+
+function moveInExportMenu(event) {
+  const items = exportMenuItems();
+  const at = items.indexOf(document.activeElement);
+  const go = (index) => { event.preventDefault(); items[(index + items.length) % items.length].focus(); };
+  if (event.key === "ArrowDown") go(at + 1);
+  else if (event.key === "ArrowUp") go(at < 0 ? items.length - 1 : at - 1);
+  else if (event.key === "Home") go(0);
+  else if (event.key === "End") go(items.length - 1);
+  else if (event.key === "Escape") {
+    event.preventDefault();
+    toggleExportMenu(false);
+    $("exportButton").focus();
+  } else if (event.key === "Tab") toggleExportMenu(false);
+}
+
+function closeExportPanel() {
+  $("exportPanel").classList.add("hidden");
+  showMessage($("exportMessage"), "");
+}
+
+// The values choice for an export. An opened Counts-only profile has no values
+// to give, so "Include values" is off for it.
+function openExportPanel(format) {
+  if (!EXPORT_FORMATS[format] || !state.profile) return;
+  toggleExportMenu(false);
+  const panel = $("exportPanel");
+  panel.dataset.format = format;
+  $("exportHeadline").textContent = EXPORT_FORMATS[format].title;
+  $("exportNote").textContent = EXPORT_FORMATS[format].note;
+  $("exportLabelField").classList.toggle("hidden", format !== "json");
+  const locked = state.savedProfile?.values_policy?.mode === "counts_only";
+  $("exportModeInclude").disabled = locked;
+  if (locked) {
+    $("exportModeInclude").checked = false;
+    $("exportModeCounts").checked = true;
+  }
+  if (format === "json" && state.savedProfile && !$("exportLabelInput").value) {
+    $("exportLabelInput").value = state.savedProfile.label || "";
+  }
+  showMessage($("exportMessage"), "");
+  panel.classList.remove("hidden");
+  ($("exportModeInclude").checked ? $("exportModeInclude") : $("exportModeCounts")).focus();
+}
+
+function confirmExport(event) {
+  event.preventDefault();
+  const format = $("exportPanel").dataset.format;
+  const mode = $("exportModeInclude").checked && !$("exportModeInclude").disabled ? "include_values" : "counts_only";
+  try {
+    exportProfile(format, mode, $("exportLabelInput").value.trim());
+    closeExportPanel();
+    $("exportButton").focus();
+  } catch (error) {
+    showMessage($("exportMessage"), `Could not export: ${error.message || error}`, "error");
+  }
+}
+
+// Builds and downloads one export; returns { fileName, saved }. Throws on failure.
+function exportProfile(format, mode, label = "") {
+  if (!state.profile || !EXPORT_FORMATS[format]) return null;
+  const opened = state.savedProfile;
+  const source = opened?.source && Object.keys(opened.source).length ? opened.source : {
+    file_name: state.profileFileName,
+    file_type: state.fileType || null,
+    delimiter: state.profile.delimiter || null,
+    engine: state.profile.profiled_in_browser ? "browser" : "server",
+  };
+  const saved = OpenProfileStore.save(state.profile, {
+    mode,
+    label: label || opened?.label || "",
+    source,
+    savedAt: opened?.saved_at,
+    basePolicy: opened?.values_policy,
+  });
+  const fileName = OpenProfileStore.fileName(source.file_name || state.profileFileName, format);
+  if (format === "xlsx") {
+    downloadBytes(OpenProfileXlsx.write(excelSheets(saved)), fileName,
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  } else if (format === "csv") {
+    downloadText(OpenProfileCsv.text(saved.profile), fileName, "text/csv;charset=utf-8");
+  } else {
+    downloadText(OpenProfileStore.serialize(saved), fileName, "application/json");
+  }
+  const withheld = saved.values_policy.withheld_columns.length;
+  showMessage(el.resultsMessage,
+    `${EXPORT_FORMATS[format].what} created: ${fileName}` +
+    (withheld ? ` (no values for ${formatNumber(withheld)} identity or name-like column(s))` : ""),
+    "success");
+  return { fileName, saved };
+}
+
+function bindExportMenu() {
+  $("exportButton").addEventListener("click", () => toggleExportMenu());
+  $("exportButton").addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      toggleExportMenu(true, event.key === "ArrowUp" ? "last" : "first");
+    }
+  });
+  // Enter and Space on the button click it; open with the first item focused.
+  $("exportButton").addEventListener("keyup", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && !$("exportMenu").classList.contains("hidden")) exportMenuItems()[0].focus();
+  });
+  $("exportMenu").addEventListener("keydown", moveInExportMenu);
+  for (const [id, format] of EXPORT_MENU_ITEMS) $(id).addEventListener("click", () => openExportPanel(format));
+  document.addEventListener("click", (event) => {
+    if (!$("exportMenu").classList.contains("hidden") && !$("exportWrap").contains(event.target)) toggleExportMenu(false);
+  });
+  $("exportCancel").addEventListener("click", () => { closeExportPanel(); $("exportButton").focus(); });
+  $("exportPanel").addEventListener("submit", confirmExport);
 }
 
 // The calendar date of a saved_at timestamp in this computer's time zone, as YYYY-MM-DD.
@@ -2574,7 +2689,7 @@ const VALUES_MODE_LABELS = { include_values: "Include values", counts_only: "Cou
 
 // The header badge: "Profile complete" for a run, "Saved profile . saved <date> . <label>" for an
 // opened file, with "Opened from <file> . values: <mode>" under the row and column counts.
-// A saved profile is not saved again: the .json file it came from is already that file.
+// A saved profile exports like a run, without loosening its own values policy.
 function renderProfileOrigin() {
   const saved = state.savedProfile;
   const badge = (node, text) => {
@@ -2587,12 +2702,11 @@ function renderProfileOrigin() {
   $("profileCompleteTag").classList.toggle("hidden", Boolean(saved));
   $("savedProfileTag").classList.toggle("hidden", !saved);
   $("datasetOrigin").classList.toggle("hidden", !saved);
-  $("saveProfileButton").classList.toggle("hidden", Boolean(saved));
+  closeExportPanel();
   if (!saved) {
     $("datasetOrigin").textContent = "";
     return;
   }
-  toggleSavePanel(false);
   const date = localDate(saved.saved_at);
   badge($("savedProfileTag"), ["Saved profile", date && `saved ${date}`, saved.label].filter(Boolean).join(" \u00b7 "));
   const mode = VALUES_MODE_LABELS[saved.values_policy?.mode];
@@ -2856,41 +2970,25 @@ function renderComparison() {
 }
 
 // ------------------------------------------------------------
-// Excel export (built in this browser: nothing is sent anywhere)
+// Excel export sheets (built in this browser: nothing is sent anywhere)
 // ------------------------------------------------------------
 
-function exportProfileToExcel() {
-  if (!state.profile) return;
-  try {
-    const now = new Date();
-    const pad = (n) => String(n).padStart(2, "0");
-    const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ` +
-      `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-    const sheet = OpenProfileExport.sheet(state.profile, state.profileFileName, {
-      showSpaces: OpenProfileDisplay.showSpaces,
-      generatedAt: stamp,
-      valuesPolicy: state.savedProfile?.values_policy,
-    });
-    // With a baseline loaded, a second sheet lists the changes since that baseline.
-    const sheets = state.comparison
-      ? [sheet, OpenProfileCompare.changesSheet(state.comparison.result, { generatedAt: stamp })]
-      : [sheet];
-    const bytes = OpenProfileXlsx.write(sheets);
-    const blob = new Blob([bytes], {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${sheet.name}_profile.xlsx`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    showMessage(el.resultsMessage, `Excel file created: ${link.download}`, "success");
-  } catch (error) {
-    showMessage(el.resultsMessage, `Could not create the Excel file: ${error.message || error}`, "error");
-  }
+// The report sheet from the policy-applied profile; with a baseline loaded, a
+// Changes sheet compared against that same profile, so it holds no value the
+// policy removed.
+function excelSheets(saved) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ` +
+    `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const sheet = OpenProfileExport.sheet(saved.profile, state.profileFileName, {
+    showSpaces: OpenProfileDisplay.showSpaces,
+    generatedAt: stamp,
+    valuesPolicy: saved.values_policy,
+  });
+  return state.comparison
+    ? [sheet, OpenProfileCompare.changesSheet(OpenProfileCompare.compare(state.comparison.baseline, saved), { generatedAt: stamp })]
+    : [sheet];
 }
 
 // ------------------------------------------------------------
@@ -3463,7 +3561,8 @@ function resetWorkspace() {
   state.savedProfileFile = null;
   rememberDuplicateSource(null);
   clearComparison();
-  $("savePanel").classList.add("hidden");
+  closeExportPanel();
+  toggleExportMenu(false);
   state.columns = [];
 
   el.fileInput.value = "";
@@ -3532,10 +3631,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("headerUploadButton").addEventListener("click", () => navigateTo("upload"));
   $("newFileButton").addEventListener("click", resetWorkspace);
-  $("exportExcelButton").addEventListener("click", exportProfileToExcel);
-  $("saveProfileButton").addEventListener("click", () => toggleSavePanel());
-  $("saveProfileCancel").addEventListener("click", () => toggleSavePanel(false));
-  $("savePanel").addEventListener("submit", saveProfileFile);
+  bindExportMenu();
   $("openSavedInput").addEventListener("change", openSavedProfile);
   $("compareButton").addEventListener("click", () => $("compareInput").click());
   $("compareInput").addEventListener("change", compareWithSaved);

@@ -6,6 +6,7 @@
 //   stdin: {"text": <file text>, "name": <file name>, "steps": ["open", "inspect", "export"],
 //           "fresh": true to show input.text as a profile just run instead of opening a saved file}
 //   or stdin: {"script": <body of an async function run in the page>} -> stdout: {"value": ..., "errors": [...]}
+// Downloads (a link clicked with a download name) are kept in __downloads: {name, type, parts}.
 // stdout: {"messages": {...}, "errors": [...], "texts": [...], "cells": [...],
 //          "inspected": {column: {card id: text}}, "not_compared": [...] (with the "compare" step)}
 "use strict";
@@ -85,9 +86,14 @@ function makeNode(tag, id) {
     removeEventListener() {},
     dispatchEvent() { return true; },
     _on: {},
-    focus() {},
+    focus() { document.activeElement = node; },
     blur() {},
-    click() {},
+    click() {
+      if (node.tagName === "A" && node.download) {
+        const blob = blobs.get(node.href) || {};
+        downloads.push({ name: node.download, type: blob.type || "", parts: blob.parts || [] });
+      }
+    },
     scrollIntoView() {},
     scrollTo() {},
     select() {},
@@ -115,6 +121,8 @@ function textNode(text) {
 }
 
 const byId = new Map();
+const blobs = new Map();
+const downloads = [];
 const document = {
   readyState: "loading",
   body: makeNode("body"),
@@ -151,8 +159,9 @@ const context = {
   setInterval: (fn, ms, ...args) => { const t = setInterval(fn, ms, ...args); t.unref(); return t; },
   clearInterval: (t) => clearInterval(t),
   clearTimeout, requestAnimationFrame: (f) => f(), getComputedStyle: () => ({ getPropertyValue: () => "" }),
-  URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} },
-  Blob: class { constructor(parts) { this.parts = parts; } },
+  URL: { createObjectURL: (blob) => { const url = `blob:${blobs.size}`; blobs.set(url, blob); return url; }, revokeObjectURL() {} },
+  Blob: class { constructor(parts, options) { this.parts = parts; this.type = (options && options.type) || ""; } },
+  __downloads: downloads,
   TextEncoder, TextDecoder, Intl, Date, Math, JSON, Promise, Map, Set, Array, Object, String, Number,
   innerWidth: 1280,
   innerHeight: 800,
@@ -165,7 +174,7 @@ context.globalThis = context;
 vm.createContext(context);
 
 for (const file of ["value-display.js", "xlsx-writer.js", "profile-export.js", "lab/profile-rules.js",
-  "profile-store.js", "profile-compare.js", "duplicate-rules.js", "duplicate-panel.js", "drilldown-panel.js", "profile-issues.js", "app.js"]) {
+  "profile-store.js", "profile-compare.js", "duplicate-rules.js", "duplicate-panel.js", "drilldown-panel.js", "profile-issues.js", "profile-csv.js", "app.js"]) {
   vm.runInContext(fs.readFileSync(path.join(staticDir, file), "utf8"), context, { filename: file });
 }
 
@@ -255,7 +264,10 @@ const INSPECTOR_CARDS = [
     notCompared = run("JSON.stringify(state.comparison ? state.comparison.result.not_compared : null)");
     notCompared = notCompared ? JSON.parse(notCompared) : null;
   }
-  if (opened && steps.includes("export")) run("exportProfileToExcel()");
+  // Excel export with the opened profile's own values choice (Counts only stays Counts only).
+  if (opened && steps.includes("export")) {
+    run("exportProfile('xlsx', state.savedProfile && state.savedProfile.values_policy.mode === 'counts_only' ? 'counts_only' : 'include_values')");
+  }
   for (const sheets of context.__sheets) {
     for (const sheet of sheets) {
       for (const row of sheet.rows || []) {
@@ -276,7 +288,7 @@ const INSPECTOR_CARDS = [
   } : null);
   const header = {
     complete: shown("profileCompleteTag"), saved: shown("savedProfileTag"), origin: shown("datasetOrigin"),
-    meta: shown("datasetMeta"), filename: shown("resultFilename"), save: shown("saveProfileButton"),
+    meta: shown("datasetMeta"), filename: shown("resultFilename"), export: (document.getElementById("exportButton"), shown("exportButton")),
     compare: shown("compareButton"), strip: shown("changesStrip"),
   };
   process.stdout.write(JSON.stringify({

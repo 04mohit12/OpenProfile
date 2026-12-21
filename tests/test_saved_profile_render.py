@@ -209,7 +209,7 @@ def test_relationship_lists_may_be_missing():
 
 # --- 2. Every field the values policy removes, on every render path -----------------------------
 # Paths: overview (summary, key panel, relationships panel, column explorer),
-# inspector (showColumnDetails for every column), Excel export (exportProfileToExcel).
+# inspector (showColumnDetails for every column), Excel export (exportProfile("xlsx", ...)).
 
 COLUMN_FIELDS = ["top_values", "placeholder_values", "punctuation_variant_groups", "flag_other_values",
                  "date_min", "date_max", "numeric_min", "numeric_max", "numeric_mean", "numeric_median",
@@ -457,7 +457,7 @@ def test_fresh_profile_shows_profile_complete():
     h = result["header"]
     assert h["complete"]["text"].strip() == "Profile complete" and not h["complete"]["hidden"]
     assert h["saved"]["hidden"] and h["origin"]["hidden"]
-    assert not h["save"]["hidden"]
+    assert not h["export"]["hidden"]
 
 
 @pytest.mark.parametrize("mode,shown", [("include_values", "Include values"), ("counts_only", "Counts only")])
@@ -473,7 +473,7 @@ def test_saved_profile_shows_the_saved_badge(mode, shown):
     assert not h["origin"]["hidden"]
     assert h["origin"]["text"] == f"Opened from doctor_nov.json \u00b7 values: {shown}"
     assert h["meta"]["text"] == "600 rows | 9 columns"           # the line under the name is unchanged
-    assert h["save"]["hidden"]                                   # a saved profile is not saved again
+    assert not h["export"]["hidden"]                             # a saved profile exports all three formats too
     assert "Showing a saved profile" in result["messages"]["results"]["text"]   # the note stays
 
 
