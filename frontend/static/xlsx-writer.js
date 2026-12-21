@@ -7,11 +7,21 @@
 // OpenProfileXlsx.writeCompressed(sheets) -> Promise<Uint8Array>
 //   sheets: [{ name, rows: [[cell, ...], ...], widths: [chars, ...], freezeRows }]
 //   cell:   null | string | number | { value, style }   (style: "title", "header", "text", "number")
+//
+// Formula guard: text that starts with = + - @, a tab or a CR gets a style
+// with quotePrefix, the same as typing ' before it in Excel. The cell shows
+// the text unchanged and Excel keeps it as text, even after the cell is edited.
 (function (root) {
   "use strict";
 
   const STYLE_IDS = { default: 0, title: 1, header: 2, text: 3, number: 4, note: 5 };
   const MAX_CELL_CHARS = 32767;   // Excel's limit per cell
+  const FORMULA_START = /^[=+\-@\t\r]/;
+
+  // True for text a spreadsheet could read as a formula (CSV and Excel exports).
+  function startsLikeFormula(value) {
+    return typeof value === "string" && FORMULA_START.test(value);
+  }
 
   // ---------------------------------------------------------------- text
   // XML 1.0 cannot hold most control characters; Excel writes them as _xHHHH_.
@@ -54,7 +64,8 @@
     if (typeof value === "number" && Number.isFinite(value)) {
       return `<c r="${ref}" s="${STYLE_IDS[style || "number"]}"><v>${value}</v></c>`;
     }
-    return `<c r="${ref}" t="inlineStr" s="${STYLE_IDS[style || "text"]}"><is><t xml:space="preserve">${excelText(value)}</t></is></c>`;
+    const styleId = STYLE_IDS[style || "text"] + (startsLikeFormula(String(value)) ? QUOTED_OFFSET : 0);
+    return `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${excelText(value)}</t></is></c>`;
   }
 
   function sheetXml(sheet) {
@@ -72,20 +83,27 @@
       (cols ? `<cols>${cols}</cols>` : "") + `<sheetData>${rows}</sheetData></worksheet>`;
   }
 
+  // Cell styles, in STYLE_IDS order. Each has a quoted twin (quotePrefix) at
+  // the same index + QUOTED_OFFSET, for formula-like text.
+  const BASE_XFS = [
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
+    '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
+    '<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>',
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>',
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf>',
+    '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>',
+  ];
+  const QUOTED_OFFSET = BASE_XFS.length;
+  const QUOTED_XFS = BASE_XFS.map((xf) => xf.replace(/ xfId="0"/, ' xfId="0" quotePrefix="1"'));
+  const CELL_XFS = `<cellXfs count="${BASE_XFS.length * 2}">\n${BASE_XFS.concat(QUOTED_XFS).join("\n")}\n</cellXfs>`;
+
   const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><i/><sz val="10"/><color rgb="FF555555"/><name val="Calibri"/></font></fonts>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8E6FB"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD0D3DE"/></left><right style="thin"><color rgb="FFD0D3DE"/></right><top style="thin"><color rgb="FFD0D3DE"/></top><bottom style="thin"><color rgb="FFD0D3DE"/></bottom><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="6">
-<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
-<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
-<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
-<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf>
-<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
-</cellXfs>
+${CELL_XFS}
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 
@@ -187,7 +205,7 @@
     return zipEntries(entries);
   }
 
-  const api = { write, writeCompressed, excelText, columnLetter, sheetNames, crc32 };
+  const api = { write, writeCompressed, excelText, startsLikeFormula, columnLetter, sheetNames, crc32 };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileXlsx = api;
 })(typeof window !== "undefined" ? window : this);

@@ -169,8 +169,8 @@ def test_mode_is_required():
 
 @needs_node
 def test_file_name():
-    assert store("fileName", "doctor_master_2026-11.csv") == "doctor_master_2026-11_profile.json"
-    assert store("fileName", "Book1.xlsx - Sheet 1") == "Book1_Sheet_1_profile.json"
+    assert store("fileName", "doctor_master_2026-11.csv", "json", "2026-12-21") == "doctor_master_2026-11_profile_2026-12-21.json"
+    assert store("fileName", "Book1.xlsx - Sheet 1", "json", "2026-12-21") == "Book1_Sheet_1_profile_2026-12-21.json"
 
 
 # ------------------------------------------------------------------ values policy

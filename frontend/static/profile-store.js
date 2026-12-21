@@ -153,17 +153,22 @@
     for (const field of fields) delete object[field];
   }
 
+  // options.basePolicy: the values_policy of an opened saved profile. Saving or
+  // exporting it again never loosens that policy: Counts only stays Counts only,
+  // and its withheld columns and removed fields stay withheld and removed.
   function save(profile, options = {}) {
-    const mode = options.mode;
-    if (!MODES.includes(mode)) throw new Error('Choose "Include values" or "Counts only" to save a profile.');
+    if (!MODES.includes(options.mode)) throw new Error('Choose "Include values" or "Counts only" to save a profile.');
+    const base = options.basePolicy || {};
+    const mode = base.mode === "counts_only" ? "counts_only" : options.mode;
     const source = JSON.parse(JSON.stringify(profile || {}));
     const kept = {};
     for (const field of PROFILE_FIELDS) if (source[field] !== undefined) kept[field] = source[field];
     if (kept.duplicate_check !== undefined) kept.duplicate_check = duplicateCounts(kept.duplicate_check);
 
     const columns = Array.isArray(kept.columns) ? kept.columns : [];
-    const withheld = new Set(columns.filter(isWithheldColumn).map((c) => c.name));
-    const removed = new Set();
+    const baseWithheld = new Set(Array.isArray(base.withheld_columns) ? base.withheld_columns : []);
+    const withheld = new Set(columns.filter((c) => isWithheldColumn(c) || baseWithheld.has(c.name)).map((c) => c.name));
+    const removed = new Set(Array.isArray(base.removed_fields) ? base.removed_fields : []);
     const drop = (object, fields) => {
       for (const field of fields) {
         if (object && object[field] !== undefined) {
@@ -263,19 +268,25 @@
     return data;
   }
 
-  function fileName(displayName) {
+  // <source>_profile_<YYYY-MM-DD>.<ext>; the date is today's local date unless given.
+  function localDate(now = new Date()) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  }
+
+  function fileName(displayName, extension = "json", date = localDate()) {
     const stem = String(displayName || "Dataset")
       .replace(/\.(csv|txt|tsv|xlsx|xls)(?= - |$)/i, "")
       .replace(/ - /g, " ")
       .replace(/[^A-Za-z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
-    return `${stem || "Dataset"}_profile.json`;
+    return `${stem || "Dataset"}_profile_${date}.${extension}`;
   }
 
   const api = {
     FORMAT, FORMAT_VERSION, MODES, PROFILE_FIELDS, VALUE_LIST_FIELDS, SINGLE_VALUE_FIELDS, MIN_AGGREGATE_VALUES, WITHHELD_FIELDS, POLICY_RULE, UPGRADES,
     DUPLICATE_COUNT_FIELDS, OVERMERGE_COUNT_FIELDS, duplicateCounts,
-    isNameLikeColumn, isIdNumberColumn, isWithheldColumn, save, serialize, load, fileName, NOT_A_SAVED_PROFILE,
+    isNameLikeColumn, isIdNumberColumn, isWithheldColumn, save, serialize, load, fileName, localDate, NOT_A_SAVED_PROFILE,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileStore = api;
