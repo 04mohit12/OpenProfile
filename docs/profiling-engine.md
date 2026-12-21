@@ -80,8 +80,21 @@
 - **All values (CSV/TXT only):** the Distinct count opens every distinct value in pages of 100 (`openValues`), with search, order, once-only, stored/trimmed and group by another column; limits `DRILL_VALUES_PAGE`, `DRILL_VALUES_MAX`, `DRILL_GROUP_TOP` in `profile-rules.js`. Checked against a Polars oracle in `tools/compare_drilldown.py`. Excel: "Save the sheet as CSV to see all values."
 - Possible duplicate records panel (CSV/TXT profiled in the browser only): never runs on its own; "Find duplicates" restarts the engine, reads the file again and leaves the profile unchanged. Rules and thresholds: `duplicate-rules.js` (`DUPLICATE_THRESHOLDS`); design: `docs/design-duplicate-candidates.md`. Saved profiles and the export keep counts only (`duplicate_check`).
 
-## Excel export
-One sheet in the user's workbook layout:
-- headers and column widths;
-- a summary note in C1, with the Key, Relationships and Duplicates lines;
-- a block per column, including its relationship rows.
+## Export menu
+One "Export" menu (keyboard: arrows, Home/End, Escape, Tab) with three formats, all built in the browser from the
+profile on screen, for CSV/TXT and Excel sources and for opened saved profiles. Disabled while early results are
+still checking. No browser storage. File names: `<source>_profile_<YYYY-MM-DD>.<ext>` (local date).
+- **Values choice:** every format goes through `OpenProfileStore.save` with "Include values" or "Counts only"
+  (default). Identity and name-like columns never keep values. An opened Counts-only profile stays Counts only
+  (`basePolicy`: the stricter choice wins, withheld columns and removed fields are kept).
+- **Excel (.xlsx):** one sheet in the user's workbook layout:
+  - headers and column widths;
+  - a summary note in C1, with the Key, Relationships and Duplicates lines;
+  - a block per column, including its relationship rows;
+  - a Changes sheet when comparing, built again from the policy-applied profile.
+- **CSV (.csv):** `profile-csv.js`, one row per column: Column, Type, Filled %, Nulls, Blanks, Distinct,
+  Min/Avg/Max length, Main pattern and its %, Validity %, Issues (count of Top issues for the column) and Top issue
+  ("Problem: ..." or "Warning: ..."). UTF-8 with BOM, RFC 4180 quoting, CRLF. Holds no values in any mode.
+- **JSON (.json):** the saved-profile format (`openprofile.profile`), for Open saved profile and Compare.
+- **Formula guard:** text starting with = + - @, tab or CR. CSV writes a leading `'`; Excel uses the
+  `quotePrefix` cell style (what typing `'` does), so the cell shows the text unchanged and stays text.

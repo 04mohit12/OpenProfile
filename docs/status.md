@@ -4,7 +4,8 @@
 
 ## Latest
 - **Pushed:** everything up to `d2c4e6b` (checked against `origin/feature/advanced-profiling` on 2026-12-21).
-- **Tests:** 1546 passed, 24 skipped.
+- **Not pushed:** `ac356a0`, `076f9bd`, `8ac1055` and the docs commit after them.
+- **Tests:** 1568 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
@@ -122,6 +123,12 @@ Design and measurements: in the side-session notes (`design-large-csv-browser.md
 - **Checked:** tabs and the "still checking" state in light, dark and 375 px on synthetic data.
 - **Not yet checked:** a real large file with the new layout (the user tests it); live on Render.
 
+## Done on 2026-12-21: Export menu
+- `076f9bd` CSV summary (`profile-csv.js`: one row per column, UTF-8 with BOM, RFC 4180, CRLF); formula guard in CSV (`'`) and Excel (`quotePrefix` style); dated file names `<source>_profile_<YYYY-MM-DD>.<ext>`; an opened profile's values choice can only get stricter.
+- `8ac1055` One Export menu (Excel, CSV, JSON) replaces Export to Excel and Save profile; same values choice for all three; disabled while checking; saved profiles export all three.
+- **Checked:** menu by keyboard, light, dark and 375 px on synthetic data.
+- **Not yet checked:** opening the CSV in Excel on the office laptop (the user tests it); live on Render.
+
 ## Next (suggested order)
 0. **Duplicates:** live check on Render; masked validation on real files when named (step 12: counts only, no values).
 1. **Compare on two real extracts** (when paths are given; masked, names and counts only).
@@ -134,8 +141,7 @@ Design and measurements: in the side-session notes (`design-large-csv-browser.md
    - verify a Resend domain;
    - split `main.py` into routers;
    - the dark-theme "+ New dataset" contrast check;
-   - UI cleanup (duplicate navigation);
-   - CSV/JSON export.
+   - UI cleanup (duplicate navigation).
 
 ## Other open items
 - **`.env.example` and Render:** set `MAX_EXCEL_UPLOAD_MB=5` (or remove it on Render to use the default); `.env.example` still says 10.
