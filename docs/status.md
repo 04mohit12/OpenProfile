@@ -156,5 +156,4 @@ Design and measurements: in the side-session notes (`design-large-csv-browser.md
 
 ## Other open items
 - **Long numbers:** mean and standard deviation of 13-digit numbers can differ in the 16th digit between the engines.
-- **`.env.example` and Render:** set `MAX_EXCEL_UPLOAD_MB=5` (or remove it on Render to use the default); `.env.example` still says 10.
 - **Home laptop:** `git pull`, then `pip install -r requirements.txt`, then run the tests; update its `.env` with the rotated secrets if it's still used.
