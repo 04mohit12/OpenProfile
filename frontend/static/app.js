@@ -1367,6 +1367,7 @@ function normalizeColumn(raw, index, totalRows) {
       "top_values", "value_counts", "frequencies",
       "top_value_counts", "distribution", "most_common",
     ]),
+    numbersApply: OpenProfileRules.numbersApply({ ...raw, name }),
     numericMin: firstDefined(raw, ["numeric_min"]),
     numericMax: firstDefined(raw, ["numeric_max"]),
     numericMean: firstDefined(raw, ["numeric_mean"]),
@@ -2167,7 +2168,7 @@ function renderNumericStats(column) {
     ["numericInvalidCount", column.numericInvalidCount],
   ];
 
-  const hasNumericStats = fields.some(
+  const hasNumericStats = column.numbersApply && fields.some(
     ([, value]) => value !== null && value !== undefined
   );
 

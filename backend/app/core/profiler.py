@@ -98,6 +98,45 @@ def is_code_name(column_name: str) -> bool:
 
 
 
+# Registration, licence and other personal ID numbers, matched on whole words.
+# The same list decides which values a saved profile leaves out
+# (frontend/static/profile-store.js).
+# Words that are the number by themselves: mrn, patient_mrn, mrn_no, mcino,
+# driving_licence. Not when another word follows (mrn_flag, licence_expiry).
+ID_NUMBER_WORDS = ("mrn", "mci", "nmc", "passport", "epic", "licence", "license",
+                   "aadhaar", "aadhar", "adhaar", "adhar")
+# Words that need a number word after them: reg_no, regno, registration_number,
+# dl_no, voter_id; so region, reg_date and registration_date do not match.
+ID_QUALIFIED_WORDS = ("reg", "regn", "registration", "dl", "lic", "voter")
+ID_NUMBER_WORD_SUFFIXES = ("no", "num", "number", "nbr", "id")
+ID_FLAG_PREFIXES = ("has", "is")   # has_mrn, is_licence: yes/no flags
+
+
+def is_id_number_name(column_name: str) -> bool:
+    """True for names of registration, licence and personal ID numbers."""
+    tokens = name_tokens(column_name)
+    if not tokens or tokens[0] in ID_FLAG_PREFIXES:
+        return False
+    joined = {w + s for w in ID_NUMBER_WORDS + ID_QUALIFIED_WORDS for s in ID_NUMBER_WORD_SUFFIXES}
+    for i, token in enumerate(tokens):
+        following = tokens[i + 1] if i + 1 < len(tokens) else None
+        if token in joined:
+            return True
+        if token in ID_QUALIFIED_WORDS and following in ID_NUMBER_WORD_SUFFIXES:
+            return True
+        if token in ID_NUMBER_WORDS and (following is None or following in ID_NUMBER_WORD_SUFFIXES):
+            return True
+    return False
+
+
+# A text column is judged as numbers ("not a number", outliers, mean) only when
+# at least this share of its filled values are numbers. Half is not enough:
+# registration numbers in mixed formats are often half digits only.
+CLEAR_MAJORITY_SHARE = 0.8
+# Enough to say what a column's values look like, not to call the rest wrong.
+HALF_SHARE = 0.5
+
+
 # Values commonly used to mean "no real value". Compared after trimming,
 # case-insensitively. "0" is deliberately excluded: it is a valid number.
 PLACEHOLDER_VALUES = frozenset({
@@ -718,6 +757,9 @@ def calculate_numeric_statistics(
         "numeric_q3": None,
         "numeric_iqr": None,
         "numeric_outlier_count": None,
+        # Not part of the profile: at least half the values are numbers, so
+        # signs and decimal points are not special characters.
+        "half_numbers": False,
     }
 
     excluded_types = {
@@ -748,15 +790,11 @@ def calculate_numeric_statistics(
     valid_count = len(valid_numeric)
     invalid_count = len(usable) - valid_count
 
-    # Ordinary text columns should not report numeric-invalid counts.
-    # Mixed columns with numeric values can still be profiled.
-    if valid_count == 0:
-        return result
-
-    # Require at least half of the usable values to be numeric.
-    # This permits mixed numeric columns such as amount with an invalid
-    # value while preventing mostly textual columns from being analyzed.
-    if valid_count / len(usable) < 0.5:
+    # Only a column that is clearly numbers has "not a number" values: an
+    # amount with a few text values, not text that is often digits.
+    share = valid_count / len(usable)
+    result["half_numbers"] = share >= HALF_SHARE
+    if share < CLEAR_MAJORITY_SHARE:
         return result
 
     result["numeric_invalid_count"] = invalid_count
@@ -864,6 +902,16 @@ def infer_string_type(
     detected_compact = detect_temporal_format(usable, column_name)
     if detected_compact is not None and detected_compact[1] == COMPACT_DATE_FORMAT:
         return "Date"
+
+    # Registration and licence numbers are text that identifies, whatever
+    # their format. The values can overrule the name: words ("Commercial" in a
+    # licence column) and dates (passport_no_expiry) are not numbers.
+    if (
+        is_id_number_name(column_name)
+        and int(usable.str.contains("[0-9]").sum() or 0) / len(usable) >= HALF_SHARE
+    ):
+        detected = detect_temporal_format(usable)
+        return detected[0] if detected is not None else "Identifier"
 
     # Code detection: numbers never start with a zero followed by another
     # digit, so values such as 00123 or 002901591 are codes (account
@@ -1825,19 +1873,18 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 inferred_type,
                 name,
             )
+            half_numbers = numeric_statistics.pop("half_numbers")
             text_quality = calculate_text_quality(
                 non_null,
                 inferred_type,
                 skip_special_characters=validation["validation_type"] is not None,
-                skip_character_checks=(
-                    numeric_statistics["numeric_invalid_count"] is not None
-                ),
+                skip_character_checks=half_numbers,
             )
             distinct_variants = calculate_distinct_variants(
                 non_null,
                 check_punctuation=(
                     inferred_type in CHARACTER_CHECK_TYPES
-                    and numeric_statistics["numeric_invalid_count"] is None
+                    and not half_numbers
                 ),
             )
             date_statistics = calculate_date_statistics(

@@ -27,6 +27,11 @@
     ).join("\n");
   }
 
+  function rules() {
+    if (typeof module !== "undefined" && module.exports) return require("./lab/profile-rules.js");
+    return root.OpenProfileRules;
+  }
+
   // ---------------------------------------------------------------- comments
   // A few plain sentences: what the column holds and what needs attention.
   function comment(c, totalRows, policy) {
@@ -59,7 +64,7 @@
       s.push(`${c.validity_percentage}% are valid ${c.validation_type === "Email" ? "email addresses" : "phone numbers"}` +
         (c.invalid_count ? ` (${n(c.invalid_count)} invalid).` : "."));
     }
-    if (has(c.numeric_min) || has(c.numeric_mean)) {
+    if ((has(c.numeric_min) || has(c.numeric_mean)) && rules().numbersApply(c)) {
       // A saved profile may withhold the range (counts only) but keep the mean.
       s.push(has(c.numeric_min)
         ? `Numbers from ${n(c.numeric_min)} to ${n(c.numeric_max)}, mean ${n(c.numeric_mean)}.`
@@ -174,7 +179,7 @@
     }
     const numbersSaved = ["numeric_min", "numeric_mean", "numeric_stddev", "numeric_iqr"].some((f) => has(c[f]))
       || Boolean(withheldNote(String(c.name ?? ""), "numeric_mean", policy) && has(c.numeric_outlier_count));
-    if (numbersSaved && (NUMERIC_TYPES.has(c.inferred_type) || has(c.numeric_invalid_count))) {
+    if (numbersSaved && rules().numbersApply(c) && (NUMERIC_TYPES.has(c.inferred_type) || has(c.numeric_invalid_count))) {
       add("Numeric statistics", [
         `Min: ${stat("numeric_min", "-")}, max: ${stat("numeric_max", "-")}`,
         `Mean: ${stat("numeric_mean", "-")}, median: ${stat("numeric_median", "-")}, standard deviation (sample): ${stat("numeric_stddev", "-")}`,

@@ -240,7 +240,7 @@ def test_numeric_statistics_for_string_column():
 
 def test_numeric_statistics_with_invalid_values():
     df = pl.DataFrame({
-        "amount": ["10", "20", "not-a-number", "30", None]
+        "amount": ["10", "20", "not-a-number", "30", "20", None]
     })
 
     column = profile_dataframe(df)["columns"][0]
@@ -784,7 +784,7 @@ def test_phone_columns_skip_special_character_check():
 
 
 def test_mostly_numeric_text_columns_skip_character_checks():
-    column = _column(["120.50", "-5.00", "99.00", "invalid"], "amount")
+    column = _column(["120.50", "-5.00", "99.00", "45.00", "invalid"], "amount")
 
     assert column["inferred_type"] == "String"
     assert column["numeric_invalid_count"] == 1
@@ -828,7 +828,7 @@ def test_infinite_and_nan_text_are_invalid_numbers():
     import json
 
     result = profile_dataframe(
-        pl.DataFrame({"amount": ["10", "20", "inf", "nan", "-inf", "30"]})
+        pl.DataFrame({"amount": ["10", "20", "inf", "nan", "-inf", "30"] + ["20"] * 9})
     )
     column = result["columns"][0]
 

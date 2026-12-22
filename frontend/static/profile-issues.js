@@ -114,7 +114,7 @@
         : ["invalid phone number", "invalid phone numbers"];
       issue("invalid", plural(count(c.invalid_count), kind[0], kind[1]), count(c.invalid_count));
     }
-    if (count(c.numeric_invalid_count)) {
+    if (count(c.numeric_invalid_count) && rules().numbersApply(c)) {
       issue("invalid", `${plural(count(c.numeric_invalid_count), "value is", "values are")} not a number`, count(c.numeric_invalid_count));
     }
     if (count(c.unparsed_date_count)) {
@@ -152,7 +152,7 @@
       [c.zero_width_count, "value has", "values have", "zero-width characters"],
       [c.case_variant_count, "value differs", "values differ", "from another only by case"],
       [c.punctuation_variant_count, "value differs", "values differ", "only by punctuation or spaces"],
-      [c.numeric_outlier_count, "outlier", "outliers", "by the IQR rule"],
+      [rules().numbersApply(c) ? c.numeric_outlier_count : 0, "outlier", "outliers", "by the IQR rule"],
       [c.future_date_count, "date is", "dates are", "in the future"],
       [c.dummy_date_count, "dummy date", "dummy dates", "(before 1900, 1900-01-01 or 9999-12-31)"],
     ];

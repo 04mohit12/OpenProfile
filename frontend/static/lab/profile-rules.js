@@ -107,6 +107,49 @@
     return CODE_NAME_WORDS.has(last) || last.endsWith("code");
   }
 
+  // Mirrors is_id_number_name() and its lists in profiler.py: registration,
+  // licence and other personal ID numbers, matched on whole words. Typing and
+  // the values policy of saved profiles (profile-store.js) share the list.
+  // Words that are the number by themselves: mrn, patient_mrn, mrn_no, mcino,
+  // driving_licence, passport. Not when another word follows (mrn_flag,
+  // licence_expiry, passport_expiry: facts about the number, not the number).
+  const ID_NUMBER_WORDS = ["mrn", "mci", "nmc", "passport", "epic", "licence", "license",
+    "aadhaar", "aadhar", "adhaar", "adhar"];
+  // Words that need a number word after them: reg_no, regno, registration_number,
+  // dl_no, voter_id; so region, reg_date and registration_date do not match.
+  const ID_QUALIFIED_WORDS = ["reg", "regn", "registration", "dl", "lic", "voter"];
+  const ID_NUMBER_WORD_SUFFIXES = ["no", "num", "number", "nbr", "id"];
+  const ID_FLAG_PREFIXES = ["has", "is"];
+
+  function isIdNumberName(columnName) {
+    const tokens = nameTokens(columnName);
+    if (!tokens.length || ID_FLAG_PREFIXES.includes(tokens[0])) return false;   // has_mrn, is_licence: yes/no flags
+    const joined = (t, words) => words.some((w) => ID_NUMBER_WORD_SUFFIXES.some((s) => t === w + s));
+    return tokens.some((t, i) => {
+      if (joined(t, ID_NUMBER_WORDS) || joined(t, ID_QUALIFIED_WORDS)) return true;
+      const next = tokens[i + 1];
+      const numberFollows = ID_NUMBER_WORD_SUFFIXES.includes(next);
+      if (ID_QUALIFIED_WORDS.includes(t)) return numberFollows;
+      return ID_NUMBER_WORDS.includes(t) && (next === undefined || numberFollows);
+    });
+  }
+
+  // Mirrors profiler.py: the share of numbers that makes a text column a
+  // number column, and the share that only says what its values look like.
+  const CLEAR_MAJORITY_SHARE = 0.8;
+  const HALF_SHARE = 0.5;
+
+  // False when a column's number statistics should not be shown because the
+  // column is not clearly numbers. New profiles have none for such a column;
+  // one saved earlier may hold them for registration numbers.
+  function numbersApply(column) {
+    if (/^(Integer|Decimal|U?Int|Float)/.test(String(column.inferred_type))) return true;
+    if (isIdNumberName(String(column.name ?? column.column_name ?? ""))) return false;
+    const filled = Number(column.text_checked_count) || 0;
+    const invalid = Number(column.numeric_invalid_count) || 0;
+    return !filled || (filled - invalid) / filled >= CLEAR_MAJORITY_SHARE;
+  }
+
   function isDateName(columnName) {
     const tokens = nameTokens(columnName);
     return tokens.length > 0 && (
@@ -1037,6 +1080,7 @@
     DRILL_VALUE_LIMIT, DRILL_VALUE_MAX_CHARS, DRILL_ROWS_LIMIT, DRILL_STORED_ITEMS, drillValueBasis,
     DRILL_VALUES_PAGE, DRILL_VALUES_MAX, DRILL_GROUP_TOP,
     WHITESPACE_CHARS, MAIN_PATTERN_SHARE, mainPattern, leadingEmptyLines, isIdentifierName, isCodeName, isDateName, isFlagName,
+    isIdNumberName, CLEAR_MAJORITY_SHARE, HALF_SHARE, numbersApply,
     FLAG_PAIRS, FLAG_VALUE_SHARE, FLAG_MAX_DISTINCT, FLAG_OTHER_VALUE_LIMIT, compactName, hasHint,
     POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS, PLACEHOLDER_VALUES, CHARACTER_CHECK_TYPES,
     DATE_FORMATS, DATETIME_FORMATS, COMPACT_DATE_FORMAT, formatShape, MONTH_NAMES, describeDateFormat,

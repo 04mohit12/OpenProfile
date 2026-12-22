@@ -249,18 +249,26 @@ async function inferType(conn, name) {
       && await every(temporalCheck(R.COMPACT_DATE_FORMAT))) {
     return { type: "Date", format: R.COMPACT_DATE_FORMAT };
   }
+  if (R.isIdNumberName(name)) {
+    const { digits } = await q("SELECT coalesce(sum(n) FILTER (WHERE regexp_matches(t, '[0-9]')), 0) AS digits FROM u");
+    if (Number(digits) / rows >= R.HALF_SHARE) return (await temporalType(every)) || { type: "Identifier" };
+  }
   const digitsOnly = await every("regexp_matches(t, '^-?[0-9]+$')");
   if (digitsOnly && await some("regexp_matches(t, '^-?0[0-9]')")) return { type: "Code" };
   if (await every(INTEGER_CHECK)) return { type: "Integer" };
   if (await every(`isfinite(${DECIMAL_VALUE})`)) return { type: "Decimal" };
-  if (await every("regexp_matches(t, '^[0-9]')")) {   // every date/time format starts with a digit
-    for (const [kind, formats] of [["Date", R.DATE_FORMATS], ["Datetime", R.DATETIME_FORMATS]]) {
-      for (const temporalFormat of formats) {
-        if (await every(temporalCheck(temporalFormat))) return { type: kind, format: temporalFormat };
-      }
+  return (await temporalType(every)) || { type: "String" };
+}
+
+// The first date or date-time format that every value fits, or null.
+async function temporalType(every) {
+  if (!await every("regexp_matches(t, '^[0-9]')")) return null;   // every date/time format starts with a digit
+  for (const [kind, formats] of [["Date", R.DATE_FORMATS], ["Datetime", R.DATETIME_FORMATS]]) {
+    for (const temporalFormat of formats) {
+      if (await every(temporalCheck(temporalFormat))) return { type: kind, format: temporalFormat };
     }
   }
-  return { type: "String" };
+  return null;
 }
 
 // Mirrors calculate_date_statistics(): format, range, future and dummy dates,
@@ -411,16 +419,19 @@ const EMPTY_NUMBERS = {
 
 // Mirrors calculate_numeric_statistics(), from (value, count) groups.
 // Quantiles use linear interpolation between the values at positions
-// floor and ceil of q * (N - 1), as Polars does.
+// floor and ceil of q * (N - 1), as Polars does. half_numbers is not part of
+// the profile: at least half the values are numbers, so signs and decimal
+// points are not special characters.
 async function numericStatistics(conn, inferredType, name) {
-  if (NUMBER_EXCLUDED_TYPES.has(inferredType) || R.isCodeName(name)) return EMPTY_NUMBERS;
+  if (NUMBER_EXCLUDED_TYPES.has(inferredType) || R.isCodeName(name)) return { ...EMPTY_NUMBERS, half_numbers: false };
   await conn.query(`CREATE OR REPLACE TEMP TABLE nums AS
     SELECT d, sum(n) AS n FROM (SELECT ${DECIMAL_VALUE} AS d, n FROM u) WHERE isfinite(d) GROUP BY d`);
   const usable = Number((await conn.query("SELECT coalesce(sum(n), 0) AS n FROM u")).toArray()[0].toJSON().n);
   const base = (await conn.query(`SELECT coalesce(sum(n), 0) AS valid, min(d) AS mn, max(d) AS mx,
       fsum(d * n) / sum(n) AS mean FROM nums`)).toArray()[0].toJSON();
   const valid = Number(base.valid);
-  if (valid === 0 || valid / usable < 0.5) return EMPTY_NUMBERS;
+  const share = usable ? valid / usable : 0;
+  if (share < R.CLEAR_MAJORITY_SHARE) return { ...EMPTY_NUMBERS, half_numbers: share >= R.HALF_SHARE };
 
   const mean = Number(base.mean);
   // Value at each 0-based position of the sorted list, in one pass:
@@ -454,6 +465,7 @@ async function numericStatistics(conn, inferredType, name) {
     numeric_mean: round4(mean),
     numeric_median: round4(median),
     numeric_stddev: valid > 1 ? round4(Math.sqrt(Number(spread.ss) / (valid - 1))) : 0.0,
+    half_numbers: true,
     numeric_invalid_count: usable - valid,
     numeric_q1: round4(q1),
     numeric_q3: round4(q3),
@@ -579,7 +591,7 @@ async function punctuationVariants(conn, check) {
 
 // raw: counts over the stored (untrimmed) non-blank values, taken from the
 // first statistics pass so the values are not trimmed a second time.
-async function textQuality(conn, raw, inferredType, validationType, numericInvalidCount) {
+async function textQuality(conn, raw, inferredType, validationType, halfNumbers) {
   const rowsOf = async (sql) => (await conn.query(sql)).toArray().map((r) => r.toJSON());
   const placeholderList = `[${PLACEHOLDER_VALUES.map(sqlString).join(", ")}]`;
   const [q] = await rowsOf(`SELECT count(*) AS trimmed_distinct,
@@ -595,7 +607,7 @@ async function textQuality(conn, raw, inferredType, validationType, numericInval
     case_insensitive_distinct_count: caseInsensitive,
     whitespace_variant_count: Number(raw.raw_distinct) - trimmedDistinct,
     case_variant_count: trimmedDistinct - caseInsensitive,
-    ...(await punctuationVariants(conn, CHARACTER_CHECK_TYPES.has(inferredType) && numericInvalidCount === null)),
+    ...(await punctuationVariants(conn, CHARACTER_CHECK_TYPES.has(inferredType) && !halfNumbers)),
   };
   const result = {
     text_checked_count: 0, leading_trailing_space_count: 0, double_space_count: 0, non_ascii_count: 0,
@@ -615,7 +627,7 @@ async function textQuality(conn, raw, inferredType, validationType, numericInval
       WHERE list_contains(${placeholderList}, upper(t)) ORDER BY n DESC, t`)).map((r) => ({ value: r.value, count: Number(r.count) })) : [],
   });
 
-  if (CHARACTER_CHECK_TYPES.has(inferredType) && numericInvalidCount === null) {
+  if (CHARACTER_CHECK_TYPES.has(inferredType) && !halfNumbers) {
     const [c] = await rowsOf(`SELECT
         coalesce(sum(n) FILTER (WHERE regexp_matches(t, '[^\\p{L}\\p{M}\\p{N}${WS_CLASS}]')), 0) AS special,
         coalesce(sum(n) FILTER (WHERE regexp_matches(t, '[0-9]')), 0) AS digit,
@@ -1490,7 +1502,7 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
       }
       const inferred = await inferType(conn, name);
       const validation = await validateColumn(conn, name);
-      const numbers = await numericStatistics(conn, inferred.type, name);
+      const { half_numbers: halfNumbers, ...numbers } = await numericStatistics(conn, inferred.type, name);
       typeInfo[i] = {
         inferred_type: inferred.type,
         ...validation,
@@ -1499,7 +1511,7 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
         ...(await dateStatistics(conn, inferred, name)),
         ...(await cleanedLengths(conn, inferred.type)),
         ...(await flagCheck(conn, name)),
-        ...(await textQuality(conn, row, inferred.type, validation.validation_type, numbers.numeric_invalid_count)),
+        ...(await textQuality(conn, row, inferred.type, validation.validation_type, halfNumbers)),
       };
       typeSeconds += (performance.now() - typeStarted) / 1000;
       Object.assign(typeInfo[i], await columnChecks(conn, columnResult(name, i)));

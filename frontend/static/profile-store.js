@@ -102,30 +102,10 @@
 
   const NAME_WORDS = ["fname", "lname", "mname", "surname"];
 
-  // Registration, licence and other personal ID numbers, matched on whole name
-  // tokens (values policy only; relationship grouping is unchanged).
-  // Words that are the number by themselves: mrn, patient_mrn, mrn_no, mcino,
-  // driving_licence, passport. Not when another word follows (mrn_flag,
-  // licence_expiry, passport_expiry: facts about the number, not the number).
-  const ID_NUMBER_WORDS = ["mrn", "mci", "nmc", "passport", "epic", "licence", "license",
-    "aadhaar", "aadhar", "adhaar", "adhar"];
-  // Words that need a number word after them: reg_no, regno, registration_number,
-  // dl_no, voter_id; so region, reg_date and registration_date do not match.
-  const ID_QUALIFIED_WORDS = ["reg", "regn", "registration", "dl", "lic", "voter"];
-  const ID_NUMBER_SUFFIXES = ["no", "num", "number", "nbr", "id"];
-  const ID_FLAG_PREFIXES = ["has", "is"];
-
+  // Registration, licence and other personal ID numbers (the name list is in
+  // profile-rules.js, shared with type detection).
   function isIdNumberColumn(column) {
-    const tokens = rules().nameTokens(column.name);
-    if (ID_FLAG_PREFIXES.includes(tokens[0])) return false;   // has_mrn, is_licence: yes/no flags
-    const joined = (t, words) => words.some((w) => ID_NUMBER_SUFFIXES.some((s) => t === w + s));
-    return tokens.some((t, i) => {
-      if (joined(t, ID_NUMBER_WORDS) || joined(t, ID_QUALIFIED_WORDS)) return true;
-      const next = tokens[i + 1];
-      const numberFollows = ID_NUMBER_SUFFIXES.includes(next);
-      if (ID_QUALIFIED_WORDS.includes(t)) return numberFollows;
-      return ID_NUMBER_WORDS.includes(t) && (next === undefined || numberFollows);
-    });
+    return rules().isIdNumberName(column.name);
   }
 
   function rules() {
