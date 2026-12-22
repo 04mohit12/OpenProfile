@@ -31,6 +31,7 @@ python -m pytest -q tests
 - `test_profile_issues`, `test_drilldown_panel`: Top issues and the clicks behind them.
 - `test_check_scoring`: the synthetic file generator and the scorer below.
 - `test_compare_engines`: masking in `tools/compare_engines.py` (its browser part is not run here).
+- `test_pair_file`: Pair review reads an MDM `.xls` and changes only Same? cells. `xlrd` is the second reader; `xls_builder.py` makes the special layouts.
 - `test_requirements`: every requirement pinned with `==`.
 - `test_env_example`: `.env.example` lists exactly the settings the app reads, with no real secret values.
 - Others.
@@ -94,6 +95,16 @@ python tools\score_checks.py --count "C:\path\to\file.csv"
 - **Before tuning,** blind files, seeds 1 and 2: 9/3/2, 6/2/0, 6/2/23, 9/6/2, 2/3/2 (same order). The date rule gave far too many false alarms and was tightened on the other files only.
 - **Also fair** (not counted as false alarms): one wrong date can break its order with several other dates, so it can show as several findings (blind 36, other 52).
 - **Known limits:** codes with fewer than 5 rows each, names when more than 5% are wrong, whole-number columns whose name gives no hint of an ID, and files of a few hundred rows (a few more date false alarms).
+
+## Pair files: `tools/pair_file.js`
+Checks an MDM pair file, or saves decisions into a **copy**, with the app's own `pair-file.js`. It prints counts, column names, pair numbers and cell positions, never a value from the file, so you can run it on real files yourself. Nothing leaves the laptop.
+```powershell
+node tools\pair_file.js check "C:\path\to\batch.xls"
+node tools\pair_file.js set "C:\path\to\batch.xls" "C:\path\to\batch_test.xls" 1=Yes 2=No 3=Maybe
+```
+- **`check` expected:** `Save without decisions: identical, byte for byte` and `Trial save in memory: ... nothing else changed`. It writes no file.
+- **`set` expected:** `Nothing else changed (read back from disk and compared)`. An existing file is never overwritten. `4=blank` clears a pair; `--rows first` writes only the first row of each pair.
+- **Synthetic files:** `tools/make_pair_file.py` made `tests/fixtures/pair_review_*.xls`. It needs `xlwt` 1.3.0, which is not in `requirements.txt`; the tests don't need it.
 
 ## Rules
 - **Bugs:** write a failing test first and show it fails, then fix.

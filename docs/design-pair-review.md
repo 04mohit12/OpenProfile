@@ -58,22 +58,22 @@ const WRITE_ROWS = "both";                                    // or "first"
 
 SheetJS was tested first (Community Edition 0.20.3, licence Apache-2.0). It writes BIFF8 and keeps values, but not the rest of the file:
 
-| Test on synthetic files | SheetJS | Own writer (prototype) |
+| Test on synthetic files | SheetJS | Own writer |
 |---|---|---|
 | Values and types in both sheets | all the same | all the same |
 | Save with no decisions | different bytes; 79,872 grew to 98,304 or more | **identical bytes** |
 | Cell styles | changed on every cell | no change |
 | Frozen header, row records | lost | no change |
-| Time for 240 cells | - | 3 to 14 ms |
+| Time to save 5,000 pairs (3.4 MB), with all checks | - | about 0.7 s |
 
-The prototype was run on four files (three from our generator, one saved by Excel 16), setting all 240 Same? cells:
-- no other cell changed, and no wrong value was written;
-- setting everything back to blank left no text in Same?;
-- Excel 16 opened all four results, with the expected values.
+**Built in step 1** (`frontend/static/pair-file.js`, tests in `tests/test_pair_file.py`):
+- Setting Yes, No, Maybe and blank changes no other cell, in value, type, style or order. A second reader (`xlrd`) checks this.
+- It also covers files over 7 MB, files under 4 KB, names in other scripts, and files saved by Excel.
+- Excel 16 opens the results without a repair message.
+- A layout it does not know is refused with a plain message. It never guesses.
+- A pair counts as undecided, with a notice, when its two rows have different codes, only the second row has a code, or Same? holds another text. The file keeps what it had until that pair is decided.
 
-**Not proven yet:**
-- Import into MDM. Only you can test that, and it is the real acceptance test.
-- Files over about 7 MB, files under 4 KB, and names in non-Latin scripts. The prototype stops with an error on layouts it does not know. Build step 1 covers these.
+**Not proven yet:** import into MDM. Only you can test that, and it is the real acceptance test.
 
 ### Read-only customer data
 - The writer takes decisions by pair number, and nothing else. It has no way to change another cell.
