@@ -3,136 +3,231 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mock-up: Pair review (synthetic data)</title>
-<!-- Mock-up for docs/design-pair-review.md. Synthetic data only: 120 made-up pairs from
+<title>Mock-up v2: Pair review (synthetic data)</title>
+<!-- Mock-up v2 for docs/design-pair-review.md. Synthetic data only: 120 made-up pairs from
      tools/make_pair_file.py (batch B). Uses the app's own stylesheet and shell. The comparison,
-     suggestion and threshold rules below really run; opening and saving a file is only shown.
-     URL options: ?theme=dark&view=open|review|assisted|thresholds|accuracy&decided=0|40|all
-                  &pair=12&suggest=1 -->
+     suggestion, bulk-rule, threshold and kappa calculations really run; opening and saving a file
+     is only shown.
+     URL options: ?theme=dark &view=open|review|table|rules|suggestions|thresholds|accuracy|team|saving
+                  &decided=0|40|all &pair=12 &suggest=1 &density=compact &focus=1 -->
 <link rel="stylesheet" href="../../frontend/static/styles.css">
 <style>
-  /* Proposed new rules. Tokens only, except the three decision colours. */
-  :root { --d-yes: #1d5ec9; --d-maybe: #8a919b; --d-no: #c2570c; }
-  html[data-theme="dark"] { --d-yes: #3987e5; --d-maybe: #707780; --d-no: #d95926; }
-  .mock-banner { margin: var(--sp-3) 0 0; padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--muted); font-size: var(--fs-sm); display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; }
-  .mock-banner label { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); }
-
-  .pr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); flex-wrap: wrap; padding: var(--sp-5) 0 var(--sp-3); }
-  .pr-head h1 { margin: 0; font: 600 var(--fs-xl)/1.3 var(--font-mono); overflow-wrap: anywhere; }
-  .pr-head p { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-sm); }
-  .pr-actions { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
-  .pr-dirty { color: var(--warn); font-weight: 600; }
-  .pr-notice { display: flex; gap: var(--sp-3); align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--warn-bar); border-radius: var(--radius); background: var(--warn-bg); color: var(--warn); font-size: var(--fs-sm); }
-
-  .pr-progress { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-3); }
-  .pr-bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--track); }
-  .pr-bar i { display: block; }
-  .pr-counts { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-  .dot { display: inline-block; flex: none; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px; background: var(--track); }
-  .d-yes { background: var(--d-yes); } .d-maybe { background: var(--d-maybe); } .d-no { background: var(--d-no); }
-
-  .pr-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
-  .pr-tools .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
-  .pr-tools .seg span { white-space: nowrap; }
-  .pr-tools label.inline { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
-  .pr-tools input[type="number"], .pr-rule input { width: 74px; min-height: 28px; padding: 0 6px; border: 1px solid var(--input-border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
+  /* Tokens only, except the three decision colours. Decisions are blue / ink / orchid, so they never
+     look like evidence, which is green / amber / red / grey. */
+  :root { --d-yes: #1d5ec9; --d-yes-ink: #fff; --d-no: #2b3037; --d-no-ink: #fff; --d-maybe: #c264b0; --d-maybe-ink: #0e1013; --t: 150ms ease; }
+  :root[data-theme="dark"] { --d-yes: #3987e5; --d-yes-ink: #0b0d10; --d-no: #dfe3e8; --d-no-ink: #15181c; --d-maybe: #d080bd; --d-maybe-ink: #0b0d10; }
+  .mono { font-family: var(--font-mono); font-variant-ligatures: none; }
+  .n { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
   .grow { flex: 1; }
+  .row { display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; }
+  .button, .tgl, .ev, .fl button { transition: background-color var(--t), border-color var(--t), color var(--t); }
+  .ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+  .ghost:hover { background: var(--sunken); }
+  kbd { padding: 0 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--sunken); color: var(--muted); font: 11px/16px var(--font-mono); }
+  select, .in { min-height: 28px; padding: 2px var(--sp-2); border: 1px solid var(--input-border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-sm); }
+  .in { width: 64px; font-variant-numeric: tabular-nums; }
+  .mock-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); margin: var(--sp-3) 0; padding: 6px var(--sp-3); border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--muted); font-size: var(--fs-sm); }
+  .topbar-right { display: flex; gap: var(--sp-2); }
 
-  .pr-pairbar { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; padding: var(--sp-3) var(--sp-4); }
-  .pr-pairbar h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
-  .pr-pairbar .facts { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-  .pr-pairbar .nav { display: flex; gap: var(--sp-2); align-items: center; margin-left: auto; }
-  .pill { display: inline-flex; align-items: center; padding: 2px var(--sp-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+  /* Letter badge for a decision: Y / N / M, always a letter as well as a colour */
+  .dec { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: var(--radius-sm); border: 1px dashed var(--input-border); color: var(--muted); font: 700 11px/1 var(--font-ui); }
+  .dec-Yes { border: 0; background: var(--d-yes); color: var(--d-yes-ink); }
+  .dec-No { border: 0; background: var(--d-no); color: var(--d-no-ink); }
+  .dec-Maybe { border: 0; background: var(--d-maybe); color: var(--d-maybe-ink); }
+  .dec-t { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 
-  .pr-grid { border-top: 1px solid var(--border); }
-  .pr-row { display: grid; grid-template-columns: minmax(130px, 235px) minmax(0, 1fr) minmax(0, 1fr) minmax(150px, 210px); border-bottom: 1px solid var(--border); }
-  .pr-row > * { padding: 6px var(--sp-3); min-width: 0; overflow-wrap: anywhere; }
-  .pr-row > :first-child { padding-left: var(--sp-4); }
-  .pr-row.head { background: var(--sunken); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
-  .pr-label { color: var(--text-2); font-weight: 600; }
-  .pr-label small { margin-left: 6px; color: var(--muted); font: 400 var(--fs-xs) var(--font-mono); }
-  .pr-val { font-family: var(--font-mono); font-size: 14px; color: var(--text); }
-  .pr-val.blank { color: var(--muted); font-family: var(--font-ui); font-size: var(--fs-sm); }
-  .pr-cmp { font-size: var(--fs-sm); color: var(--text-2); }
-  .pr-cmp b { font-weight: 600; white-space: nowrap; }
-  .pr-cmp b::before { display: inline-block; width: 18px; text-align: left; content: attr(data-icon); }
-  .pr-cmp small { display: block; padding-left: 16px; font-size: var(--fs-xs); }
-  .st-exact { background: var(--ok-bg); } .st-exact b { color: var(--ok); }
-  .st-similar { background: var(--warn-bg); } .st-similar b { color: var(--warn); }
-  .st-conflict { background: var(--bad-bg); } .st-conflict b { color: var(--bad); }
-  .st-none { background: var(--sunken); } .st-none b, .st-none .pr-val { color: var(--muted); }
+  /* Evidence: icon + word, colour second */
+  .ev { display: inline-flex; align-items: baseline; gap: 5px; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+  .ev-exact, .ev-similar, .ev-conflict { color: var(--text); }
+  .ev i { font-style: normal; font-weight: 700; }
+  .ev-exact i { color: var(--ok); } .ev-similar i { color: var(--warn); } .ev-conflict i { color: var(--bad); }
+  .ev-different { color: var(--text-2); } .ev-none, .ev-info { color: var(--muted); font-weight: 400; }
+  mark { padding: 0 0 1px; border-bottom: 2px solid var(--warn-bar); background: color-mix(in srgb, var(--warn-bar) 26%, transparent); color: inherit; }
+  .m-conflict mark { border-color: var(--bad-bar); background: color-mix(in srgb, var(--bad-bar) 20%, transparent); }
 
-  .pr-suggest { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border); font-size: var(--fs-sm); color: var(--text-2); }
-  .pr-decide { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border-strong); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--surface); }
-  .pr-decide .choice { min-width: 104px; min-height: 38px; }
-  .choice kbd, .keys kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 3px; background: var(--sunken); color: var(--text-2); font: 600 var(--fs-xs)/1.5 var(--font-mono); }
-  .choice[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
-  .choice .dot { margin: 0; }
-  .pr-decide label { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); font-size: var(--fs-sm); }
-  .keys { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
-  .empty { padding: var(--sp-8) var(--sp-4); text-align: center; color: var(--muted); }
+  /* File header */
+  .fh { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: var(--sp-4) 0 var(--sp-3); }
+  .fh h1 { margin: 0; font-size: var(--fs-xl); line-height: 1.25; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .fh p { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-sm); }
+  .fh .row { margin-left: auto; }
+  .save-state { font-size: var(--fs-sm); color: var(--muted); }
+  .save-state.dirty { color: var(--text); font-weight: 600; }
+  .prog { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--surface); }
+  .prog i { background: var(--track); transition: flex-grow var(--t); }
+  .prog .Yes { background: var(--d-yes); } .prog .No { background: var(--d-no); } .prog .Maybe { background: var(--d-maybe); }
+  .prog-text { display: flex; flex-wrap: wrap; gap: 2px var(--sp-4); margin: 6px 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+  .prog-text strong { color: var(--text); }
+  .result-tabs { margin-bottom: var(--sp-3); }
 
-  .pr-pad { padding: var(--sp-4); }
-  .pr-pad h2 { margin: 0 0 2px; font-size: var(--fs-lg); font-weight: 600; }
-  .pr-pad > p { margin: 0 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); max-width: 78ch; }
-  .pr-pad + .pr-pad { border-top: 1px solid var(--border); }
-  .pr-rule { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; font-size: var(--fs-sm); color: var(--text-2); }
-  .pr-rule label { display: inline-flex; gap: 6px; align-items: center; }
-  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); margin-top: var(--sp-4); }
-  .tile { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--sunken); }
-  .tile .k { color: var(--muted); font-size: var(--fs-sm); }
-  .tile .v { font-size: var(--fs-2xl); font-weight: 600; line-height: 1.25; }
-  .tile .f { color: var(--text-2); font-size: var(--fs-sm); }
-  .legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin-bottom: var(--sp-2); color: var(--text-2); font-size: var(--fs-sm); }
-  .chart { position: relative; }
-  .chart svg { display: block; width: 100%; height: auto; }
+  /* Filters, shared by Review and Table */
+  .fl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); font-size: var(--fs-sm); }
+  .tg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+  .tg button { min-height: 26px; padding: 0 10px; border: 0; border-left: 1px solid var(--border); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
+  .tg button:first-child { border-left: 0; }
+  .tg button:hover { background: var(--sunken); }
+  .tg button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  .tg button:focus-visible, .tgl:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .tg .n { margin-left: 4px; color: var(--muted); font-weight: 400; }
+  .tgl { min-height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+  .tgl[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+
+  /* The pair */
+  .pc { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+  .pc-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-5, 20px); padding: var(--sp-3) var(--sp-4); }
+  .pc-top h2 { margin: 0; font-size: var(--fs-2xl); font-weight: 650; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .pc-top h2 small { margin-left: 6px; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; letter-spacing: 0; }
+  .fact { display: flex; flex-direction: column; font-size: var(--fs-xs); color: var(--muted); }
+  .fact b { color: var(--text); font-size: var(--fs-lg); font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 var(--sp-4) var(--sp-3); }
+  .chip { display: inline-flex; gap: 6px; align-items: baseline; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius); font-size: var(--fs-sm); }
+  .chip.c-exact { background: var(--ok-bg); } .chip.c-similar { background: var(--warn-bg); } .chip.c-conflict { background: var(--bad-bg); }
+  .chip.c-none { background: var(--sunken); color: var(--muted); }
+  .chip.c-none .ev { font-weight: 400; }
+  .sug { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--border); background: var(--sunken); font-size: var(--fs-sm); }
+  .note { margin: 0; padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--border); background: var(--warn-bg); font-size: var(--fs-sm); }
+  .grid { border-top: 1px solid var(--border); }
+  .gr { display: grid; grid-template-columns: 168px minmax(0, 1fr) minmax(0, 1fr) 190px; border-bottom: 1px solid var(--border); --edge: transparent; }
+  .gr > * { min-width: 0; padding: 7px 12px; }
+  .gr:last-child { border-bottom: 0; }
+  .gr-h { background: var(--sunken); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+  .gr-h > * { padding-top: 5px; padding-bottom: 5px; }
+  .gl { box-shadow: inset 3px 0 0 var(--edge); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+  .gl small { display: block; color: var(--muted); font: 400 11px/1.4 var(--font-mono); overflow-wrap: anywhere; }
+  .gv { font: 14px/1.45 var(--font-mono); font-variant-ligatures: none; overflow-wrap: anywhere; border-left: 1px solid var(--border); }
+  .gv.blank { color: var(--muted); font-style: italic; font-size: 12px; }
+  .gc { border-left: 1px solid var(--border); }
+  .gc small { display: block; color: var(--muted); font-size: var(--fs-xs); }
+  .g-exact { --edge: var(--ok-bar); } .g-similar { --edge: var(--warn-bar); } .g-conflict { --edge: var(--bad-bar); }
+  .g-exact .gc { background: var(--ok-bg); } .g-similar .gc { background: var(--warn-bg); } .g-conflict .gc { background: var(--bad-bg); }
+  .g-none .gv, .g-none .gl, .g-info .gl { color: var(--muted); } .g-none { background: var(--sunken); }
+  .g-info .gv { font-size: 13px; color: var(--text-2); }
+  .words { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 4px 14px; border-left: 1px solid var(--border); padding-top: 0; font-size: var(--fs-xs); color: var(--muted); }
+  .words b { color: var(--text-2); font: 600 11px var(--font-mono); }
+  .compact .gr > * { padding-top: 2px; padding-bottom: 2px; }
+  .compact .gl small, .compact .gc small { display: inline; margin-left: 6px; }
+  .compact .gl small { display: none; }
+  .compact .gv { font-size: 13px; }
+  .compact .words { display: none; }
+  .compact .pc-top { padding-top: var(--sp-2); padding-bottom: var(--sp-2); } .compact .pc-top h2 { font-size: var(--fs-xl); }
+
+  .db { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--border-strong); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--surface); }
+  .db .button { min-height: 34px; }
+  .db .d { gap: 8px; min-width: 88px; }
+  .db .d[aria-pressed="true"] { font-weight: 600; }
+  .db .d-Yes[aria-pressed="true"] { background: var(--d-yes); border-color: var(--d-yes); color: var(--d-yes-ink); }
+  .db .d-No[aria-pressed="true"] { background: var(--d-no); border-color: var(--d-no); color: var(--d-no-ink); }
+  .db .d-Maybe[aria-pressed="true"] { background: var(--d-maybe); border-color: var(--d-maybe); color: var(--d-maybe-ink); }
+  .db .d[aria-pressed="true"] kbd { border-color: currentColor; background: none; color: inherit; }
+  .toast { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
+  .toast:empty { visibility: hidden; }
+  .db .toast { flex: 1; justify-content: flex-end; min-height: 28px; text-align: right; }
+  #float { position: fixed; right: var(--sp-6, 24px); bottom: var(--sp-6, 24px); z-index: 30; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); box-shadow: 0 4px 14px rgb(0 0 0 / 0.14); animation: in 150ms ease; }
+  #float:empty { display: none; }
+  @keyframes in { from { opacity: 0; transform: translateY(4px); } }
+
+  /* Focus mode: only the pair and the decision bar */
+  .focus .sidebar, .focus .topbar, .focus .mock-banner, .focus #head, .focus .fl { display: none; }
+  .focus .main-content { margin: 0 auto; max-width: 1160px; padding-top: var(--sp-4); }
+
+  /* Table */
+  .pt { width: 100%; border-collapse: collapse; }
+  .pt th { text-transform: none; letter-spacing: 0; white-space: nowrap; font-size: var(--fs-xs); }
+  .pt td { vertical-align: top; font-size: var(--fs-sm); }
+  .pt .nm { font: 13px/1.5 var(--font-mono); }
+  .pt .nm div { white-space: nowrap; }
+  .pt tr.sel td { background: var(--accent-bg); }
+  .pt .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pt .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  .actbar { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: 44px; padding: 6px var(--sp-3); border: 1px solid var(--border); border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--surface); font-size: var(--fs-sm); }
+  .actbar + .table-wrap { border: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--surface); }
+
+  /* Panels on the other screens */
+  .box { margin-bottom: var(--sp-4); padding: var(--sp-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+  .box h2 { margin: 0 0 2px; font-size: var(--fs-lg); font-weight: 600; } .box h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-md); font-weight: 600; }
+  .box > p { margin: 0 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); max-width: 78ch; }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+  .cond { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+  .cond > span:first-child { width: 28px; color: var(--muted); font-size: var(--fs-sm); }
+  .prev { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+  .prev p { margin: 0 0 var(--sp-2); } .prev strong.big { font-size: var(--fs-xl); font-variant-numeric: tabular-nums; }
+  .warnline { padding: var(--sp-2) var(--sp-3); border-left: 3px solid var(--warn-bar); background: var(--warn-bg); font-size: var(--fs-sm); }
+  .badline { color: var(--bad); font-weight: 600; } .okline { color: var(--muted); }
+  .list { margin: 0; padding: 0; list-style: none; } .list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); } .list li:first-child { border-top: 0; }
+  .list .txt { flex: 1 1 240px; min-width: 0; }
+
+  /* Thresholds */
+  .zones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: var(--radius); margin: var(--sp-3) 0; }
+  .zone { padding: var(--sp-3) var(--sp-4); border-left: 1px solid var(--border); font-size: var(--fs-sm); } .zone:first-child { border-left: 0; }
+  .zone h3 { margin: 0; font-size: var(--fs-sm); color: var(--text-2); } .zone .rng { color: var(--muted); }
+  .zone .big { display: block; margin: 4px 0 0; font-size: var(--fs-2xl); font-weight: 650; line-height: 1.2; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .zone .rv { display: flex; flex-wrap: wrap; gap: 4px var(--sp-3); margin: var(--sp-2) 0 4px; }
+  .chart { position: relative; } .chart svg { display: block; width: 100%; touch-action: pan-y; }
   .chart text { fill: var(--muted); font: 11px var(--font-ui); font-variant-numeric: tabular-nums; }
-  .chart text.ref { fill: var(--text); font-weight: 600; }
-  .chart .hit { fill: transparent; }
-  .chart .hit:hover, .chart .hit:focus-visible { fill: var(--text); fill-opacity: .06; outline: none; }
-  .tip { position: absolute; z-index: 4; pointer-events: none; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--fs-sm); white-space: pre-line; font-variant-numeric: tabular-nums; }
-  .pr-table td, .pr-table th { font-variant-numeric: tabular-nums; text-transform: none; letter-spacing: 0; }
-  .pr-table td { vertical-align: top; }
-  .pr-table .num { text-align: right; }
-  .pr-table .why { white-space: normal; min-width: 220px; }
-  .pr-table .same { background: var(--sunken); color: var(--text); font-weight: 600; }
-  .pr-table select { min-height: 28px; font-size: var(--fs-sm); }
-  .assist-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+  .chart .ttl { fill: var(--text-2); font-weight: 600; }
+  .chart .axis { stroke: var(--border-strong); } .chart .gridl { stroke: var(--border); }
+  .chart .b-Yes { fill: var(--d-yes); } .chart .b-No { fill: var(--d-no); } .chart .b-Maybe { fill: var(--d-maybe); } .chart .b-pop { fill: var(--input-border); }
+  .hdl { cursor: ew-resize; touch-action: none; } .hdl line { stroke: var(--text); stroke-width: 2; } .hdl .hit { fill: transparent; } .hdl .tagb { fill: var(--text); } .chart .hdl text { fill: var(--surface); font-weight: 600; }
+  .hdl:focus-visible { outline: none; } .hdl:focus-visible .tagb { stroke: var(--accent); stroke-width: 3; }
+  .shade { fill: var(--sunken); } .shade-l { fill: var(--accent-bg); }
+  .tip { position: absolute; z-index: 6; pointer-events: none; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); box-shadow: 0 2px 8px rgb(0 0 0 / 0.14); font-size: var(--fs-xs); white-space: nowrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px var(--sp-4); font-size: var(--fs-sm); color: var(--text-2); }
 
-  dialog { width: min(560px, calc(100vw - 24px)); max-height: 86vh; padding: var(--sp-4) var(--sp-5); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); }
-  dialog::backdrop { background: rgb(0 0 0 / .4); }
-  dialog h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); }
-  dialog p, dialog li { color: var(--text-2); }
-  .dlg-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-4); }
-  .label-list { display: grid; gap: 4px; margin: var(--sp-3) 0 0; padding: 0; list-style: none; }
-  .label-list li { display: flex; align-items: center; gap: var(--sp-2); padding: 4px var(--sp-2); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-  .label-list li.over { border-color: var(--accent); background: var(--accent-bg); }
-  .label-list .grip { color: var(--muted); cursor: grab; }
-  .label-list label { display: flex; gap: var(--sp-2); align-items: center; flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-sm); }
+  .mx { border-collapse: collapse; } .mx th, .mx td { padding: 6px 12px; border: 1px solid var(--border); text-align: right; text-transform: none; letter-spacing: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; } .mx th { text-align: left; background: var(--sunken); } .mx .agree { background: var(--accent-bg); font-weight: 600; }
+  .kap { font-size: 32px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--sp-4); }
+  .gallery .box { margin: 0; } .gallery .box > h2 { font-size: var(--fs-md); }
+  .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: var(--sp-3) 0; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--sunken); font-size: var(--fs-sm); }
+  .spin { width: 12px; height: 12px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: sp 900ms linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
 
+  /* Dialogs and command palette */
+  dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: var(--sp-4); overflow: auto; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); }
+  dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+  dialog h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); } dialog p { margin: 0 0 var(--sp-3); font-size: var(--fs-md); }
+  dialog.wide { width: min(820px, calc(100vw - 24px)); }
+  .dlg-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-4); }
+  .label-list { margin: 0; padding: 0; list-style: none; } .label-list li { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+  .label-list label { flex: 1; min-width: 0; overflow-wrap: anywhere; } .grip { color: var(--muted); cursor: grab; }
+  #pal { margin-top: 12vh; padding: 0; overflow: hidden; }
+  #pal input { width: 100%; padding: var(--sp-3) var(--sp-4); border: 0; border-bottom: 1px solid var(--border); outline: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-lg); }
+  #palList { max-height: min(52vh, 420px); margin: 0; padding: var(--sp-1) 0; overflow: auto; list-style: none; }
+  #palList .g { padding: var(--sp-2) var(--sp-4) 2px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+  #palList [role="option"] { display: flex; justify-content: space-between; gap: var(--sp-3); padding: 6px var(--sp-4); font-size: var(--fs-md); cursor: pointer; }
+  #palList [aria-selected="true"] { background: var(--accent-bg); color: var(--accent); }
+  .pal-foot { padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--border); color: var(--muted); font-size: var(--fs-xs); }
+
+  @media (max-width: 1100px) { .gr { grid-template-columns: 132px minmax(0, 1fr) minmax(0, 1fr) 150px; } .two { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 760px) {
-    .pr-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    .pr-row > *, .pr-row > :first-child { padding: 4px var(--sp-3); }
-    .pr-row .pr-label { order: 1; padding-top: 7px; } .pr-row .pr-cmp { order: 2; padding-top: 7px; text-align: right; }
-    .pr-row .pr-val { order: 3; padding-bottom: 7px; }
-    .pr-row .pr-label small { display: none; }
-    .pr-row.head > :first-child, .pr-row.head > :last-child { display: none; }
-    .pr-cmp small { padding-left: 0; }
-    .pr-pairbar .nav { margin-left: 0; width: 100%; } .pr-pairbar .nav .button { flex: 1; }
-    .pr-decide .choice { flex: 1 1 28%; min-width: 0; min-height: 44px; padding: 0 var(--sp-2); }
-    .pr-decide .grow { display: none; }
-    .choice kbd { display: none; }
-    .tiles { grid-template-columns: 1fr; }
-    .pr-tools .seg { width: 100%; }
-    .pr-tools .seg label { flex: auto; } .pr-tools .seg span { padding-left: 6px; padding-right: 6px; text-align: center; }
-    /* Tables become cards: no sideways scrolling to reach a button */
-    .cards thead { display: none; }
-    .cards tr { display: grid; grid-template-columns: auto auto auto 1fr; gap: 2px var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border); }
-    .cards td, .cards td:first-child { padding: 0; border: 0; text-align: left; }
-    .cards .num { text-align: right; } .cards .num::before { content: "Score "; }
-    .cards .why { grid-column: 1 / -1; min-width: 0; }
-    .cards .act { grid-column: 1 / -1; padding-top: var(--sp-2); }
+    .main-content { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+    .fh .row { margin-left: 0; width: 100%; } .save-state { flex: 1; }
+    .fl .tg { width: 100%; overflow-x: auto; scrollbar-width: none; } .fl .tg button { flex: 1 0 auto; padding: 0 7px; }
+    .pc-top { gap: var(--sp-2) var(--sp-4); } .pc-top .tools { width: 100%; }
+    .pc-top, .chips, .sug, .note { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+    /* Member 1 straight above member 2, same left edge, so the characters line up */
+    .gr { grid-template-columns: minmax(0, 1fr) auto; }
+    .gr-h { display: none; }
+    .gl { grid-area: 1 / 1; padding-bottom: 0; } .gc { grid-area: 1 / 2; border-left: 0; }
+    .gl small { display: none; }
+    .gv { grid-column: 1 / -1; border-left: 0; padding-top: 1px; padding-bottom: 1px; box-shadow: inset 3px 0 0 var(--edge); }
+    .gv::before { content: attr(data-m); display: inline-block; width: 22px; color: var(--muted); font: 11px var(--font-ui); }
+    .gv + .gv { padding-bottom: 8px; }
+    .words { grid-column: 1 / -1; border-left: 0; padding-left: 34px; box-shadow: inset 3px 0 0 var(--edge); }
+    .db { flex-wrap: wrap; gap: 4px; padding: 6px var(--sp-2) var(--sp-2); }
+    .db .toast { order: -1; flex: 1 0 100%; justify-content: space-between; text-align: left; } .db .toast:empty { display: none; }
+    .db .button { flex: 1; min-width: 0; min-height: 44px; padding: 0 2px; } .db .button-secondary[data-do="step"] { flex: 0 0 32px; } .db .d { flex: 1 1 36px; } .db .d-Maybe { flex-basis: 50px; } .db .button-ghost { flex: 0 0 40px; } .db .toast .button { flex: none; min-width: 80px; } .db kbd, .db .lbl { display: none; }
+    #float { left: var(--sp-3); right: var(--sp-3); justify-content: space-between; }
+    .pt thead { display: none; } .pt, .pt tbody { display: block; }
+    .pt tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-3); padding: var(--sp-3); border-top: 1px solid var(--border); }
+    .pt td, .pt td:first-child { padding: 0; border: 0; text-align: left; } .pt tr.sel { background: var(--accent-bg); }
+    .pt .nm, .pt .full { flex: 1 0 100%; } .pt .nm div { white-space: normal; } .pt td[data-l]::before { content: attr(data-l) " "; color: var(--muted); font-weight: 400; }
+    .pt td[data-e="none"] { display: none; }
+    .zones { grid-template-columns: minmax(0, 1fr); } .zone { border-left: 0; border-top: 1px solid var(--border); } .zone:first-child { border-top: 0; }
+    .cond select { flex: 1 1 130px; min-width: 0; }
+    .link { min-width: 32px; min-height: 28px; text-align: left; }
+    .hide-s { display: none; }
   }
+  @media (prefers-reduced-motion: reduce) { :root { --t: 0ms; } *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
@@ -153,133 +248,51 @@
   <main class="main-content">
     <header class="topbar">
       <div class="breadcrumb"><span>Workspace</span><span class="crumb-separator">/</span><strong>Pair review</strong></div>
-      <div class="topbar-right"><button class="button button-secondary button-small" id="theme" type="button">Dark mode</button></div>
+      <div class="topbar-right">
+        <button class="button button-secondary button-small" data-do="palette" type="button"><span class="hide-s">Search or run a command&nbsp;</span><kbd>Ctrl K</kbd></button>
+        <button class="button button-secondary button-small" data-do="theme" id="themeBtn" type="button">Dark mode</button>
+      </div>
     </header>
 
     <div class="mock-banner">
-      <span><strong>Mock-up.</strong> Made-up people. No file is opened or saved.</span>
+      <span><strong>Mock-up v2.</strong> Made-up people. No file is opened or saved.</span>
       <label>Example file
         <select id="exampleSelect">
           <option value="0">nothing decided</option>
-          <option value="40">40 of 120 decided</option>
+          <option value="40">39 of 120 decided</option>
           <option value="all">all 120 decided</option>
         </select>
       </label>
+      <button class="button button-secondary button-small" type="button" data-go="open">Open screen</button>
+      <button class="button button-secondary button-small" type="button" data-go="saving">Saving states</button>
     </div>
 
-    <section id="openView" hidden>
-      <div class="page-heading"><div><h1>Pair review</h1><p>Decide which candidate pairs are the same person, and work out the match thresholds.</p></div></div>
-      <div class="panel upload-panel">
-        <label class="dropzone" tabindex="0" id="dropzone">
-          <span class="upload-symbol">&uarr;</span>
-          <strong>Drop a pair file here, or <span>browse files</span></strong>
-          <span class="dropzone-subtitle">Excel 97-2003 (.xls), as exported by MDM: sheets "Sample Pairs" and "Score Counts"</span>
-        </label>
-        <p class="helper-text" style="margin-top:var(--sp-3)">The file is read in this browser. It is not uploaded, and nothing from it is stored in the browser.</p>
-        <p class="helper-text" style="margin-top:var(--sp-2)">Not saved by itself: use Save (Ctrl+S) as you go. If the browser closes, unsaved decisions are lost.</p>
-      </div>
-    </section>
-
-    <section id="fileView" hidden>
-      <div class="pr-head">
-        <div><h1>pair_review_batch_b.xls</h1><p id="fileMeta"></p></div>
-        <div class="pr-actions">
-          <span id="dirty" class="helper-text" role="status"></span>
-          <button class="button button-secondary" id="closeFile" type="button">Close</button>
-          <button class="button button-secondary" id="undo" type="button" disabled>Undo</button>
-          <button class="button button-primary" id="save" type="button">Save</button>
+    <div id="head">
+      <div class="fh">
+        <div><h1 class="mono">pair_review_batch_b.xls</h1><p id="fileMeta"></p></div>
+        <div class="row">
+          <span class="save-state" id="dirty"></span>
+          <button class="button button-secondary button-small" type="button" data-do="undo" id="undoBtn">Undo</button>
+          <button class="button button-primary button-small" type="button" data-do="save" id="saveBtn">Save <kbd class="hide-s">Ctrl S</kbd></button>
+          <button class="button ghost button-small" type="button" data-do="close">Close file</button>
         </div>
       </div>
-      <div class="pr-notice" id="rowsNotice"><span id="rowsNoticeText"></span><button class="button button-secondary button-small" type="button" id="rowsNoticeGo">Go to pair</button></div>
-      <div class="pr-progress">
-        <div class="pr-bar" id="bar" role="img"></div>
-        <div class="pr-counts" id="counts"></div>
-      </div>
-      <div class="result-tabs" role="tablist" aria-label="Pair review">
-        <button class="result-tab" role="tab" data-tab="review" type="button">Review</button>
-        <button class="result-tab" role="tab" data-tab="assisted" type="button">Suggestions</button>
-        <button class="result-tab" role="tab" data-tab="thresholds" type="button">Thresholds</button>
-        <button class="result-tab" role="tab" data-tab="accuracy" type="button">Accuracy</button>
-      </div>
-
-      <div data-view="review" role="tabpanel">
-        <div class="panel">
-          <div class="pr-tools">
-            <div class="seg" role="radiogroup" aria-label="Show pairs" id="statusFilter"></div>
-            <label class="inline">Score <input type="number" id="from" step="0.5" aria-label="Lowest score"> to <input type="number" id="to" step="0.5" aria-label="Highest score"></label>
-            <label class="inline"><input type="checkbox" id="onlyConflict"> Has a conflict</label>
-            <span class="grow"></span>
-            <label class="inline"><input type="checkbox" id="showSuggest"> Show suggestion</label>
-            <button class="button button-secondary button-small" id="labels" type="button">Configure labels</button>
-          </div>
-          <div id="pairArea"></div>
-        </div>
-        <p class="keys"><label><input type="checkbox" id="keysOn" checked> Keyboard shortcuts</label>: <kbd>Y</kbd> Yes, <kbd>N</kbd> No, <kbd>M</kbd> Maybe, <kbd>U</kbd> Undecided, <kbd>&larr;</kbd> <kbd>&rarr;</kbd> previous and next, <kbd>Ctrl</kbd>+<kbd>S</kbd> save</p>
-      </div>
-
-      <div data-view="assisted" role="tabpanel" hidden>
-        <div class="panel">
-          <div class="pr-pad">
-            <h2>Suggestions for undecided pairs</h2>
-            <p>Made by fixed rules in this browser, not by an AI service. Nothing goes into Same? until you accept it.</p>
-            <div class="pr-rule">
-              <label>Show <select id="sugFilter"><option value="">all suggestions</option><option>Yes</option><option>No</option><option>Maybe</option></select></label>
-              <button class="button button-secondary button-small" id="reviewReport" type="button">Export review report</button>
-            </div>
-          </div>
-          <div class="assist-bar">
-            Accept all
-            <select id="bulkWhat" aria-label="Suggestion"><option>Yes</option><option>No</option><option>Maybe</option></select> suggestions with
-            <select id="bulkConf" aria-label="Lowest confidence"><option value="High">High</option><option value="Medium">Medium or High</option></select> confidence
-            <button class="button button-secondary button-small" id="bulkGo" type="button"></button>
-          </div>
-          <div class="table-wrap"><table class="pr-table cards"><thead><tr><th>Pair</th><th>Suggestion</th><th>Confidence</th><th class="num">Score</th><th>Why</th><th>Decision</th></tr></thead><tbody id="sugRows"></tbody></table></div>
-          <p class="helper-text pr-pad" id="sugMore"></p>
-        </div>
-      </div>
-
-      <div data-view="thresholds" role="tabpanel" hidden>
-        <div class="panel">
-          <div class="pr-pad">
-            <h2>Suggested thresholds</h2>
-            <p><strong>Autolink:</strong> the lowest score where the reviewed pairs at or above it are at least X% Yes. <strong>Clerical review:</strong> the highest score where the reviewed pairs below it are at least Y% No. Maybe counts as neither. Undecided pairs are left out.</p>
-            <div class="pr-rule">
-              <label>Yes at least <input type="number" id="ruleYes" min="50" max="100"> %</label>
-              <label>No at least <input type="number" id="ruleNo" min="50" max="100"> %</label>
-              <label>From at least <input type="number" id="ruleMin" min="1" max="999"> reviewed pairs</label>
-              <button class="button button-secondary button-small" id="thrReport" type="button">Export threshold report</button>
-            </div>
-            <div class="tiles" id="tiles"></div>
-            <p class="helper-text" id="thrNote" style="margin:var(--sp-3) 0 0"></p>
-          </div>
-          <div class="pr-pad">
-            <h2>Reviewed pairs by score</h2>
-            <div class="legend"><span><i class="dot d-yes"></i>Yes</span><span><i class="dot d-maybe"></i>Maybe</span><span><i class="dot d-no"></i>No</span></div>
-            <div class="chart" id="chart"></div>
-            <details style="margin-top:var(--sp-3)"><summary>Show as a table</summary><div class="table-wrap"><table class="pr-table"><thead><tr><th>Score</th><th class="num">Yes</th><th class="num">Maybe</th><th class="num">No</th><th class="num">Undecided</th><th class="num">Pairs in Score Counts</th></tr></thead><tbody id="bandRows"></tbody></table></div></details>
-          </div>
-        </div>
-      </div>
-
-      <div data-view="accuracy" role="tabpanel" hidden>
-        <div class="panel">
-          <div class="pr-pad">
-            <h2>How often the suggestions agree with the reviewers</h2>
-            <p>Counts only: no names, IDs or pair numbers are shown or exported. Only decided pairs are used. <em>Mock-up: some decisions were changed by hand so that disagreement shows.</em></p>
-            <div class="tiles" id="accTiles"></div>
-          </div>
-          <div class="pr-pad">
-            <h2>Suggestion against decision</h2>
-            <div class="table-wrap"><table class="pr-table"><thead><tr><th>Suggested</th><th class="num">Decided Yes</th><th class="num">Decided Maybe</th><th class="num">Decided No</th></tr></thead><tbody id="accRows"></tbody></table></div>
-            <p class="helper-text" style="margin:var(--sp-3) 0 0">The two errors that matter most for thresholds: suggested Yes but decided No, and suggested No but decided Yes.</p>
-          </div>
-        </div>
-      </div>
-    </section>
+      <div class="prog" id="prog" role="img"></div>
+      <div class="prog-text" id="progText"></div>
+      <div class="result-tabs" role="tablist" aria-label="Pair review" id="tabs"></div>
+    </div>
+    <div class="fl" id="filters" role="group" aria-label="Filter pairs"></div>
+    <div id="view"></div>
   </main>
 </div>
+<div class="toast" id="float"></div>
+<div class="visually-hidden" id="live" role="status"></div>
 <dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
-<div id="live" class="visually-hidden" role="status"></div>
+<dialog id="pal" aria-label="Commands">
+  <input id="palIn" type="text" role="combobox" aria-expanded="true" aria-controls="palList" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Pair number, filter, rule or action" aria-label="Pair number, filter, rule or action">
+  <ul id="palList" role="listbox" aria-label="Commands"></ul>
+  <div class="pal-foot">Up and Down to choose, Enter to run, Esc to close</div>
+</dialog>
 
 <script type="application/json" id="data">{"columns":["PERNAME|onmFirst","PAN|idNumber","PASSPORT|idNumber","DOB|dateVal","GENDER|attrVal","PERPHONE|phNumber","PEREMAIL|emailAddr","PERADDRESS|address1","PERADDRESS|city","PERADDRESS|postalcode"],"total_members":482310,"score_counts":[[3.0,9006],[3.5,7644],[4.0,6484],[4.5,5501],[5.0,4673],[5.5,3967],[6.0,3362],[6.5,2852],[7.0,2421],[7.5,2058],[8.0,1746],[8.5,1484],[9.0,1258],[9.5,1064],[10.0,904],[10.5,771],[11.0,650],[11.5,560],[12.0,476],[12.5,398],[13.0,344],[13.5,292],[14.0,251],[14.5,207],[15.0,182],[15.5,155],[16.0,130],[16.5,114],[17.0,94],[17.5,81],[18.0,70],[18.5,63],[19.0,48],[19.5,45],[20.0,40],[20.5,30],[21.0,31],[21.5,23]],
 "pairs":[
@@ -413,8 +426,17 @@ var PLACEHOLDERS = {
   gender: ["0", "U", "UNKNOWN", "NA"], phone: ["0000000000", "9999999999", "1234567890"],
   any: ["NA", "N/A", "NULL", "NONE", "UNKNOWN", "-", "."]
 };
-var NAME_TAGS = ["STAFF", "STF", "HUF", "CODE"];               // CODE also takes the number after it
-var NAME_TITLES = ["MR", "MRS", "MS", "DR", "SHRI", "SMT", "KUM", "M/S"];
+/* The name word lists. This is the one place to edit them: add a word or a row, nothing else changes. */
+var NAME_RULES = {
+  titles: ["MR", "MRS", "MS", "SMT", "SHRI", "SH", "KUMARI", "DR"],   // left out; KUMARI only at the front of a name
+  tags: ["STAFF", "STF", "HUF", "CODE"],                              // left out and noted; CODE also takes the number after it
+  relations: ["S/O", "D/O", "W/O", "C/O"],                            // left out together with all the text after them
+  variants: [                                                         // each row is one name
+    ["MOHD", "MD", "MOHAMMAD", "MOHAMMED", "MUHAMMAD"], ["GH", "GHULAM"], ["SK", "SHAIKH", "SHEIKH"],
+    ["BHAT", "BHATT", "BUTT"], ["KR", "KUMAR"]
+  ],
+  optional: ["DEVI", "KUMARI"]                                        // may be missing on one side, unless it is the first word
+};
 var ROLE_WORDS = [                                             // first match wins, on SEGMENT|field
   ["name", /NAME/], ["pan", /\bPAN\b|PANNO/], ["passport", /PASSPORT/], ["dob", /DOB|BIRTH/],
   ["gender", /GENDER|SEX/], ["phone", /PHONE|MOBILE|PHNUMBER/], ["email", /EMAIL/],
@@ -433,14 +455,21 @@ function isPlaceholder(role, v) {
   var c = clean(v);
   return (PLACEHOLDERS[role] || []).indexOf(role === "phone" ? c.replace(/\D/g, "").slice(-10) : c) >= 0 || PLACEHOLDERS.any.indexOf(c) >= 0;
 }
+/* The words of a name that count, and what was left out. */
 function nameParts(v) {
-  var words = clean(v).replace(/[^A-Z0-9\/ ]/g, " ").split(/\s+/).filter(Boolean), tags = [], out = [];
+  var text = clean(v), tags = [], out = [], cut = -1;
+  NAME_RULES.relations.forEach(function (r) {                  // also S / O and S/O.
+    var at = text.search(new RegExp("(^|[^A-Z0-9])" + r.split("/").join("\\s*/\\s*") + "(?![A-Z0-9])"));
+    if (at >= 0 && (cut < 0 || at < cut)) { cut = at; tags = [r + " part"]; }
+  });
+  if (cut >= 0) text = text.slice(0, cut);
+  var words = text.replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
   for (var i = 0; i < words.length; i++) {
-    if (NAME_TAGS.indexOf(words[i]) >= 0) {
-      var tag = words[i];
-      if (tag === "CODE" && /^\d+$/.test(words[i + 1] || "")) tag += " " + words[++i];
-      tags.push(tag);
-    } else if (NAME_TITLES.indexOf(words[i]) < 0) out.push(words[i]);
+    var w = words[i], optional = NAME_RULES.optional.indexOf(w) >= 0;
+    if (NAME_RULES.tags.indexOf(w) >= 0) {
+      if (w === "CODE" && /^\d+$/.test(words[i + 1] || "")) w += " " + words[++i];
+      tags.push(w);
+    } else if (NAME_RULES.titles.indexOf(w) < 0 || optional && (out.length || i === words.length - 1)) out.push(w);
   }
   return { words: out, tags: tags };
 }
@@ -455,25 +484,50 @@ function oneSlip(a, b) {
   }
   return slips + (a.length - i) + (b.length - j) <= 1;
 }
-function wordFits(a, b) { return a === b || (a.length === 1 && b[0] === a) || (b.length === 1 && a[0] === b) || oneSlip(a, b); }
+function sameVariant(a, b) { return a !== b && NAME_RULES.variants.some(function (g) { return g.indexOf(a) >= 0 && g.indexOf(b) >= 0; }); }
+var MARK_MIN_SHARED = 0.5;                                     // mark characters only when at least half of them agree
+var WORD_KINDS = [                                             // tried in this order, strongest first
+  ["same", function (a, b) { return a === b; }],
+  ["variant", sameVariant],
+  ["spelling", function (a, b) { return NAME_RULES.optional.indexOf(a) < 0 && NAME_RULES.optional.indexOf(b) < 0 && oneSlip(a, b); }],
+  ["initial", function (a, b) { return a.length !== b.length && (a.length === 1 || b.length === 1) && a[0] === b[0]; }]
+];
+function wordFits(a, b) { return WORD_KINDS.some(function (k) { return k[1](a, b); }); }
+/* An optional word counts as optional anywhere but first: in DEVI PRASAD it is the first name. */
+function isOptional(word, position) { return position > 0 && NAME_RULES.optional.indexOf(word) >= 0; }
+/* Pairs up the words of two names: [word 1, word 2, kind]. A word with no partner has "" on the other side.
+   Pairs nearest to the front are tried first, so swapping the members gives the same pairs. */
+function alignNames(a, b) {
+  var got = a.map(function () { return null; }), free = b.map(function () { return true; });
+  WORD_KINDS.forEach(function (k) {
+    for (var s = 0; s < a.length + b.length - 1; s++) for (var i = 0; i < a.length; i++) {
+      var j = s - i;
+      if (j >= 0 && j < b.length && !got[i] && free[j] && k[1](a[i], b[j])) { got[i] = [a[i], b[j], k[0]]; free[j] = false; }
+    }
+  });
+  if (!got[0] && free[0]) { got[0] = [a[0], b[0], "different"]; free[0] = false; }
+  return got.map(function (g, i) { return g || [a[i], "", isOptional(a[i], i) ? "optional" : "only"]; })
+    .concat(b.map(function (w, j) { return free[j] ? ["", w, isOptional(w, j) ? "optional" : "only"] : null; }).filter(Boolean));
+}
 function compareNames(x, y) {
-  var a = nameParts(x), b = nameParts(y), tags = a.tags.concat(b.tags);
+  var a = nameParts(x), b = nameParts(y), tags = a.tags.concat(b.tags).filter(function (t, i, all) { return all.indexOf(t) === i; });
   var huf = (a.tags.indexOf("HUF") >= 0) !== (b.tags.indexOf("HUF") >= 0);
   var tagNote = tags.length ? tags.join(", ") + " left out" : "";
   if (!a.words.length || !b.words.length) return { state: "none", note: "no name words", huf: huf, fits: false };
+  var align = alignNames(a.words, b.words), has = function (k) { return align.some(function (w) { return w[2] === k; }); };
   if (a.words.join(" ") === b.words.join(" "))
-    return { state: tags.length ? "similar" : "exact", note: tagNote, huf: huf, fits: true };
-  var small = a.words.length <= b.words.length ? a.words : b.words, big = small === a.words ? b.words : a.words, left = big.slice(), hit = 0;
-  small.forEach(function (w) {
-    for (var i = 0; i < left.length; i++) if (wordFits(w, left[i])) { left.splice(i, 1); hit++; return; }
-  });
-  if (hit === small.length && small.length > 1) {
-    var initials = small.concat(big).some(function (w) { return w.length === 1; });
-    var note = initials ? "initials match" : left.length ? "one name is shorter" : a.words.slice().sort().join() === b.words.slice().sort().join() ? "word order differs" : "spelling differs";
-    return { state: "similar", note: [note, tagNote].filter(Boolean).join("; "), huf: huf, fits: true };
+    return { state: tags.length && clean(x) !== clean(y) ? "similar" : "exact", note: clean(x) !== clean(y) ? tagNote : "", huf: huf, fits: true, align: align, tags: tags };
+  var core = function (words) { return words.filter(function (w, i) { return !isOptional(w, i); }).length; };
+  var hits = align.filter(function (w) { return ["only", "optional", "different"].indexOf(w[2]) < 0; });
+  var small = Math.min(core(a.words), core(b.words)), alone = !has("only") && !has("different") && (has("same") || has("variant"));
+  if (!has("different") && (hits.length >= 2 && hits.length >= small && (small > 1 || !has("only")) || alone)) {
+    var optional = align.filter(function (w) { return w[2] === "optional"; }).map(function (w) { return w[0] || w[1]; });
+    var note = [has("variant") && "spelling variant", has("initial") && "initials match", has("spelling") && "spelling differs", has("only") && "one name is shorter",
+      optional.length && optional.join(", ") + " optional"].filter(Boolean).slice(0, 2).join(", ") || "word order differs";
+    return { state: "similar", note: [note, tagNote].filter(Boolean).join("; "), huf: huf, fits: true, align: align, tags: tags };
   }
   var firstDiffers = !wordFits(a.words[0], b.words[0]) && b.words.indexOf(a.words[0]) < 0 && a.words.indexOf(b.words[0]) < 0;
-  return { state: "different", note: firstDiffers ? "different first name" : "different name", huf: huf, fits: false, firstDiffers: firstDiffers };
+  return { state: "different", note: firstDiffers ? "different first name" : "different name", huf: huf, fits: false, firstDiffers: firstDiffers, align: align, tags: tags };
 }
 function compareValues(role, x, y) {
   var a = clean(x), b = clean(y);
@@ -509,7 +563,7 @@ function compareValues(role, x, y) {
 function comparePair(columns, pair) {
   return columns.map(function (c, i) {
     var role = roleOf(c), r = compareValues(role, pair.members[0].values[i], pair.members[1].values[i]);
-    return { column: c, role: role, state: r.state, note: r.note, huf: r.huf, fits: r.fits, firstDiffers: r.firstDiffers };
+    return { column: c, role: role, state: r.state, note: r.note, huf: r.huf, fits: r.fits, firstDiffers: r.firstDiffers, align: r.align, tags: r.tags };
   });
 }
 /* First rule that applies decides. Reasons are in plain words and hold no values. */
@@ -560,239 +614,622 @@ function thresholds(items, counts, rule) {
   if (out.clerical) out.popNone = counts.reduce(function (s, c) { return s + (c[0] < out.clerical.at ? c[1] : 0); }, 0);
   return out;
 }
-var $ = function (id) { return document.getElementById(id); };
-var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
-var num = function (n) { return Number(n).toLocaleString("en-IN"); };
-var q = new URLSearchParams(location.search), D = JSON.parse($("data").textContent);
-var CONF = { High: 3, Medium: 2, Low: 1 }, DEC = ["Yes", "No", "Maybe"], DOT = { Yes: "d-yes", No: "d-no", Maybe: "d-maybe" };
-var STATE = { exact: ["\u2713", "Exact match"], similar: ["\u2248", "Similar"], conflict: ["\u2715", "Conflict"], none: ["\u2013", "Not evidence"], different: ["\u2260", "Different"] };
-var ROWS_DISAGREE = 7;   // mock-up only: this pair's two rows hold different values in the file
-var pairs, undoStack = [], at = 0, tab = "review", filter = { status: "All", from: "", to: "", conflict: false };
-var layout = ["memrecno", "Source", "Has more data?"].concat(D.columns).map(function (c) { return { c: c, on: true }; });
-
-function load(decided) {
-  pairs = D.pairs.map(function (p) {
-    var rows = comparePair(D.columns, p), human = p.truth;
-    if (p.n % 4 === 0 && p.score >= 8 && p.score < 13.5) human = p.truth === "Maybe" ? "No" : "Maybe";   // mock-up only: show some disagreement
-    var d = decided === "all" || p.n <= Number(decided) ? human : null;
-    if (p.n === ROWS_DISAGREE) d = null;
-    return { p: p, rows: rows, sug: suggest(rows), decision: d, saved: d, from: d ? "file" : "", conflict: rows.some(function (r) { return r.state === "conflict"; }) };
-  });
-  undoStack = []; at = 0;
+/* What-if split: what happens to the whole population, and to the reviewed pairs, for two chosen lines. */
+function zones(items, counts, clericalAt, autolinkAt) {
+  var z = ["reject", "review", "link"].map(function (k) { return { key: k, pop: 0, Yes: 0, No: 0, Maybe: 0 }; });
+  var at = function (s) { return s >= autolinkAt ? 2 : s >= clericalAt ? 1 : 0; };
+  counts.forEach(function (c) { z[at(c[0])].pop += c[1]; });
+  items.forEach(function (p) { if (p.decision) z[at(p.score)][p.decision]++; });
+  return z;
 }
-function decide(list, value, from) {
-  undoStack.push(list.map(function (x) { return [x, x.decision, x.from]; }));
-  list.forEach(function (x) { var v = typeof value === "function" ? value(x) : value; x.decision = v; x.from = v ? from : ""; });
+/* Cohen's kappa for two reviewers: agreement beyond what chance would give. list: [[a, b], ...] */
+function kappa(list) {
+  var n = list.length, same = 0, pe = 0;
+  if (!n) return { n: 0, po: null, k: null };
+  list.forEach(function (d) { if (d[0] === d[1]) same++; });
+  ["Yes", "No", "Maybe"].forEach(function (v) {
+    pe += list.filter(function (d) { return d[0] === v; }).length * list.filter(function (d) { return d[1] === v; }).length / (n * n);
+  });
+  return { n: n, po: same / n, pe: pe, k: pe === 1 ? null : (same / n - pe) / (1 - pe) };
+}
+function kappaWord(k) { return k === null ? "cannot be worked out" : k <= 0 ? "no better than chance" : k < 0.21 ? "slight" : k < 0.41 ? "fair" : k < 0.61 ? "moderate" : k < 0.81 ? "substantial" : "almost perfect"; }
+
+/* Character marks. Returns [html 1, html 2]; values are always shown exactly as in the file. */
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function paint(text, keep) {
+  var out = "", open = false;
+  for (var i = 0; i < text.length; i++) {
+    if (!keep[i] !== open) { out += open ? "</mark>" : "<mark>"; open = !open; }
+    out += esc(text[i]);
+  }
+  return out + (open ? "</mark>" : "");
+}
+function lcsKeep(a, b) {
+  var t = [], i, j, A = a.toUpperCase(), B = b.toUpperCase();
+  for (i = a.length; i >= 0; i--) { t[i] = []; for (j = b.length; j >= 0; j--) t[i][j] = i === a.length || j === b.length ? 0 : A[i] === B[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]); }
+  var ka = [], kb = []; i = j = 0;
+  while (i < a.length && j < b.length) {
+    if (A[i] === B[j]) { ka[i++] = true; kb[j++] = true; } else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++;
+  }
+  return { a: ka, b: kb, shared: a.length + b.length ? 2 * t[0][0] / (a.length + b.length) : 1 };
+}
+function sameSpot(a, b) {
+  var off = b.length - a.length, ka = [], kb = [], hit = 0;
+  for (var i = 0; i < a.length; i++) if (b[i + off] !== undefined && a[i].toUpperCase() === b[i + off].toUpperCase()) { ka[i] = kb[i + off] = true; hit++; }
+  return { a: ka, b: kb, shared: hit / Math.max(a.length, b.length, 1) };
+}
+function marks(row, x, y) {
+  x = String(x == null ? "" : x); y = String(y == null ? "" : y);
+  var plain = [esc(x), esc(y)];
+  if (row.state === "exact" || row.state === "none" || row.state === "info") return plain;
+  if (row.role === "name" && row.align) return [nameMarks(row.align, x, 0), nameMarks(row.align, y, 1)];
+  var k = ["pan", "passport", "dob", "phone"].indexOf(row.role) >= 0 ? sameSpot(x, y) : lcsKeep(x, y);
+  return k.shared < MARK_MIN_SHARED ? plain : [paint(x, k.a), paint(y, k.b)];
+}
+function nameMarks(align, text, side) {
+  var used = align.map(function () { return false; });
+  return text.split(/(\s+)/).map(function (w) {
+    var W = clean(w).replace(/[^A-Z0-9\/]/g, ""), i, g, o;
+    for (i = 0; i < align.length; i++) if (!used[i] && align[i][side] === W && W) { used[i] = true; g = align[i]; break; }
+    if (!g || g[2] === "same") return esc(w);
+    o = g[1 - side];
+    if (g[2] === "initial") return W.length === 1 ? esc(w) : esc(w[0]) + "<mark>" + esc(w.slice(1)) + "</mark>";
+    if (g[2] === "only" || g[2] === "different") return "<mark>" + esc(w) + "</mark>";
+    return paint(w, lcsKeep(w, o).a);
+  }).join("");
+}
+/* ---- State ---- */
+var $ = function (id) { return document.getElementById(id); };
+var num = function (n) { return Number(n).toLocaleString("en-IN"); };
+var plural = function (n, w) { return num(n) + " " + w + (n === 1 ? "" : "s"); };
+var pc = function (a, b) { return b ? (100 * a / b).toFixed(1) + "%" : "-"; };
+var q = new URLSearchParams(location.search), D = JSON.parse($("data").textContent), FILE = "pair_review_batch_b";
+var DECS = ["Yes", "No", "Maybe"], FROM = { file: "Already in the file", person: "Person", sug: "Accepted suggestion", rule: "Bulk rule" };
+var STATE = { exact: ["\u2713", "Exact"], similar: ["\u2248", "Similar"], conflict: ["\u2715", "Conflict"], different: ["\u2260", "Different"], none: ["\u2013", "Not evidence"], info: ["", ""] };
+var RANK = { conflict: 0, different: 1, similar: 2, exact: 3, none: 4, info: 5 };
+var KEYS = [["name", "Name"], ["pan", "PAN"], ["passport", "Passport"], ["dob", "Birth date"], ["phone", "Phone"], ["email", "Email"]];
+var NICE = { name: "Name", pan: "PAN", passport: "Passport", dob: "Birth date", gender: "Gender", phone: "Phone", email: "Email", postal: "Postal code" };
+var REMIND_AFTER = 25, PAUSE = 5 * 60000, TABLE_STEP = 40, ROWS_DISAGREE = 7;   // pair 7: mock-up only, its two rows hold different values
+var TABS = [["review", "Review"], ["table", "Table"], ["rules", "Rules"], ["suggestions", "Suggestions"], ["thresholds", "Thresholds"], ["accuracy", "Accuracy"], ["team", "Team"]];
+var INFO = ["memrecno", "Source", "Has more data?"];
+var pairs, cur, undoStack, rulesRun, tab = "review", layout, order = "file", dense = false, focusOn = false, showSug = false, auto = true;
+var filter = { status: "All", from: "", to: "", conflict: false, by: "any" }, sel = {}, tableRows = TABLE_STEP;
+var lines = null, withScoreRules = false, team = { mode: "split", n: 3, shared: 30, fix: {} };
+var draft = { value: "No", conds: [{ f: "PAN|idNumber", op: "conflict" }] };
+
+/* Mock-up only: a few names that show spelling variants and initials */
+var RENAME = { 41: ["MEENA CHANDRA VERMA", "REKHA VERMA"], 42: ["MOHD IRFAN SHAIKH", "MOHAMMED IRFAN SHEIKH"], 47: ["GH NABI BHAT STAFF", "GHULAM NABI BHATT"], 50: ["SMT SUNITA DEVI W/O RAJ KR", "SUNITA"] };
+D.pairs.forEach(function (p) {
+  var r = RENAME[p.n]; if (!r) return;
+  p.members.forEach(function (m, i) { m.values[0] = r[i]; if (p.n !== 41) m.values[6] = r[0].split(" ").slice(0, 2).join(".").toLowerCase() + p.n + "@example.com"; });
+});
+function resetLayout() { layout = INFO.concat(D.columns).map(function (c) { return { c: c, on: true }; }); }
+function load(decided) {
+  var t0 = new Date(2026, 11, 22, 10, 0, 0).getTime();
+  rulesRun = decided === "all" ? [
+    { id: 1, conds: [{ f: "PAN|idNumber", op: "conflict" }], value: "No", time: t0 + 9e5 },
+    { id: 2, conds: [{ f: "score", op: "min", v: 17 }, { f: "PAN|idNumber", op: "exact" }], value: "Yes", time: t0 + 1e6 }] : [];
+  pairs = D.pairs.map(function (p) {
+    var rows = comparePair(D.columns, p), human = p.truth, s = suggest(rows), from = "", rule = null;
+    s.why = s.why.filter(Boolean);
+    if (p.n % 4 === 0 && p.score >= 8 && p.score < 13.5) human = p.truth === "Maybe" ? "No" : "Maybe";   // mock-up only: some disagreement
+    var d = decided === "all" || p.n <= Number(decided) ? human : null;
+    if (p.n === ROWS_DISAGREE && decided !== "all") d = null;
+    var x = { p: p, rows: rows, sug: s, conflict: rows.some(function (r) { return r.state === "conflict"; }) };
+    if (d) {
+      from = p.n <= 20 && p.n !== ROWS_DISAGREE ? "file" : "person";
+      if (decided === "all" && p.n > 20) {
+        rulesRun.forEach(function (r) { if (!rule && d === r.value && matches(r.conds, x)) { from = "rule"; rule = r.id; } });
+        if (!rule && p.n % 3 === 0 && s.s === d && s.c === "High") from = "sug";
+      }
+    }
+    x.decision = x.saved = d; x.from = from; x.rule = rule;
+    x.time = d && from !== "file" ? t0 + p.n * 17000 + (p.n % 5) * 3000 : null;
+    return x;
+  });
+  undoStack = []; sel = {}; lines = null; team.fix = {};
+  cur = pairs.find(function (x) { return !x.decision && x.p.n !== ROWS_DISAGREE; }) || pairs[0];
+}
+function snap(x) { return [x, x.decision, x.from, x.rule, x.time]; }
+function decide(list, value, from, rule) {
+  undoStack.push(list.map(snap));
+  list.forEach(function (x) { var v = typeof value === "function" ? value(x) : value; x.decision = v; x.from = v ? from : ""; x.rule = v && rule ? rule : null; x.time = v ? Date.now() : null; });
+}
+function undo() {
+  var last = undoStack.pop(); if (!last) return;
+  last.forEach(function (s) { s[0].decision = s[1]; s[0].from = s[2]; s[0].rule = s[3]; s[0].time = s[4]; });
+  if (last.length === 1) cur = last[0][0];
+  toast(last.length === 1 ? "Pair " + last[0][0].p.n + " put back" : plural(last.length, "pair") + " put back"); draw();
 }
 function shown() {
   return pairs.filter(function (x) {
-    return (filter.status === "All" || (x.decision || "Undecided") === filter.status) &&
-      (filter.from === "" || x.p.score >= +filter.from) && (filter.to === "" || x.p.score <= +filter.to) && (!filter.conflict || x.conflict);
+    return (filter.status === "All" || (x.decision || "Undecided") === filter.status) && (filter.from === "" || x.p.score >= +filter.from) && (filter.to === "" || x.p.score <= +filter.to) &&
+      (!filter.conflict || x.conflict) && (filter.by === "any" || x.from === filter.by);
   });
 }
-function count(d) { return pairs.filter(function (x) { return x.decision === d; }).length; }
+function count(d) { return pairs.filter(function (x) { return (x.decision || "Undecided") === d; }).length; }
 function changed() { return pairs.filter(function (x) { return x.decision !== x.saved; }).length; }
+function speed() {   // pairs per hour over the last 20 single decisions; pauses over 5 minutes are left out
+  var t = pairs.filter(function (x) { return x.from === "person" && x.time; }).map(function (x) { return x.time; }).sort(), gaps = [];
+  for (var i = 1; i < t.length; i++) if (t[i] - t[i - 1] <= PAUSE) gaps.push(t[i] - t[i - 1]);
+  gaps = gaps.slice(-20);
+  return gaps.length < 4 ? null : Math.round(3600000 * gaps.length / Math.max(1, gaps.reduce(function (a, b) { return a + b; })));
+}
 
+/* ---- Small pieces of HTML ---- */
+function nice(c) { var r = roleOf(c); return NICE[r] || (r === "address" ? "Address " + (c.match(/\d+/) || [""])[0] : /\|/.test(c) ? c.split("|")[1].charAt(0).toUpperCase() + c.split("|")[1].slice(1) : c); }
+function evid(s, word) { return '<span class="ev ev-' + s + '"><i aria-hidden="true">' + STATE[s][0] + "</i>" + (word || STATE[s][1]) + "</span>"; }
+function dec(d, text) { return '<span class="dec-t"><span class="dec dec-' + (d || "none") + '" aria-hidden="true">' + (d ? d[0] : "") + "</span>" + (text === undefined ? d || "Undecided" : text) + "</span>"; }
+function btn(act, text, more, cls) { return '<button type="button" class="button ' + (cls || "button-secondary") + ' button-small" data-do="' + act + '" ' + (more || "") + ">" + text + "</button>"; }
+function tgl(act, text, on, more) { return '<button type="button" class="tgl" data-do="' + act + '" aria-pressed="' + !!on + '" ' + (more || "") + ">" + text + "</button>"; }
+function group(act, list, now, label) { return '<div class="tg" role="group" aria-label="' + label + '">' + list.map(function (o) { return '<button type="button" data-do="' + act + '" data-v="' + o[0] + '" aria-pressed="' + (o[0] === now) + '">' + o[1] + "</button>"; }).join("") + "</div>"; }
+function options(list, now) { return list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === now ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join(""); }
+function clock(t) { return t ? new Date(t).toTimeString().slice(0, 5) : ""; }
+function row(x, role) { return x.rows.find(function (r) { return r.role === role; }) || { state: "none", note: "" }; }
+
+/* ---- Header, filters, toast ---- */
 function drawHead() {
-  var c = { Yes: count("Yes"), No: count("No"), Maybe: count("Maybe") }, done = c.Yes + c.No + c.Maybe, n = changed();
+  var done = pairs.length - count("Undecided"), n = changed(), v = speed(), left = pairs.length - done;
   $("fileMeta").textContent = num(pairs.length) + " pairs \u00b7 scores 3.0 to 21.5 \u00b7 " + num(D.total_members) + " members in total";
-  $("dirty").textContent = n ? n + " unsaved change" + (n === 1 ? "" : "s") : "All changes saved";
-  $("dirty").classList.toggle("pr-dirty", n > 0);
-  $("save").disabled = !n; $("undo").disabled = !undoStack.length;
-  $("bar").innerHTML = ["Yes", "Maybe", "No"].filter(function (d) { return c[d]; }).map(function (d) { return '<i class="' + DOT[d] + '" style="flex:' + c[d] + '"></i>'; }).join("") + '<i style="flex:' + (pairs.length - done) + '"></i>';
-  $("bar").setAttribute("aria-label", done + " of " + pairs.length + " pairs decided");
-  $("counts").innerHTML = "<strong>" + done + " of " + pairs.length + " decided (" + Math.round(100 * done / pairs.length) + "%)</strong>" +
-    ["Yes", "Maybe", "No"].map(function (d) { return '<span><i class="dot ' + DOT[d] + '"></i>' + d + " " + c[d] + "</span>"; }).join("") + '<span><i class="dot"></i>Undecided ' + (pairs.length - done) + "</span>";
-  var x = pairs[ROWS_DISAGREE - 1]; $("rowsNotice").hidden = !!x.decision;
-  $("rowsNoticeText").textContent = "Pair " + ROWS_DISAGREE + ' has "Yes" on one row and "No" on the other. It counts as undecided, and stays as it is in the file until you decide it.';
+  $("dirty").textContent = n >= REMIND_AFTER ? num(n) + " unsaved changes. Time to save." : n ? plural(n, "unsaved change") : "All changes saved";
+  $("dirty").classList.toggle("dirty", n > 0); $("saveBtn").disabled = !n; $("undoBtn").disabled = !undoStack.length;
+  $("prog").innerHTML = DECS.concat("Undecided").map(function (d) { return count(d) ? '<i class="' + d + '" style="flex:' + count(d) + '"></i>' : ""; }).join("");
+  $("prog").setAttribute("aria-label", done + " of " + pairs.length + " pairs decided");
+  $("progText").innerHTML = "<strong>" + done + " of " + pairs.length + " decided (" + Math.round(100 * done / pairs.length) + "%)</strong>" + DECS.map(function (d) { return dec(d, d + " " + count(d)); }).join("") +
+    '<span class="grow"></span><span>' + (!left ? "All pairs decided" : v ? "About " + num(v) + " pairs an hour \u00b7 " + (left / v < 1 / 60 ? "under a minute" : left / v < 1 ? Math.round(60 * left / v) + " min" : (left / v).toFixed(1) + " hours") + " left" : "Speed shows after 5 decisions") + "</span>";
+  $("tabs").innerHTML = TABS.map(function (t) { return '<button class="result-tab' + (t[0] === tab ? " active" : "") + '" role="tab" aria-selected="' + (t[0] === tab) + '" data-go="' + t[0] + '" type="button">' + t[1] + "</button>"; }).join("");
 }
-function pretty(c) {
-  var f = c.split("|"); if (f.length < 2) return { t: c, s: "" };
-  var names = { "PERNAME|onmFirst": "Name", "PAN|idNumber": "PAN", "PASSPORT|idNumber": "Passport", "DOB|dateVal": "Birth date", "GENDER|attrVal": "Gender", "PERPHONE|phNumber": "Phone", "PEREMAIL|emailAddr": "Email", "PERADDRESS|address1": "Address", "PERADDRESS|city": "City", "PERADDRESS|postalcode": "Postal code" };
-  return { t: names[c] || f[1], s: c };
+function makeFilters() {   // built once, then only updated, so a click is never lost while a number box closes
+  $("filters").innerHTML = '<div class="tg" role="group" aria-label="Decision">' + ["All", "Undecided"].concat(DECS).map(function (s) { return '<button type="button" data-do="status" data-v="' + s + '">' + s + ' <span class="n"></span></button>'; }).join("") + "</div>" +
+    '<label>Score <input class="in" type="number" step="0.5" id="fFrom" placeholder="from" aria-label="Score from"></label><label>to <input class="in" type="number" step="0.5" id="fTo" placeholder="to" aria-label="Score to"></label>' +
+    '<button type="button" class="tgl" data-do="conflict" id="fConflict">Has a conflict</button>' +
+    '<label>Decided by <select id="fBy">' + options([["any", "anyone"], ["person", "a person"], ["sug", "accepted suggestion"], ["rule", "a rule"], ["file", "already in the file"]], "any") + '</select></label><span class="grow"></span><span class="muted n" id="fShown"></span>' + btn("clearFilter", "Clear filters", 'id="fClear"', "ghost");
+  $("fFrom").onchange = $("fTo").onchange = function () { filter.from = $("fFrom").value; filter.to = $("fTo").value; filterChanged(); };
+  $("fBy").onchange = function () { filter.by = this.value; filterChanged(); };
 }
-function drawPair() {
-  var list = shown(), box = $("pairArea");
-  if (!list.length) { box.innerHTML = '<div class="empty">No pairs match these filters. <button class="button button-secondary button-small" type="button" data-act="clear">Clear filters</button></div>'; return; }
-  at = Math.max(0, Math.min(at, list.length - 1));
-  var x = list[at], p = x.p, filtered = list.length !== pairs.length;
-  var cell = function (v) { return v === "" ? '<div class="pr-val blank" role="cell">(blank)</div>' : '<div class="pr-val" role="cell">' + esc(v) + "</div>"; };
-  var rows = layout.filter(function (l) { return l.on; }).map(function (l) {
-    var i = D.columns.indexOf(l.c), t = pretty(l.c), head = '<div class="pr-label" role="rowheader">' + esc(t.t) + (t.s ? "<small>" + esc(t.s) + "</small>" : "") + "</div>";
-    if (i < 0) { var k = { memrecno: "memrecno", Source: "source", "Has more data?": "more" }[l.c]; return '<div class="pr-row" role="row">' + head + cell(p.members[0][k]) + cell(p.members[1][k]) + '<div class="pr-cmp" role="cell"></div></div>'; }
-    var r = x.rows[i], s = STATE[r.state];
-    return '<div class="pr-row st-' + r.state + '" role="row">' + head + cell(p.members[0].values[i]) + cell(p.members[1].values[i]) + '<div class="pr-cmp" role="cell"><b data-icon="' + s[0] + '">' + s[1] + "</b>" + (r.note ? "<small>" + esc(r.note) + "</small>" : "") + "</div></div>";
-  }).join("");
-  var d = x.decision;
-  box.innerHTML = '<div class="pr-pairbar"><h2>Pair ' + p.n + " of " + pairs.length + '</h2><span class="facts">Score ' + p.score.toFixed(1) + (filtered ? " \u00b7 " + (at + 1) + " of " + list.length + " shown" : "") + '</span><span class="pill" aria-label="Match status">' + (d ? '<i class="dot ' + DOT[d] + '"></i>' : "") + (d || "Undecided") + (d && x.decision !== x.saved ? " (not saved)" : "") + "</span>" +
-    '<div class="nav"><label class="inline helper-text">Go to pair <input type="number" id="jump" min="1" max="' + pairs.length + '" style="width:64px;min-height:28px;padding:0 6px;border:1px solid var(--input-border);border-radius:var(--radius);background:var(--surface);color:var(--text)"></label><button class="button button-secondary button-small" type="button" data-act="prev"' + (at ? "" : " disabled") + '>&larr; Previous</button><button class="button button-secondary button-small" type="button" data-act="next"' + (at < list.length - 1 ? "" : " disabled") + ">Next &rarr;</button></div></div>" +
-    '<div class="pr-grid" role="table" aria-label="Pair ' + p.n + ', member 1 and member 2"><div class="pr-row head" role="row"><div role="columnheader">Label</div><div role="columnheader">Member 1</div><div role="columnheader">Member 2</div><div role="columnheader">Comparison</div></div>' + rows + "</div>" +
-    ($("showSuggest").checked ? '<div class="pr-suggest"><span class="pill"><i class="dot ' + DOT[x.sug.s] + '"></i>Suggested: ' + x.sug.s + "</span><span>" + x.sug.c + " confidence. " + esc(x.sug.why.filter(Boolean).join("; ")) + '.</span><button class="button button-secondary button-small" type="button" data-act="accept">Accept</button></div>' : "") +
-    '<div class="pr-decide">' + [["Yes", "Y"], ["No", "N"], ["Maybe", "M"]].map(function (o) { return '<button class="button button-secondary choice" type="button" data-decide="' + o[0] + '" aria-pressed="' + (d === o[0]) + '"><i class="dot ' + DOT[o[0]] + '"></i>' + o[0] + " <kbd>" + o[1] + "</kbd></button>"; }).join("") +
-    '<button class="button button-secondary button-small" type="button" data-decide=""' + (d ? "" : " disabled") + '>Clear</button><span class="grow"></span><label><input type="checkbox" id="auto"' + (auto ? " checked" : "") + "> Go to the next pair after deciding</label></div>";
+function filterChanged() { sel = {}; tableRows = TABLE_STEP; draw(); }
+function drawFilters() {
+  $("filters").querySelectorAll("[data-do=status]").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.v === filter.status); b.querySelector(".n").textContent = b.dataset.v === "All" ? pairs.length : count(b.dataset.v); });
+  $("fConflict").setAttribute("aria-pressed", filter.conflict); $("fBy").value = filter.by; $("fFrom").value = filter.from; $("fTo").value = filter.to;
+  var any = filter.status !== "All" || filter.from !== "" || filter.to !== "" || filter.conflict || filter.by !== "any";
+  $("fShown").textContent = any ? plural(shown().length, "pair") + " shown" : ""; $("fClear").hidden = !any;
 }
-var auto = true;
-function setDecision(v, from) {
-  var list = shown(), x = list[at]; if (!x) return;
-  if (x.decision !== v) decide([x], v, from || "reviewer");
-  $("live").textContent = "Pair " + x.p.n + ": " + (v || "Undecided");
-  var still = shown().indexOf(x) >= 0;           // a filtered list may drop the pair just decided
-  if (v && auto && still) at++;
-  draw();
+var toastNow = null, toastTimer;
+function toast(text, canUndo) { toastNow = { text: text, undo: canUndo }; $("live").textContent = text; startToast(); }
+function startToast() { clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastNow = null; drawToast(); }, 6000); }
+function drawToast() {
+  var html = toastNow ? "<span>" + esc(toastNow.text) + "</span>" + (toastNow.undo ? btn("undo", "Undo") : "") : "", dock = $("dock");
+  if (dock) dock.innerHTML = html;
+  $("float").innerHTML = dock ? "" : html;
 }
-function drawAssist() {
-  var want = $("sugFilter").value, order = { Yes: 0, No: 1, Maybe: 2 };
-  var list = pairs.filter(function (x) { return !x.decision && (!want || x.sug.s === want); }).sort(function (a, b) { return CONF[b.sug.c] - CONF[a.sug.c] || order[a.sug.s] - order[b.sug.s] || b.p.score - a.p.score; });
-  $("sugRows").innerHTML = list.slice(0, 25).map(function (x) {
-    return '<tr><td><button class="button button-secondary button-small" type="button" data-open="' + x.p.n + '">Pair ' + x.p.n + '</button></td><td><span class="pill"><i class="dot ' + DOT[x.sug.s] + '"></i>' + x.sug.s + "</span></td><td>" + x.sug.c + '</td><td class="num">' + x.p.score.toFixed(1) + '</td><td class="why">' + esc(x.sug.why.filter(Boolean).join("; ")) + '</td><td class="act"><button class="button button-secondary button-small" type="button" data-acc="' + x.p.n + '">Accept ' + x.sug.s + '</button> <select data-over="' + x.p.n + '" aria-label="Decide pair ' + x.p.n + ' differently"><option value="">Other...</option>' + DEC.filter(function (d) { return d !== x.sug.s; }).map(function (d) { return "<option>" + d + "</option>"; }).join("") + "</select></td></tr>";
-  }).join("") || '<tr><td colspan="6" class="why">No undecided pairs' + (want ? " with this suggestion" : "") + ".</td></tr>";
-  $("sugMore").textContent = list.length > 25 ? "First 25 of " + list.length + " shown, most confident first." : "";
-  var n = bulk().length; $("bulkGo").textContent = "Accept " + n + " pair" + (n === 1 ? "" : "s"); $("bulkGo").disabled = !n;
-}
-function bulk() { return pairs.filter(function (x) { return !x.decision && x.sug.s === $("bulkWhat").value && CONF[x.sug.c] >= CONF[$("bulkConf").value]; }); }
+["mouseover", "focusin"].forEach(function (e) { document.addEventListener(e, function (ev) { if (ev.target.closest && ev.target.closest(".toast") && toastNow) clearTimeout(toastTimer); }); });
+["mouseout", "focusout"].forEach(function (e) { document.addEventListener(e, function (ev) { if (ev.target.closest && ev.target.closest(".toast") && toastNow) startToast(); }); });
 
-function drawThresholds() {
-  var rule = { autolinkYes: +$("ruleYes").value || 95, clericalNo: +$("ruleNo").value || 95, minimum: +$("ruleMin").value || 1 };
-  var items = pairs.map(function (x) { return { score: x.p.score, decision: x.decision }; }), t = thresholds(items, D.score_counts, rule), pct = function (v) { return (Math.floor(v * 10) / 10) + "%"; };
-  var tile = function (k, v, f) { return '<div class="tile"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="f">' + f + "</div></div>"; };
-  var a = t.autolink, c = t.clerical, none = "No score meets the rule yet";
-  $("tiles").innerHTML = tile("Clerical review from", c ? c.at.toFixed(1) : "\u2013", c ? c.hit + " of " + c.n + " reviewed pairs below it are No (" + pct(c.pct) + "; " + pct(c.weighted) + " weighted by Score Counts)." : none + ": no score has " + rule.minimum + " reviewed pairs below it with " + rule.clericalNo + "% No.") +
-    tile("Autolink from", a ? a.at.toFixed(1) : "\u2013", a ? a.hit + " of " + a.n + " reviewed pairs at or above it are Yes (" + pct(a.pct) + "; " + pct(a.weighted) + " weighted). From " + a.at.toFixed(1) + " to under " + (a.at + 1).toFixed(1) + ": " + a.near.hit + " of " + a.near.n + "." : none + ": no score has " + rule.minimum + " reviewed pairs at or above it with " + rule.autolinkYes + "% Yes.") +
-    (a && c && !t.overlap ? tile("Pairs left for clerical review", num(t.total - t.popLink - t.popNone), "of " + num(t.total) + " in Score Counts. " + num(t.popLink) + " would autolink and " + num(t.popNone) + " fall below review.") : tile("Pairs left for clerical review", "\u2013", t.overlap ? "The two thresholds cross. Raise the percentages or review more pairs near them." : "Needs both thresholds."));
-  var sug = pairs.filter(function (x) { return x.from === "suggestion"; }).length;
-  $("thrNote").textContent = "Based on " + t.reviewed + " reviewed pairs; " + t.undecided + " undecided left out." + (sug ? " " + sug + " decisions are accepted suggestions: they show what the rules think, not what a reviewer saw." : "");
-  // Chart: one column per whole score
-  var lo = 3, hi = 22, bands = []; for (var s = lo; s < hi; s++) { var l = pairs.filter(function (x) { return x.p.score >= s && x.p.score < s + 1; }), k = function (d) { return l.filter(function (x) { return x.decision === d; }).length; }; bands.push({ s: s, Yes: k("Yes"), Maybe: k("Maybe"), No: k("No"), u: k(null), pop: D.score_counts.reduce(function (z, r) { return z + (r[0] >= s && r[0] < s + 1 ? r[1] : 0); }, 0) }); }
-  var narrow = $("chart").clientWidth < 520, W = narrow ? 340 : 860, H = narrow ? 230 : 260, L = 28, B = 34, T = 34, max = Math.max(5, Math.max.apply(null, bands.map(function (b) { return b.Yes + b.Maybe + b.No; }))), top = Math.ceil(max / 5) * 5;
-  var step = (W - L - 6) / bands.length, y = function (v) { return T + (H - T - B) * (1 - v / top); }, X = function (v) { return L + (v - lo) * step; }, bw = Math.min(24, step - 4), g = "";
-  for (var v = 0; v <= top; v += 5) g += '<line x1="' + L + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--border)"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + v + "</text>";
-  bands.forEach(function (b, i) {
-    var x0 = X(b.s) + (step - bw) / 2, base = 0, last = ["No", "Maybe", "Yes"].filter(function (d) { return b[d]; }).pop();
-    ["No", "Maybe", "Yes"].forEach(function (d) {
-      if (!b[d]) return; var y1 = y(base), y2 = y(base + b[d]), gap = base ? 2 : 0, h = y1 - y2 - gap, r = d === last ? Math.min(4, h) : 0; base += b[d];
-      g += '<path fill="var(--d-' + d.toLowerCase() + ')" d="M' + x0 + " " + (y2 + h) + "V" + (y2 + r) + "Q" + x0 + " " + y2 + " " + (x0 + r) + " " + y2 + "H" + (x0 + bw - r) + "Q" + (x0 + bw) + " " + y2 + " " + (x0 + bw) + " " + (y2 + r) + "V" + (y2 + h) + 'Z"/>';
-    });
-    if (!narrow || i % 3 === 0) g += '<text x="' + (X(b.s) + step / 2) + '" y="' + (H - B + 16) + '" text-anchor="middle">' + b.s + "</text>";
+/* ---- Screens ---- */
+var VIEW = {};
+VIEW.open = function () {
+  return '<div class="page-heading"><div><h1>Pair review</h1><p>Decide which candidate pairs are the same person, and work out the match thresholds.</p></div></div>' +
+    '<div class="box"><label class="dropzone" tabindex="0" data-do="openFile"><span class="upload-symbol">&uarr;</span><strong>Drop a pair file here, or <span>browse files</span></strong><span class="dropzone-subtitle">Excel 97-2003 (.xls) from MDM, with the sheets "Sample Pairs" and "Score Counts"</span></label><p class="muted" style="margin:var(--sp-3) 0 0;font-size:var(--fs-sm)">Continuing an earlier review? Drop its review report together with the .xls. Only the pair numbers and who decided are read from it. It never changes a decision.</p></div>' +
+    '<div class="two"><div class="box"><h2>What stays true</h2><ul class="list"><li><span class="txt">The file is read in this browser. It is never uploaded.</span></li><li><span class="txt">Only the Same? column can change. Every other cell and both sheets stay as they are.</span></li><li><span class="txt">Nothing from the file is kept in the browser. Close without saving and the decisions are gone.</span></li></ul></div>' +
+    '<div class="box"><h2>If a file cannot be opened</h2><ul class="list"><li><span class="txt"><strong>Saved as .xlsx or .csv.</strong> MDM accepts only .xls. Open the file MDM exported.</span></li><li><span class="txt"><strong>Sheet "Score Counts" is missing.</strong> This is not a pair file, or the sheet was deleted.</span></li><li><span class="txt"><strong>Pair 7 has one row.</strong> Each pair needs two rows. Export the batch again.</span></li></ul></div></div>';
+};
+function gridRows(x) {
+  var map = {}; x.rows.forEach(function (r) { map[r.column] = r; });
+  var m = x.p.members, list = layout.filter(function (l) { return l.on; }).map(function (l) {
+    var k = INFO.indexOf(l.c);
+    if (k >= 0) { var f = ["memrecno", "source", "more"][k]; return { column: l.c, state: "info", note: "", v: [m[0][f], m[1][f]] }; }
+    var r = map[l.c], i = D.columns.indexOf(l.c);
+    return { column: l.c, role: r.role, state: r.state, note: r.note, align: r.align, tags: r.tags, v: [m[0].values[i], m[1].values[i]] };
   });
-  g += '<text x="' + (L + (W - L) / 2) + '" y="' + (H - 3) + '" text-anchor="middle">Score (each column is one point wide)</text>';
-  [[c, "Clerical", "end"], [a, "Autolink", "start"]].forEach(function (r) { if (r[0]) g += '<line x1="' + X(r[0].at) + '" x2="' + X(r[0].at) + '" y1="' + (T - 12) + '" y2="' + (H - B) + '" stroke="var(--text-2)" stroke-width="1.5" stroke-dasharray="6 4"/><text class="ref" x="' + (X(r[0].at) + (r[2] === "end" ? -5 : 5)) + '" y="' + (T - 16) + '" text-anchor="' + (r[2] === "end" && X(r[0].at) > 90 ? "end" : "start") + '">' + r[1] + " " + r[0].at.toFixed(1) + "</text>"; });
-  bands.forEach(function (b, i) { g += '<rect class="hit" tabindex="0" data-band="' + i + '" x="' + X(b.s) + '" y="' + T + '" width="' + step + '" height="' + (H - T - B) + '" aria-label="Score ' + b.s + " to " + (b.s + 1) + ": Yes " + b.Yes + ", Maybe " + b.Maybe + ", No " + b.No + '"/>'; });
-  $("chart").innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="group" aria-label="Reviewed pairs by score">' + g + '</svg><div class="tip" hidden></div>';
-  var tip = $("chart").querySelector(".tip");
-  $("chart").querySelectorAll(".hit").forEach(function (h) {
-    var on = function () { var b = bands[h.dataset.band], box = $("chart").getBoundingClientRect(), r = h.getBoundingClientRect(); tip.textContent = "Score " + b.s + " to under " + (b.s + 1) + "\nYes " + b.Yes + " \u00b7 Maybe " + b.Maybe + " \u00b7 No " + b.No + "\nUndecided " + b.u + "\nIn Score Counts " + num(b.pop); tip.hidden = false; tip.style.left = Math.min(Math.max(0, r.left - box.left + r.width + 6), box.width - tip.offsetWidth) + "px"; tip.style.top = "30px"; }, off = function () { tip.hidden = true; };
-    h.addEventListener("mouseenter", on); h.addEventListener("focus", on); h.addEventListener("mouseleave", off); h.addEventListener("blur", off);
+  if (order === "file") { var all = INFO.concat(D.columns); list.sort(function (a, b) { return all.indexOf(a.column) - all.indexOf(b.column); }); }
+  if (order === "diff") list = list.map(function (r, i) { return [r, i]; }).sort(function (a, b) { return RANK[a[0].state] - RANK[b[0].state] || a[1] - b[1]; }).map(function (r) { return r[0]; });
+  return list;
+}
+function wordLine(r) {
+  if (!r.align || r.state === "exact") return "";
+  var out = r.align.filter(function (w) { return w[2] !== "same"; }).map(function (w) {
+    return w[2] === "only" ? "<span><b>" + esc(w[0] || w[1]) + "</b> only in member " + (w[0] ? 1 : 2) + "</span>" : "<span><b>" + esc(w[0]) + (w[2] === "different" ? " \u2260 " : " = ") + esc(w[1]) + "</b> " + { variant: "spelling variant", spelling: "one letter differs", initial: "initial", different: "different word" }[w[2]] + "</span>";
   });
-  $("bandRows").innerHTML = bands.map(function (b) { return "<tr><td>" + b.s + " to under " + (b.s + 1) + '</td><td class="num">' + b.Yes + '</td><td class="num">' + b.Maybe + '</td><td class="num">' + b.No + '</td><td class="num">' + b.u + '</td><td class="num">' + num(b.pop) + "</td></tr>"; }).join("");
+  if (r.tags && r.tags.length) out.push("<span><b>" + esc(r.tags.join(", ")) + "</b> left out</span>");
+  return out.length ? '<div class="words" role="cell">' + out.join("") + "</div>" : "";
 }
-function drawAccuracy() {
-  var done = pairs.filter(function (x) { return x.decision && x.from !== "suggestion"; }), ok = function (l) { return l.filter(function (x) { return x.sug.s === x.decision; }).length; };
-  var tile = function (k, l) { return '<div class="tile"><div class="k">' + k + '</div><div class="v">' + (l.length ? Math.floor(100 * ok(l) / l.length) + "%" : "\u2013") + '</div><div class="f">' + ok(l) + " of " + l.length + " decided pairs agree</div></div>"; };
-  var by = function (c) { return done.filter(function (x) { return x.sug.c === c; }); };
-  $("accTiles").innerHTML = tile("All suggestions", done) + tile("High confidence", by("High")) + tile("Medium and Low confidence", by("Medium").concat(by("Low")));
-  $("accRows").innerHTML = ["Yes", "Maybe", "No"].map(function (s) { return '<tr><td><i class="dot ' + DOT[s] + '"></i>' + s + "</td>" + ["Yes", "Maybe", "No"].map(function (d) { return '<td class="num' + (s === d ? " same" : "") + '">' + done.filter(function (x) { return x.sug.s === s && x.decision === d; }).length + "</td>"; }).join("") + "</tr>"; }).join("");
+VIEW.review = function () {
+  var list = shown(), i;
+  if (!list.length) return '<div class="box"><h2>No pairs match these filters</h2><p>Change or clear the filters to see pairs again.</p>' + btn("clearFilter", "Clear filters") + "</div>";
+  if (list.indexOf(cur) < 0) cur = list[0];
+  i = list.indexOf(cur);
+  var x = cur, p = x.p, cell = function (r, k, html) { return '<div class="gv' + (String(r.v[k]).trim() ? "" : " blank") + '" role="cell" data-m="' + (k + 1) + '">' + (String(r.v[k]).trim() ? html : "blank") + "</div>"; };
+  return '<article class="pc' + (dense ? " compact" : "") + '" aria-label="Pair ' + p.n + '"><div class="pc-top"><h2>Pair ' + p.n + "<small>" + (i + 1) + " of " + list.length + (list.length < pairs.length ? " shown" : "") + "</small></h2>" +
+    '<span class="fact">Score<b>' + p.score.toFixed(1) + '</b></span><span class="fact">Decision<b>' + dec(x.decision) + "</b></span>" +
+    (x.decision ? '<span class="fact hide-s">Decided by<b style="font-size:var(--fs-sm);line-height:24px">' + FROM[x.from] + (x.time ? ", " + clock(x.time) : "") + "</b></span>" : "") + '<span class="grow"></span>' +
+    '<div class="row tools"><label class="muted" style="font-size:var(--fs-sm)">Order <select id="order">' + options([["file", "As in the file"], ["mine", "My order"], ["diff", "Differences first"]], order) + "</select></label>" +
+    group("density", [["", "Comfortable"], ["1", "Compact"]], dense ? "1" : "", "Row spacing") + btn("labels", "Labels") + tgl("sug", "Suggestion", showSug) + tgl("focus", "Focus <kbd class=\"hide-s\">F</kbd>", focusOn) + "</div></div>" +
+    '<div class="chips" role="group" aria-label="Key fields">' + KEYS.map(function (k) { var r = row(x, k[0]); return '<span class="chip c-' + r.state + '">' + k[1] + " " + evid(r.state) + "</span>"; }).join("") + "</div>" +
+    (p.n === ROWS_DISAGREE && !x.decision ? '<p class="note">The two rows of this pair hold different Same? values in the file (Yes and No), so it is shown as undecided. Your decision is written to both rows.</p>' : "") +
+    (showSug ? '<div class="sug"><strong>Suggestion</strong>' + dec(x.sug.s) + '<span class="muted">' + x.sug.c + ' confidence</span><span style="flex:1 1 240px">' + esc(x.sug.why.join("; ")) + "</span>" + (x.decision === x.sug.s ? '<span class="muted">Same as your decision</span>' : btn("accept", "Accept")) + "</div>" : "") +
+    '<div class="grid" role="table" aria-label="Values of both members, read-only"><div class="gr gr-h" role="row"><div role="columnheader">Attribute</div><div role="columnheader">Member 1</div><div role="columnheader">Member 2</div><div role="columnheader">Comparison</div></div>' +
+    gridRows(x).map(function (r) {
+      var h = marks(r, r.v[0], r.v[1]);
+      return '<div class="gr g-' + r.state + " m-" + r.state + '" role="row"><div class="gl" role="rowheader">' + esc(nice(r.column)) + (r.state === "info" ? "" : "<small>" + esc(r.column) + "</small>") + "</div>" + cell(r, 0, h[0]) + cell(r, 1, h[1]) +
+        '<div class="gc" role="cell">' + (r.state === "info" ? "" : evid(r.state) + (r.note ? "<small>" + esc(r.note) + "</small>" : "")) + "</div>" + wordLine(r) + "</div>";
+    }).join("") + "</div>" +
+    '<div class="db"><button type="button" class="button button-secondary" data-do="step" data-v="-1"' + (i ? "" : " disabled") + ' aria-label="Previous pair">&larr;</button>' +
+    DECS.map(function (d) { return '<button type="button" class="button button-secondary d d-' + d + '" data-do="dec" data-v="' + d + '" aria-pressed="' + (x.decision === d) + '">' + d + " <kbd>" + d[0] + "</kbd></button>"; }).join("") +
+    '<button type="button" class="button ghost d" data-do="dec" data-v=""' + (x.decision ? "" : " disabled") + ">Clear <kbd>U</kbd></button>" +
+    '<button type="button" class="button button-secondary" data-do="step" data-v="1"' + (i < list.length - 1 ? "" : " disabled") + ' aria-label="Next pair">&rarr;</button>' +
+    '<label class="lbl muted" style="font-size:var(--fs-sm)"><input type="checkbox" id="auto"' + (auto ? " checked" : "") + '> Go to next</label><div class="toast" id="dock"></div></div></article>';
+};
+function setDecision(v) {
+  if (tab !== "review" || !shown().length) return;
+  var list = shown(), i = list.indexOf(cur), was = cur, next = list[i + 1];
+  if (v === null && !cur.decision) return;
+  decide([cur], v, "person");
+  if (auto && v && next) cur = next;
+  toast("Pair " + was.p.n + (v ? " marked " + v : " cleared"), true); draw();
 }
-function draw() {
-  drawHead();
-  document.querySelectorAll("[role=tab]").forEach(function (b) { var on = b.dataset.tab === tab; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
-  document.querySelectorAll("[data-view]").forEach(function (v) { v.hidden = v.dataset.view !== tab; });
-  if (tab === "review") drawPair(); if (tab === "assisted") drawAssist(); if (tab === "thresholds") drawThresholds(); if (tab === "accuracy") drawAccuracy();
+function step(n) { var l = shown(), i = l.indexOf(cur) + n; if (l[i]) { cur = l[i]; draw(); } }
+function goTo(n) { var x = pairs[n - 1]; if (!x) return; if (shown().indexOf(x) < 0) clearFilter(); cur = x; tab = "review"; draw(); }
+function clearFilter() { filter = { status: "All", from: "", to: "", conflict: false, by: "any" }; sel = {}; }
+
+function picked() { return shown().filter(function (x) { return sel[x.p.n]; }); }
+VIEW.table = function () {
+  var list = shown(), n = picked().length;
+  return '<div class="actbar"><label><input type="checkbox" id="selAll"' + (n && n === list.length ? " checked" : "") + (list.length ? "" : " disabled") + "> Select all " + plural(list.length, "pair") + (list.length < pairs.length ? " in this filter" : "") + "</label>" +
+    (n ? "<strong>" + plural(n, "pair") + " selected</strong>" + DECS.map(function (d) { return btn("mark", dec(d, "Mark " + d), 'data-v="' + d + '"'); }).join("") + btn("unselect", "Clear selection", "", "ghost") : '<span class="muted hide-s">Tick pairs to decide several at once.</span>') +
+    '<span class="grow"></span>' + btn("report", "Review report") + '</div><div class="table-wrap"><table class="pt"><thead><tr><th><span class="visually-hidden">Select</span></th><th class="num">Pair</th><th class="num">Score</th><th>Names</th><th>PAN</th><th>Passport</th><th>Birth date</th><th>Phone</th><th>Email</th><th>Decision</th><th>Decided by</th></tr></thead><tbody>' +
+    list.slice(0, tableRows).map(function (x) {
+      var nm = row(x, "name"), h = marks(nm, x.p.members[0].values[0], x.p.members[1].values[0]);
+      return '<tr class="' + (sel[x.p.n] ? "sel" : "") + '"><td><input type="checkbox" data-sel="' + x.p.n + '" aria-label="Select pair ' + x.p.n + '"' + (sel[x.p.n] ? " checked" : "") + '></td><td class="num" data-l="Pair"><button type="button" class="link" data-do="goto" data-v="' + x.p.n + '">' + x.p.n + '</button></td><td class="num" data-l="Score">' + x.p.score.toFixed(1) + '</td><td class="nm"><div>' + h[0] + "</div><div>" + h[1] + "</div></td>" +
+        [["pan", "PAN"], ["passport", "Passport"], ["dob", "Birth date"], ["phone", "Phone"], ["email", "Email"]].map(function (k) { var s = row(x, k[0]).state; return '<td data-l="' + k[1] + '" data-e="' + s + '">' + (s === "none" ? '<span class="ev ev-none"><i aria-hidden="true">\u2013</i><span class="visually-hidden">Not evidence</span></span>' : evid(s)) + "</td>"; }).join("") +
+        "<td>" + dec(x.decision) + '</td><td class="muted">' + (x.from ? { file: "In the file", person: "Person", sug: "Suggestion", rule: "Rule" }[x.from] : "") + "</td></tr>";
+    }).join("") + (list.length ? "" : '<tr><td colspan="11">No pairs match these filters.</td></tr>') + "</tbody></table></div>" +
+    (list.length > tableRows ? '<p style="margin:var(--sp-3) 0">' + btn("more", "Show " + Math.min(TABLE_STEP, list.length - tableRows) + " more") + ' <span class="muted" style="font-size:var(--fs-sm)">' + tableRows + " of " + list.length + " shown. Select all covers every pair in the filter, not only these.</span></p>" : "");
+};
+function markPicked(v) {
+  var list = picked(), open = list.filter(function (x) { return !x.decision; }), run = function (l) { return function () { decide(l, v, "person"); sel = {}; toast(plural(l.length, "pair") + " marked " + v, true); draw(); }; };
+  if (!list.length) return;
+  if (open.length === list.length) return run(list)();
+  dialog("Some of these are already decided", "<p>" + (list.length - open.length) + " of the " + list.length + " selected pairs already have a decision.</p>", [["Cancel"], ["Change all " + list.length, run(list)]].concat(open.length ? [["Mark only the " + open.length + " undecided", run(open), true]] : []));
 }
-function dialog(title, body, buttons) {
-  var d = $("dlg"); d.innerHTML = '<h2 id="dlgTitle">' + title + "</h2>" + body + '<div class="dlg-actions">' + buttons.map(function (b, i) { return '<button type="button" class="button ' + (b[2] ? "button-primary" : "button-secondary") + '" data-b="' + i + '">' + b[0] + "</button>"; }).join("") + "</div>";
+
+/* Bulk rules */
+var OPS = [["same", "is the same or similar"], ["exact", "is exactly the same"], ["similar", "is similar"], ["conflict", "is a conflict"], ["different", "is different or a conflict"], ["none", "is not evidence"]];
+var SCORE_OPS = [["min", "is at least"], ["max", "is at most"]];
+var STARTERS = [["Different valid PANs", "No", [{ f: "PAN|idNumber", op: "conflict" }]], ["Same PAN and same name", "Yes", [{ f: "PAN|idNumber", op: "exact" }, { f: "PERNAME|onmFirst", op: "same" }]], ["Different real birth dates, no PAN to compare", "No", [{ f: "DOB|dateVal", op: "conflict" }, { f: "PAN|idNumber", op: "none" }]], ["High score and same PAN", "Yes", [{ f: "score", op: "min", v: 17 }, { f: "PAN|idNumber", op: "exact" }]]];
+function matches(conds, x) {
+  return conds.every(function (c) {
+    if (c.f === "score") return c.op === "max" ? x.p.score <= +c.v : x.p.score >= +c.v;
+    var s = x.rows[D.columns.indexOf(c.f)].state;
+    return c.op === "same" ? s === "exact" || s === "similar" : c.op === "different" ? s === "different" || s === "conflict" : s === c.op;
+  });
+}
+function usesScore(r) { return r.conds.some(function (c) { return c.f === "score"; }); }
+function ruleText(r) { return r.conds.map(function (c) { return c.f === "score" ? "Score " + (c.op === "max" ? "at most " : "at least ") + c.v : c.f + " " + OPS.find(function (o) { return o[0] === c.op; })[1]; }).join(" and "); }
+function preview() {
+  var hit = pairs.filter(function (x) { return matches(draft.conds, x); }), open = hit.filter(function (x) { return !x.decision; }), against = open.filter(function (x) { return x.sug.s !== draft.value; });
+  return { hit: hit, open: open, html: "<p><strong class=\"big\">" + open.length + "</strong> undecided " + (open.length === 1 ? "pair" : "pairs") + " would be marked " + dec(draft.value) + "</p>" +
+    '<p class="muted">' + plural(hit.length, "pair") + " match. " + (hit.length - open.length) + " already decided, left as they are." + (against.length ? "" : open.length ? " The suggestions agree with all of them." : "") + "</p>" +
+    (against.length ? '<p class="warnline">' + against.length + " of these have a different suggestion. Look at: " + against.slice(0, 8).map(pairLink).join(", ") + (against.length > 8 ? " and " + (against.length - 8) + " more" : "") + "</p>" : "") +
+    (usesScore(draft) ? '<p class="warnline">This rule uses the score. Its decisions stay out of the thresholds unless you include them there, because they would only repeat the score.</p>' : "") +
+    (open.length ? '<p class="muted">Pairs: ' + open.slice(0, 14).map(pairLink).join(", ") + (open.length > 14 ? " and " + (open.length - 14) + " more" : "") + "</p>" : "") +
+    btn("applyRule", open.length ? "Mark " + plural(open.length, "pair") + " as " + draft.value : "Nothing to mark", 'id="applyRule"' + (open.length ? "" : " disabled"), "button-primary") };
+}
+function pairLink(x) { return '<button type="button" class="link n" data-do="goto" data-v="' + x.p.n + '" style="padding:0;border:0;background:none;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer">' + x.p.n + "</button>"; }
+VIEW.rules = function () {
+  var run = rulesRun.map(function (r) { return [r, pairs.filter(function (x) { return x.rule === r.id; }).length]; }).filter(function (r) { return r[1]; });
+  return '<div class="two"><div class="box"><h2>Mark pairs by a rule</h2><p>You see the pairs first. Pairs that already have a decision are never changed.</p>' +
+    draft.conds.map(function (c, i) {
+      return '<div class="cond"><span>' + (i ? "and" : "If") + '</span><select data-c="' + i + '" data-k="f" aria-label="Attribute">' + options([["score", "Score"]].concat(D.columns.map(function (d) { return [d, d]; })), c.f) + "</select>" +
+        '<select data-c="' + i + '" data-k="op" aria-label="Comparison">' + options(c.f === "score" ? SCORE_OPS : OPS, c.op) + "</select>" + (c.f === "score" ? '<input class="in" type="number" step="0.5" data-c="' + i + '" data-k="v" value="' + c.v + '" aria-label="Score">' : "") +
+        (draft.conds.length > 1 ? btn("dropCond", "Remove", 'data-v="' + i + '" aria-label="Remove condition ' + (i + 1) + '"', "ghost") : "") + "</div>";
+    }).join("") + '<div class="cond"><span></span>' + btn("addCond", "Add condition", draft.conds.length > 3 ? "disabled" : "", "ghost") + '</div><div class="cond"><span></span>mark as ' + group("ruleValue", DECS.map(function (d) { return [d, d]; }), draft.value, "Mark as") + '</div><div class="prev" id="preview" aria-live="polite">' + preview().html + "</div></div>" +
+    '<div><div class="box"><h2>Starter rules</h2><p>Opens the rule on the left. Nothing is marked yet.</p><ul class="list">' + STARTERS.map(function (s, i) { return '<li><span class="txt">' + s[0] + "</span>" + dec(s[1]) + btn("starter", "Use", 'data-v="' + i + '" aria-label="Use rule: ' + s[0] + '"') + "</li>"; }).join("") + "</ul></div>" +
+    '<div class="box"><h2>Rules used on this file</h2>' + (run.length ? '<ul class="list">' + run.map(function (r) { return '<li><span class="txt">' + esc(ruleText(r[0])) + '<br><span class="muted n">' + plural(r[1], "pair") + ", " + clock(r[0].time) + (usesScore(r[0]) ? ", uses the score" : "") + "</span></span>" + dec(r[0].value) + btn("undoRule", "Undo rule", 'data-v="' + r[0].id + '"') + "</li>"; }).join("") + "</ul>" : "<p>None yet.</p>") + "</div></div></div>";
+};
+function applyRule() {
+  var p = preview(), r = { id: rulesRun.length + 1, conds: draft.conds.map(function (c) { return Object.assign({}, c); }), value: draft.value, time: Date.now() };
+  if (!p.open.length) return;
+  rulesRun.push(r); decide(p.open, r.value, "rule", r.id); toast(plural(p.open.length, "pair") + " marked " + r.value + " by a rule", true); draw();
+}
+
+/* Suggestions */
+var minConf = "High";
+VIEW.suggestions = function () {
+  var rank = { High: 3, Medium: 2, Low: 1 }, open = pairs.filter(function (x) { return !x.decision; }), ok = open.filter(function (x) { return rank[x.sug.c] >= rank[minConf]; });
+  return '<div class="box"><h2>Suggestions</h2><p>Fixed rules that follow the SOP, worked out in this browser. No AI service is used. A suggestion becomes a decision only when you accept it.</p><div class="row"><label>Confidence <select id="minConf">' + options([["High", "High only"], ["Medium", "Medium and higher"], ["Low", "all"]], minConf) + "</select></label>" + btn("acceptAll", ok.length ? "Accept " + plural(ok.length, "suggestion") : "Nothing to accept", ok.length ? "" : "disabled", "button-primary") + '<span class="grow"></span>' + btn("report", "Review report") + "</div>" +
+    ["High", "Medium", "Low"].map(function (c) {
+      var l = open.filter(function (x) { return x.sug.c === c; });
+      return "<h3>" + c + ' confidence <span class="muted n" style="font-weight:400">' + plural(l.length, "undecided pair") + "</span></h3>" + (l.length ? '<ul class="list">' + l.slice(0, 6).map(function (x) { return '<li><span class="n" style="width:62px">Pair ' + pairLink(x) + '</span><span class="n muted" style="width:32px">' + x.p.score.toFixed(1) + '</span><span style="width:72px">' + dec(x.sug.s) + '</span><span class="txt">' + esc(x.sug.why.join("; ")) + "</span>" + btn("acceptOne", "Accept", 'data-v="' + x.p.n + '" aria-label="Accept suggestion for pair ' + x.p.n + '"') + "</li>"; }).join("") + "</ul>" + (l.length > 6 ? '<p class="muted" style="font-size:var(--fs-sm)">and ' + (l.length - 6) + " more</p>" : "") : '<p class="muted" style="font-size:var(--fs-sm)">None left.</p>');
+    }).join("") + "</div>";
+};
+function acceptAll() {
+  var rank = { High: 3, Medium: 2, Low: 1 }, ok = pairs.filter(function (x) { return !x.decision && rank[x.sug.c] >= rank[minConf]; });
+  dialog("Accept " + plural(ok.length, "suggestion") + "?", "<p>" + DECS.map(function (d) { return dec(d, d + " " + ok.filter(function (x) { return x.sug.s === d; }).length); }).join(" &nbsp; ") + "</p><p>They are marked as accepted suggestions in the review report. Decided pairs are not changed.</p>", [["Cancel"], ["Accept", function () { decide(ok, function (x) { return x.sug.s; }, "sug"); toast(plural(ok.length, "suggestion") + " accepted", true); draw(); }, true]]);
+}
+
+/* Thresholds */
+var S0 = D.score_counts[0][0], SN = D.score_counts[D.score_counts.length - 1][0] + 0.5, geo = {};
+function byScoreRule(x) { return x.from === "rule" && rulesRun.some(function (r) { return r.id === x.rule && usesScore(r); }); }
+function thItems() { return pairs.map(function (x) { return { score: x.p.score, decision: byScoreRule(x) && !withScoreRules ? null : x.decision }; }); }
+VIEW.thresholds = function () {
+  var items = thItems(), t = thresholds(items, D.score_counts, THRESHOLD_RULE), used = items.filter(function (p) { return p.decision; }).length, nr = pairs.filter(byScoreRule).length;
+  var by = function (f) { return pairs.filter(function (x) { return x.from === f && !(byScoreRule(x) && !withScoreRules); }).length; };
+  geo.suggest = { c: t.clerical ? t.clerical.at : null, a: t.autolink ? t.autolink.at : null };
+  if (geo.suggest.c !== null && geo.suggest.a !== null && geo.suggest.c > geo.suggest.a) geo.suggest.c = geo.suggest.a;
+  if (!lines) lines = { own: false };
+  if (!lines.own) { lines.a = geo.suggest.a === null ? 14 : geo.suggest.a; lines.c = geo.suggest.c === null ? Math.min(8, lines.a) : geo.suggest.c; }
+  var sug = function (r, word, want) { return r ? word + " <strong>" + r.at.toFixed(1) + "</strong>: " + r.hit + " of " + r.n + " reviewed pairs " + (want === "Yes" ? "from here up" : "below it") + " are " + want + " (" + r.pct.toFixed(0) + "%)." : word + ": not enough reviewed pairs yet, or no score reaches 95%."; };
+  return '<div class="box"><h2>What if the lines moved?</h2><p>Drag a line, or type a score. The large numbers come from Score Counts, the rest from the pairs reviewed so far.</p>' +
+    '<div class="row"><label>Clerical review from <input class="in" type="number" step="0.5" min="' + S0 + '" max="' + SN + '" id="inC"></label><label>Autolink from <input class="in" type="number" step="0.5" min="' + S0 + '" max="' + SN + '" id="inA"></label>' + btn("suggested", "Back to suggested", 'id="backSug"') + "</div>" +
+    '<div class="zones" id="zones" aria-live="off"></div>' +
+    '<div class="legend">' + ["Yes", "Maybe", "No"].map(function (d) { return dec(d); }).join("") + '</div><div class="chart" id="chart"></div>' +
+    '<label class="row" style="margin:var(--sp-3) 0;font-size:var(--fs-sm);flex-wrap:nowrap"><input type="checkbox" id="incScore" style="flex:none"' + (withScoreRules ? " checked" : "") + "><span>Include " + plural(nr, "pair") + " decided by rules that use the score" + (withScoreRules || !nr ? "" : ' <span class="muted">(left out now: they would only repeat the score)</span>') + "</span></label>" +
+    '<p class="n">Based on ' + used + " reviewed pairs: " + by("file") + " already in the file, " + by("person") + " by a person, " + by("sug") + " accepted suggestions, " + by("rule") + " by bulk rules.</p>" +
+    (by("file") ? '<p class="row"><span class="muted">The .xls does not say who made the ' + by("file") + ' decisions already in it.</span>' + btn("loadReport", "Load review report") + "</p>" : "") +
+    "<h3>Suggested lines</h3><ul class=\"list\"><li><span class=\"txt\">" + sug(t.autolink, "Autolink from", "Yes") + '</span></li><li><span class="txt">' + sug(t.clerical, "Clerical review from", "No") + '</span></li></ul><p>Rule: autolink is the lowest score from which at least 95% of reviewed pairs are Yes. Clerical review starts at the highest score below which at least 95% are No. Each needs 10 reviewed pairs.</p>' +
+    (t.overlap ? '<p class="warnline">The two suggestions overlap, so there would be no review zone. Review more pairs near these scores.</p>' : "") +
+    '<p>Assumption: "Frequency" in Score Counts is the number of candidate pairs at that score.</p>' +
+    "<details><summary>Show as a table</summary>" + scoreTable(items) + '</details><div class="row" style="margin-top:var(--sp-3)">' + btn("thReport", "Export threshold report") + '<span class="muted" style="font-size:var(--fs-sm)">A separate file. Never written into the MDM file.</span></div></div>';
+};
+function bands(items) { return D.score_counts.map(function (c) { var l = items.filter(function (p) { return p.decision && p.score >= c[0] - 1e-9 && p.score < c[0] + 0.5 - 1e-9; }), o = { s: c[0], pop: c[1] }; DECS.forEach(function (d) { o[d] = l.filter(function (p) { return p.decision === d; }).length; }); return o; }); }
+function scoreTable(items) { return '<div class="table-wrap" style="margin-top:var(--sp-2)"><table class="mx"><thead><tr><th>Score from</th><th>Yes</th><th>Maybe</th><th>No</th><th>Score Counts</th></tr></thead><tbody>' + bands(items).map(function (b) { return "<tr><td>" + b.s.toFixed(1) + "</td><td>" + b.Yes + "</td><td>" + b.Maybe + "</td><td>" + b.No + "</td><td>" + num(b.pop) + "</td></tr>"; }).join("") + "</tbody></table></div>"; }
+function drawChart() {
+  var box = $("chart"); if (!box) return;
+  var W = Math.max(280, box.clientWidth), L = 40, R = 6, bw = (W - L - R) / D.score_counts.length, b = bands(thItems()), H = 306, T = [44, 172], U = [210, 280], s = "";
+  var top = Math.max(4, Math.max.apply(null, b.map(function (x) { return x.Yes + x.No + x.Maybe; }))), pop = 10000, X = function (v) { return L + (v - S0) * 2 * bw; };
+  geo.X = X; geo.L = L; geo.bw = bw; geo.b = b; geo.W = W; geo.R = R; geo.H = H; geo.U = U;
+  s += '<rect class="shade" id="shR" y="' + 28 + '" height="' + (U[1] - 28) + '"/><rect class="shade-l" id="shA" y="' + 28 + '" height="' + (U[1] - 28) + '"/>';
+  [0, 0.5, 1].forEach(function (f) {
+    var y = T[1] - f * (T[1] - T[0]), y2 = U[1] - f * (U[1] - U[0]);
+    s += '<line class="' + (f ? "gridl" : "axis") + '" x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '"/><text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + Math.round(top * f * 10) / 10 + "</text>";
+    s += '<line class="' + (f ? "gridl" : "axis") + '" x1="' + L + '" x2="' + (W - R) + '" y1="' + y2 + '" y2="' + y2 + '"/><text x="' + (L - 6) + '" y="' + (y2 + 4) + '" text-anchor="end">' + (f ? pop * f / 1000 + "k" : 0) + "</text>";
+  });
+  s += '<text class="ttl" x="' + L + '" y="' + (T[0] - 6) + '">Reviewed pairs</text><text class="ttl" x="' + L + '" y="' + (U[0] - 8) + '">Score Counts (whole population)</text>';
+  b.forEach(function (x) {
+    var y = T[1], w = Math.max(2, bw - 2), px = X(x.s) + 1, ks = ["Yes", "Maybe", "No"].filter(function (d) { return x[d]; });
+    ks.forEach(function (d, i) { var h = x[d] / top * (T[1] - T[0]); y -= h; s += bar("b-" + d, px, y, w, Math.max(1, h - (i ? 2 : 0)), i === ks.length - 1); });
+    var h2 = Math.max(1, x.pop / pop * (U[1] - U[0])); s += bar("b-pop", px, U[1] - h2, w, h2, h2 > 4);
+  });
+  var every = bw * 2 > 24 ? 1 : bw * 4 > 24 ? 2 : 4;
+  for (var v = Math.ceil(S0); v < SN; v += every) s += '<text x="' + X(v) + '" y="' + (U[1] + 16) + '" text-anchor="middle">' + v + "</text>";
+  s += '<text x="' + (W - R) + '" y="' + (H - 1) + '" text-anchor="end">Score</text>';
+  ["c", "a"].forEach(function (k) { s += '<g class="hdl" tabindex="0" role="slider" data-h="' + k + '" aria-label="' + (k === "c" ? "Clerical review from" : "Autolink from") + '" aria-valuemin="' + S0 + '" aria-valuemax="' + SN + '"><rect class="hit" y="0" width="24" height="' + U[1] + '" x="-12"/><line y1="22" y2="' + (U[0] - 24) + '"/><line y1="' + (U[0] - 3) + '" y2="' + U[1] + '"/><rect class="tagb" y="2" height="20" rx="3"/><text y="16"></text></g>'; });
+  box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" height="' + H + '" role="group" aria-label="Reviewed decisions and Score Counts by score">' + s + '</svg><div class="tip" id="tip" hidden></div>';
+  moveLines();
+}
+function bar(c, x, y, w, h, round) { var r = round ? Math.min(3, w / 2, h) : 0; return '<path class="' + c + '" d="M' + x + " " + (y + h) + "V" + (y + r) + "q0 " + -r + " " + r + " " + -r + "h" + (w - 2 * r) + "q" + r + " 0 " + r + " " + r + "V" + (y + h) + 'Z"/>'; }
+function setLine(k, v) {
+  v = Math.round(v * 2) / 2; if (isNaN(v)) return; v = Math.max(S0, Math.min(SN, v));
+  lines[k] = k === "c" ? Math.min(v, lines.a) : Math.max(v, lines.c); lines.own = true; moveLines(k);
+}
+function moveLines() {
+  var X = geo.X, items = thItems(), z = zones(items, D.score_counts, lines.c, lines.a), tot = z[0].pop + z[1].pop + z[2].pop;
+  $("chart").querySelectorAll(".hdl").forEach(function (g) {
+    var k = g.dataset.h, v = lines[k], w = k === "c" ? 78 : 78, x = X(v), left = k === "c" ? Math.max(0, x - w + 1) : Math.min(geo.W - w, x - 1);
+    if (k === "a" && X(lines.c) < 78 && x < 156) left = Math.max(left, 79);
+    g.setAttribute("transform", "translate(" + x + " 0)"); g.querySelector(".tagb").setAttribute("x", left - x); g.querySelector(".tagb").setAttribute("width", w);
+    var t = g.querySelector("text"); t.setAttribute("x", left - x + w / 2); t.setAttribute("text-anchor", "middle"); t.textContent = (k === "c" ? "Clerical " : "Autolink ") + v.toFixed(1);
+    g.setAttribute("aria-valuenow", v); g.setAttribute("aria-valuetext", v.toFixed(1));
+  });
+  var r = $("shR"), a = $("shA"); r.setAttribute("x", geo.L); r.setAttribute("width", Math.max(0, X(lines.c) - geo.L)); a.setAttribute("x", X(lines.a)); a.setAttribute("width", Math.max(0, geo.W - geo.R - X(lines.a)));
+  if (document.activeElement !== $("inC")) $("inC").value = lines.c.toFixed(1); if (document.activeElement !== $("inA")) $("inA").value = lines.a.toFixed(1);
+  $("backSug").disabled = !lines.own || (geo.suggest.a === null && geo.suggest.c === null);
+  var T = [["Below review: rejected", "below " + lines.c.toFixed(1)], ["Clerical review", lines.c === lines.a ? "no scores" : lines.c.toFixed(1) + " to under " + lines.a.toFixed(1)], ["Autolink", lines.a.toFixed(1) + " and up"]];
+  $("zones").innerHTML = z.map(function (o, i) {
+    var bad = i === 0 ? o.Yes : i === 2 ? o.No : 0, n = o.Yes + o.No + o.Maybe;
+    return '<div class="zone"><h3>' + T[i][0] + '</h3><span class="rng n">' + T[i][1] + '</span><span class="big">' + num(o.pop) + '</span><span class="muted n">' + pc(o.pop, tot) + ' of Score Counts</span><div class="rv n">' + ["Yes", "Maybe", "No"].map(function (d) { return dec(d, d + " " + o[d]); }).join("") + "</div>" +
+      (i === 1 ? '<span class="okline">' + n + " reviewed here</span>" : bad ? '<span class="badline n">\u2715 ' + (i ? plural(bad, "No") .replace("Nos", "No") + " would be linked wrongly" : bad + " Yes would be lost") + "</span>" : '<span class="okline">' + (n ? "No reviewed pair on the wrong side" : "No reviewed pairs here") + "</span>") + "</div>";
+  }).join("");
+}
+
+/* Accuracy */
+VIEW.accuracy = function () {
+  var l = pairs.filter(function (x) { return x.decision && (x.from === "person" || x.from === "file"); }), out = pairs.filter(function (x) { return x.from === "sug" || x.from === "rule"; }).length, same = l.filter(function (x) { return x.sug.s === x.decision; }).length;
+  if (!l.length) return '<div class="box"><h2>Accuracy of the suggestions</h2><p>Compares the suggestions with decisions made by people. Decide some pairs, or open a reviewed file.</p></div>';
+  return '<div class="box"><h2>Accuracy of the suggestions</h2><p>Compared with ' + l.length + " decisions made by people. Counts only: no names or numbers." + (out ? " " + out + " accepted suggestions and bulk-rule decisions are left out, because they were not decided independently." : "") + '</p><div class="kap">' + Math.round(100 * same / l.length) + '%</div><p class="n">' + same + " of " + l.length + ' agree</p><div class="two"><div><h3>Suggestion against decision</h3><div class="table-wrap"><table class="mx"><thead><tr><th>Suggested</th>' + DECS.map(function (d) { return "<th>" + dec(d) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+    DECS.map(function (s) { return "<tr><th>" + dec(s) + "</th>" + DECS.map(function (d) { return '<td class="' + (s === d ? "agree" : "") + '">' + l.filter(function (x) { return x.sug.s === s && x.decision === d; }).length + "</td>"; }).join("") + "</tr>"; }).join("") + '</tbody></table></div></div><div><h3>By confidence</h3><table class="mx"><thead><tr><th>Confidence</th><th>Agree</th><th>Pairs</th><th>Share</th></tr></thead><tbody>' +
+    ["High", "Medium", "Low"].map(function (c) { var g = l.filter(function (x) { return x.sug.c === c; }), a = g.filter(function (x) { return x.sug.s === x.decision; }).length; return "<tr><th>" + c + "</th><td>" + a + "</td><td>" + g.length + "</td><td>" + pc(a, g.length) + "</td></tr>"; }).join("") + "</tbody></table></div></div></div>";
+};
+
+/* Team */
+function plan() {
+  var n = team.n, sh = Math.min(team.shared, pairs.length), rest = pairs.length - sh, out = [], at = sh;
+  for (var i = 0; i < n; i++) { var size = Math.floor(rest / n) + (i < rest % n ? 1 : 0); out.push({ r: "R" + (i + 1), from: at + 1, to: at + size, own: size, file: FILE + "_R" + (i + 1) + (sh ? "_shared1-" + sh : "") + (size ? "_own" + (at + 1) + "-" + (at + size) : "") + "_working.xls" }); at += size; }
+  return out;
+}
+function mockDecision(r, x) { var f = [x.p.n % 11 === 3, x.p.n % 7 === 2, x.p.n % 9 === 4][r]; return f ? (x.p.truth === "Maybe" ? "No" : "Maybe") : x.p.truth; }
+VIEW.team = function () {
+  var head = '<div class="row" style="margin-bottom:var(--sp-3)">' + group("teamMode", [["split", "Split for reviewers"], ["merge", "Merge reviewed files"]], team.mode, "Team step") + "</div>";
+  if (team.mode === "split") return head + '<div class="box"><h2>Split for reviewers</h2><p>Each reviewer gets a working file with only their own pairs and the shared ones. Everyone decides the shared pairs, which is how agreement is measured. You send the files yourself; the app sends nothing.</p><div class="row"><label>Reviewers <input class="in" type="number" min="2" max="9" id="teamN" value="' + team.n + '"></label><label>Shared pairs <input class="in" type="number" min="0" max="' + pairs.length + '" step="5" id="teamS" value="' + team.shared + '"></label></div><div id="planBox">' + planHtml() + "</div></div>";
+  var fs = [0, 1, 2], shared = pairs.slice(0, 30), ks = [[0, 1], [0, 2], [1, 2]].map(function (c) { return { c: c, k: kappa(shared.map(function (x) { return [mockDecision(c[0], x), mockDecision(c[1], x)]; })) }; });
+  var avg = ks.reduce(function (s, k) { return s + k.k.k; }, 0) / 3, dis = shared.filter(function (x) { return !(mockDecision(0, x) === mockDecision(1, x) && mockDecision(1, x) === mockDecision(2, x)); }), open = dis.filter(function (x) { return !team.fix[x.p.n]; }).length;
+  return head + '<div class="box"><h2>Files</h2><p>Decisions are copied into the original file by pair number. Every working file is checked against the original first.</p><div class="table-wrap"><table class="mx"><thead><tr><th>Reviewer</th><th>Pairs</th><th>Decided</th><th>Pairs and records match the original</th></tr></thead><tbody>' + fs.map(function (r) { return "<tr><th>R" + (r + 1) + '</th><td>1-30, ' + (31 + 30 * r) + "-" + (60 + 30 * r) + "</td><td>60 of 60</td><td>" + evid("exact", "Yes") + "</td></tr>"; }).join("") + '</tbody></table></div><p class="muted" style="font-size:var(--fs-sm)">A file is refused when it has a pair number the original does not have, or when any cell of a member record is different. The message names the pair and the column, never the value.</p></div>' +
+    '<div class="two"><div class="box"><h2>Agreement on the 30 shared pairs</h2><p>Cohen\'s kappa: how far two reviewers agree beyond chance. 1 is full agreement, 0 is what chance would give.</p><div class="kap">' + avg.toFixed(2) + '</div><p>' + kappaWord(avg).replace(/^./, function (c) { return c.toUpperCase(); }) + ' agreement, average of the three</p><table class="mx"><thead><tr><th>Reviewers</th><th>Kappa</th><th>Same decision</th></tr></thead><tbody>' + ks.map(function (k) { return "<tr><th>R" + (k.c[0] + 1) + " and R" + (k.c[1] + 1) + "</th><td>" + k.k.k.toFixed(2) + "</td><td>" + Math.round(k.k.po * k.k.n) + " of " + k.k.n + "</td></tr>"; }).join("") + "</tbody></table></div>" +
+    '<div class="box"><h2>Disagreements</h2><p>' + (open ? plural(open, "pair") + " still to settle. A pair stays undecided until someone picks a value." : "All settled.") + '</p><ul class="list">' + dis.map(function (x) { return '<li><span class="n" style="width:56px">Pair ' + pairLink(x) + '</span><span class="row" style="flex:1 1 130px">' + fs.map(function (r) { return "<span class=\"dec-t\"><span class=\"muted\">R" + (r + 1) + "</span>" + dec(mockDecision(r, x), '<span class="visually-hidden">' + mockDecision(r, x) + "</span>") + "</span>"; }).join("") + "</span>" + '<div class="tg" role="group" aria-label="Final decision for pair ' + x.p.n + '">' + DECS.map(function (d) { return '<button type="button" data-do="fix" data-n="' + x.p.n + '" data-v="' + d + '" aria-pressed="' + (team.fix[x.p.n] === d) + '">' + d + "</button>"; }).join("") + "</div></li>"; }).join("") + "</ul></div></div>" +
+    '<div class="row">' + btn("merge", "Copy " + (pairs.length - open) + " decisions into the original", "", "button-primary") + '<span class="muted" style="font-size:var(--fs-sm)">' + (open ? plural(open, "pair") + " will stay undecided. " : "") + "Then save as usual.</span></div>";
+};
+function planHtml() {
+  var p = plan();
+  return '<div class="table-wrap" style="margin:var(--sp-3) 0"><table class="mx"><thead><tr><th>Reviewer</th><th>Shared</th><th>Own pairs</th><th>To decide</th><th>File</th></tr></thead><tbody>' + p.map(function (r) { return "<tr><th>" + r.r + "</th><td>" + (team.shared ? "1-" + Math.min(team.shared, pairs.length) : "none") + "</td><td>" + (r.own ? r.from + "-" + r.to : "none") + "</td><td>" + (r.own + Math.min(team.shared, pairs.length)) + '</td><td class="mono" style="text-align:left">' + r.file + "</td></tr>"; }).join("") + "</tbody></table></div>" +
+    (team.shared < 30 ? '<p class="warnline">With fewer than 30 shared pairs the agreement score is only a rough guide.' + (team.shared ? "" : " With none, it cannot be worked out.") + "</p>" : "") + '<p class="warnline">Working files are not for MDM. Merge them here, then save the original file.</p><p class="warnline">Each file holds personal data for the pairs in it. Send it only to that reviewer.</p>' + btn("split", "Create " + p.length + " working files", "", "button-primary");
+}
+
+/* Saving states: every state the header and dialogs can show */
+VIEW.saving = function () {
+  var card = function (t, demo, text) { return '<div class="box"><h2>' + t + '</h2><div class="demo">' + demo + "</div><p style=\"margin:0\">" + text + "</p></div>"; }, sv = '<span class="grow"></span>' + btn("none", "Save", "", "button-primary"), so = '<span class="grow"></span>' + btn("none", "Save", "disabled", "button-primary");
+  return '<div class="page-heading"><div><h1>Saving states</h1><p>What the header shows while a file is open. ' + btn("back", "Back to the file") + '</p></div></div><div class="gallery">' +
+    card("Saved", '<span class="save-state">All changes saved, 10:42</span>' + so, "Save is off: there is nothing to write.") +
+    card("Unsaved changes", '<span class="save-state dirty">12 unsaved changes</span>' + sv, "Closing the page or the file asks first.") +
+    card("Reminder after 25", '<span class="save-state dirty">25 unsaved changes. Time to save.</span>' + sv, "Said once to a screen reader, never a pop-up.") +
+    card("Saving", '<span class="spin" aria-hidden="true"></span><span>Writing and checking the file</span>', "The new file is built, read back and compared before your file is replaced.") +
+    card("Save every N decisions", '<label><input type="checkbox" checked> Save every <input class="in" type="number" value="10" min="1" aria-label="Number of decisions"> decisions</label>', "Off at first. Writes to your own file. Needs one normal Save first, so the browser can ask for permission.") +
+    card("Saved as a download", '<span>Saved as <span class="mono">' + FILE + "_reviewed.xls</span> in your downloads</span>", "For browsers that cannot write back to the file. The original is left alone.") +
+    card("Permission needed again", "<span>The browser needs your permission to write to this file.</span>" + '<span class="grow"></span>' + btn("none", "Allow and save", "", "button-primary"), "Your decisions are kept while you answer.") +
+    card("The file changed on disk", '<span class="badline">The file was changed by another program since you opened it.</span>' + btn("none", "Save as a copy", "", "button-primary") + btn("none", "Cancel"), "It is never overwritten in this case.") +
+    card("Could not save", '<span class="badline">Not saved. The file is open in another program.</span>' + btn("none", "Try again", "", "button-primary") + btn("none", "Download a copy"), "Your file is unchanged and the decisions are still here.") +
+    card("The check failed", '<span class="badline">Not saved. The new file did not match the original outside Same?.</span>', "Nothing is written. This should never happen; the message says which sheet and cell.") +
+    card("Leaving with unsaved changes", "<span>12 decisions are not saved.</span>" + btn("none", "Save and close", "", "button-primary") + btn("none", "Close without saving") + btn("none", "Stay"), "Closing the browser tab shows the browser's own question instead.") + "</div>";
+};
+
+/* ---- Dialogs ---- */
+function dialog(title, body, buttons, wide) {
+  var d = $("dlg"); d.className = wide ? "wide" : "";
+  d.innerHTML = '<h2 id="dlgTitle">' + title + "</h2>" + body + '<div class="dlg-actions">' + buttons.map(function (b, i) { return '<button type="button" class="button ' + (b[2] ? "button-primary" : "button-secondary") + '" data-b="' + i + '"' + (b[2] ? " autofocus" : "") + ">" + b[0] + "</button>"; }).join("") + "</div>";
   d.onclick = function (e) { var b = e.target.closest("[data-b]"); if (!b) return; d.close(); var f = buttons[b.dataset.b][1]; if (f) f(); };
   if (!d.open) d.showModal();
 }
 function save() {
   var n = changed(); if (!n) return;
-  dialog("Save to pair_review_batch_b.xls?", "<p>" + n + " pair" + (n === 1 ? "" : "s") + " changed: " + 2 * n + " cells in the Same? column, on both rows of each pair.</p><p>Everything else in the file stays as it is. The new file is read back and compared before it replaces the old one.</p><p class=\"helper-text\">Mock-up: no file is written.</p>",
-    [["Cancel"], ["Download a copy", done], ["Save", done, true]]);
-  function done() { pairs.forEach(function (x) { x.saved = x.decision; }); draw(); $("live").textContent = "Saved"; }
+  var done = function () { pairs.forEach(function (x) { x.saved = x.decision; }); toast("Saved " + plural(n, "change")); draw(); };
+  dialog("Save to " + FILE + ".xls?", "<p>" + plural(n, "pair") + " changed: " + 2 * n + " cells in the Same? column, on both rows of each pair. Everything else in the file stays as it is.</p><p>The new file is read back and compared before it replaces the old one.</p><p><label><input type=\"checkbox\"> From now on, save every <input class=\"in\" type=\"number\" value=\"10\" min=\"1\" aria-label=\"Number of decisions\"> decisions</label></p><p class=\"helper-text\">Mock-up: no file is written.</p>", [["Cancel"], ["Download a copy", done], ["Save", done, true]]);
 }
-function labelsDialog() {
-  var body = function () { return '<p>Tick the labels to show. Drag to reorder, or use the arrow buttons.</p><ul class="label-list">' + layout.map(function (l, i) { return '<li draggable="true" data-i="' + i + '"><span class="grip" aria-hidden="true">&#8942;&#8942;</span><label><input type="checkbox" data-show="' + i + '"' + (l.on ? " checked" : "") + ">" + esc(l.c) + '</label><button class="button button-secondary button-small" type="button" data-move="' + i + ',-1" aria-label="Move ' + esc(l.c) + ' up"' + (i ? "" : " disabled") + '>&uarr;</button><button class="button button-secondary button-small" type="button" data-move="' + i + ',1" aria-label="Move ' + esc(l.c) + ' down"' + (i < layout.length - 1 ? "" : " disabled") + ">&darr;</button></li>"; }).join("") + '</ul><p class="helper-text">Remembered in this browser: column names and their order only, never values.</p>'; };
-  var open = function (focus) {
-    dialog("Configure labels", body(), [["Show all, file order", function () { layout = ["memrecno", "Source", "Has more data?"].concat(D.columns).map(function (c) { return { c: c, on: true }; }); draw(); }], ["Done", null, true]]);
-    if (focus) { var b = $("dlg").querySelector('[data-move="' + focus + '"]'); if (b && b.disabled) b = b.parentNode.querySelector("[data-move]:not(:disabled)"); if (b) b.focus(); }
-    var from = null;
-    $("dlg").querySelectorAll("li[data-i]").forEach(function (li) {
-      li.ondragstart = function (e) { from = +li.dataset.i; e.dataTransfer.effectAllowed = "move"; };
-      li.ondragover = function (e) { e.preventDefault(); li.classList.add("over"); };
-      li.ondragleave = function () { li.classList.remove("over"); };
-      li.ondrop = function (e) { e.preventDefault(); if (from !== null) { layout.splice(+li.dataset.i, 0, layout.splice(from, 1)[0]); draw(); open(); } };
-    });
-  };
-  $("dlg").onchange = function (e) { var i = e.target.dataset.show; if (i !== undefined) { layout[i].on = e.target.checked; draw(); } };
-  $("dlg").oninput = null;
-  open();
-  $("dlg").addEventListener("click", move);
-  $("dlg").addEventListener("close", function () { $("dlg").removeEventListener("click", move); $("dlg").onchange = null; }, { once: true });
-  function move(e) { var b = e.target.closest("[data-move]"); if (!b) return; var m = b.dataset.move.split(","), i = +m[0], j = i + +m[1]; layout.splice(j, 0, layout.splice(i, 1)[0]); draw(); open(j + "," + m[1]); }
+function labels(focus) {
+  dialog("Labels", "<p>Tick the attributes to show. Drag to reorder, or use the arrows. This sets \"My order\".</p><ul class=\"label-list\">" + layout.map(function (l, i) {
+    return '<li draggable="true" data-i="' + i + '"><span class="grip" aria-hidden="true">&#8942;&#8942;</span><label><input type="checkbox" data-show="' + i + '"' + (l.on ? " checked" : "") + "> " + esc(nice(l.c)) + ' <span class="muted mono" style="font-size:11px">' + (INFO.indexOf(l.c) < 0 ? esc(l.c) : "") + "</span></label>" + btn("lab", "&uarr;", 'data-i="' + i + '" data-by="-1" aria-label="Move ' + esc(l.c) + ' up"' + (i ? "" : " disabled")) + btn("lab", "&darr;", 'data-i="' + i + '" data-by="1" aria-label="Move ' + esc(l.c) + ' down"' + (i < layout.length - 1 ? "" : " disabled")) + "</li>";
+  }).join("") + "</ul>", [["Show all, file order", function () { resetLayout(); order = "file"; draw(); }], ["Done", function () { draw(); }, true]]);
+  if (focus) { var b = $("dlg").querySelector(focus + ":not([disabled])") || $("dlg").querySelector("[data-b]"); b.focus(); }
 }
-function reportDialog(title, what) { dialog(title, "<p>" + what + "</p><p>It is a separate file (.xlsx or .csv). The MDM file never gets extra columns or sheets.</p><p class=\"helper-text\">Mock-up: no file is written.</p>", [["Cancel"], ["CSV"], ["Excel", null, true]]); }
-function goTo(n) {
-  var x = pairs[n - 1]; if (!x) { $("live").textContent = "There is no pair " + n; return; }
-  if (shown().indexOf(x) < 0) { filter = { status: "All", from: "", to: "", conflict: false }; syncFilter(); }
-  at = shown().indexOf(x); tab = "review"; draw();
+function moveLabel(i, to) { layout.splice(to, 0, layout.splice(i, 1)[0]); order = "mine"; }
+function report() {
+  var pick = ["file", "person", "sug", "rule"].map(function (f) { return pairs.filter(function (x) { return x.from === f; }).slice(0, 2); }).reduce(function (a, b) { return a.concat(b); }, []);
+  dialog("Review report", "<p>A separate Excel or CSV file. It holds pair numbers, suggestions and decisions, and no names, IDs or contact details.</p>" + (pick.length ? '<div class="table-wrap"><table class="mx"><thead><tr><th>Pair</th><th>Score</th><th>Suggestion</th><th>Decision</th><th>Decided by</th><th>Rule</th><th>Reviewer</th><th>Time</th></tr></thead><tbody>' + pick.map(function (x) { var r = rulesRun.find(function (r) { return r.id === x.rule; }); return "<tr><td>" + x.p.n + "</td><td>" + x.p.score.toFixed(1) + "</td><td>" + x.sug.s + ", " + x.sug.c + "</td><td>" + dec(x.decision) + '</td><td style="text-align:left">' + FROM[x.from] + '</td><td style="text-align:left">' + (r ? esc(ruleText(r)) : "") + "</td><td>" + (x.from === "file" ? "" : "R1") + "</td><td>" + (x.time ? new Date(x.time).toLocaleDateString("en-CA") + " " + clock(x.time) : "not known") + "</td></tr>"; }).join("") + '</tbody></table></div><p class="muted" style="margin-top:var(--sp-2);font-size:var(--fs-sm)">First rows of each kind. The file also has the reasons for each suggestion.</p>' : "<p>No decisions yet.</p>") + '<p style="margin:0"><label>Reviewer name for the report <input class="in" style="width:120px" value="R1"></label></p>',
+    [["Cancel"], ["Export CSV", mockFile], ["Export Excel", mockFile, true]], true);
 }
-function syncFilter() {
-  $("statusFilter").innerHTML = ["All", "Undecided", "Yes", "No", "Maybe"].map(function (s) { return '<label><input type="radio" name="st" value="' + s + '"' + (filter.status === s ? " checked" : "") + "><span>" + s + "</span></label>"; }).join("");
-  $("from").value = filter.from; $("to").value = filter.to; $("onlyConflict").checked = filter.conflict;
-}
-function openFile(decided) { load(decided); $("openView").hidden = true; $("fileView").hidden = false; $("exampleSelect").value = decided; syncFilter(); draw(); }
+function mockFile() { toast("Mock-up: no file is written"); draw(); }
 
+/* ---- Command palette ---- */
+var palItems = [], palAt = 0;
+function commands(text) {
+  var t = text.trim().toLowerCase(), n = (t.match(/^(?:go to |go |pair )*(\d+)$/) || [])[1], out = [], add = function (g, name, run, key) { out.push({ g: g, name: name, run: run, key: key || "" }); };
+  if (n) { if (pairs[n - 1]) add("Go to", "Go to pair " + n, function () { goTo(+n); }); return out; }
+  add("Actions", "Save", save, "Ctrl S"); add("Actions", "Undo", undo, "Ctrl Z"); add("Actions", "Focus on the pair", function () { tab = "review"; setFocus(!focusOn); }, "F");
+  add("Actions", "Differences first", function () { order = "diff"; tab = "review"; draw(); }); add("Actions", dense ? "Comfortable rows" : "Compact rows", function () { dense = !dense; draw(); });
+  add("Actions", "Show or hide the suggestion", function () { showSug = !showSug; tab = "review"; draw(); }); add("Actions", "Review report", report); add("Actions", "Labels", function () { labels(); }); add("Actions", "Light or dark mode", function () { ACT.theme(); });
+  ["All", "Undecided"].concat(DECS).forEach(function (s) { add("Filter", s === "All" ? "Show all pairs" : "Show " + s + " (" + count(s) + ")", function () { clearFilter(); filter.status = s; if (tab !== "table") tab = "review"; draw(); }); });
+  add("Filter", "Show pairs with a conflict", function () { clearFilter(); filter.conflict = true; if (tab !== "table") tab = "review"; draw(); }); add("Filter", "Show pairs decided by a rule", function () { clearFilter(); filter.by = "rule"; if (tab !== "table") tab = "review"; draw(); });
+  STARTERS.forEach(function (s, i) { add("Rules, opens the preview", s[0] + ": " + s[1], function () { useStarter(i); }); });
+  TABS.forEach(function (s) { add("Screens", s[1], function () { go(s[0]); }); });
+  return t ? out.filter(function (o) { return t.split(/\s+/).every(function (w) { return (o.g + " " + o.name).toLowerCase().indexOf(w) >= 0; }); }) : out;
+}
+function openPalette() { if ($("dlg").open) return; $("palIn").value = ""; if (!$("pal").open) $("pal").showModal(); $("palIn").focus(); drawPalette(); }
+function drawPalette() {
+  palItems = commands($("palIn").value); palAt = 0; var g = "";
+  $("palList").innerHTML = palItems.map(function (o, i) { var h = o.g !== g ? '<li class="g" role="presentation">' + o.g + "</li>" : ""; g = o.g; return h + '<li role="option" id="po' + i + '" data-p="' + i + '"><span>' + esc(o.name) + "</span>" + (o.key ? "<kbd>" + o.key + "</kbd>" : "") + "</li>"; }).join("") || '<li class="g" role="presentation">' + (/\d/.test($("palIn").value) ? "This file has pairs 1 to " + pairs.length : "Nothing found") + "</li>";
+  markPal();
+}
+function markPal() { $("palList").querySelectorAll("[role=option]").forEach(function (o, i) { o.setAttribute("aria-selected", i === palAt); if (i === palAt) { o.scrollIntoView({ block: "nearest" }); $("palIn").setAttribute("aria-activedescendant", o.id); } }); if (!palItems.length) $("palIn").removeAttribute("aria-activedescendant"); }
+function runPal(i) { var o = palItems[i]; if (!o) return; $("pal").close(); o.run(); }
+$("palIn").oninput = drawPalette;
+$("palIn").onkeydown = function (e) {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); palAt = (palAt + (e.key === "ArrowDown" ? 1 : -1) + palItems.length) % (palItems.length || 1); markPal(); }
+  if (e.key === "Enter") { e.preventDefault(); runPal(palAt); }
+};
+$("palList").onclick = function (e) { var o = e.target.closest("[data-p]"); if (o) runPal(+o.dataset.p); };
+$("pal").onclick = function (e) { if (e.target === $("pal")) $("pal").close(); };
+
+/* ---- Actions ---- */
+function go(t) { tab = t; if (t !== "review") { focusOn = false; } draw(); window.scrollTo(0, 0); }
+function setFocus(on) { focusOn = on; draw(); if (on) window.scrollTo(0, 0); }
+function useStarter(i) { var s = STARTERS[i]; draft = { value: s[1], conds: s[2].map(function (c) { return Object.assign({}, c); }) }; go("rules"); }
+var ACT = {
+  palette: openPalette, save: save, undo: undo, labels: function () { labels(); }, report: report, applyRule: applyRule, acceptAll: acceptAll, thReport: mockFile, split: mockFile, merge: mockFile, none: function () {},
+  theme: function () { theme(document.documentElement.dataset.theme !== "dark"); }, back: function () { go("review"); }, openFile: function () { go("review"); },
+  close: function () { var n = changed(); if (!n) return go("open"); dialog("Close without saving?", "<p>" + plural(n, "decision") + " " + (n === 1 ? "is" : "are") + " not saved.</p>", [["Stay"], ["Close without saving", function () { go("open"); }], ["Save first", save, true]]); },
+  status: function (b) { filter.status = b.dataset.v; filterChanged(); }, conflict: function () { filter.conflict = !filter.conflict; filterChanged(); }, clearFilter: function () { clearFilter(); filterChanged(); },
+  dec: function (b) { setDecision(b.dataset.v || null); }, step: function (b) { step(+b.dataset.v); }, goto: function (b) { goTo(+b.dataset.v); },
+  density: function (b) { dense = !!b.dataset.v; draw(); }, sug: function () { showSug = !showSug; draw(); }, focus: function () { setFocus(!focusOn); },
+  loadReport: function () {
+    var l = pairs.filter(function (x) { return x.from === "file"; });
+    l.forEach(function (x) { x.from = x.p.n % 8 === 0 ? "rule" : x.p.n % 5 === 0 ? "sug" : "person"; });
+    draw(); toast("Review report read for " + plural(l.length, "pair") + ". No decision changed.");
+  },
+  accept: function () { var x = cur; decide([x], x.sug.s, "sug"); toast("Suggestion accepted for pair " + x.p.n, true); draw(); },
+  acceptOne: function (b) { var x = pairs[b.dataset.v - 1]; decide([x], x.sug.s, "sug"); toast("Suggestion accepted for pair " + x.p.n, true); draw(); },
+  mark: function (b) { markPicked(b.dataset.v); }, unselect: function () { sel = {}; draw(); }, more: function () { tableRows += TABLE_STEP; draw(); },
+  addCond: function () { draft.conds.push({ f: "PERNAME|onmFirst", op: "same" }); draw(); }, dropCond: function (b) { draft.conds.splice(+b.dataset.v, 1); draw(); }, ruleValue: function (b) { draft.value = b.dataset.v; draw(); }, starter: function (b) { useStarter(+b.dataset.v); },
+  undoRule: function (b) { var l = pairs.filter(function (x) { return x.rule === +b.dataset.v; }); decide(l, null, ""); toast("Rule undone: " + plural(l.length, "pair") + " undecided again", true); draw(); },
+  suggested: function () { lines = null; draw(); }, teamMode: function (b) { team.mode = b.dataset.v; draw(); }, fix: function (b) { team.fix[b.dataset.n] = b.dataset.v; draw(); },
+  lab: function (b) { var i = +b.dataset.i, to = i + +b.dataset.by; moveLabel(i, to); labels('[data-i="' + to + '"][data-by="' + b.dataset.by + '"]'); }
+};
 document.addEventListener("click", function (e) {
-  var b = e.target.closest("button"); if (!b) return;
-  if (b.dataset.tab) { tab = b.dataset.tab; draw(); }
-  if (b.dataset.decide !== undefined) setDecision(b.dataset.decide || null);
-  if (b.dataset.act === "prev") { at--; draw(); } if (b.dataset.act === "next") { at++; draw(); }
-  if (b.dataset.act === "accept") setDecision(shown()[at].sug.s, "suggestion");
-  if (b.dataset.act === "clear") { filter = { status: "All", from: "", to: "", conflict: false }; syncFilter(); draw(); }
-  if (b.dataset.open) goTo(+b.dataset.open);
-  if (b.dataset.acc) { var x = pairs[b.dataset.acc - 1]; decide([x], x.sug.s, "suggestion"); draw(); }
+  var b = e.target.closest("[data-do]"), g = e.target.closest("[data-go]");
+  if (b && !b.disabled) { if (b.dataset.do === "openFile") e.preventDefault(); ACT[b.dataset.do](b); } else if (g) go(g.dataset.go);
 });
 document.addEventListener("change", function (e) {
   var t = e.target;
-  if (t.name === "st") { filter.status = t.value; at = 0; draw(); }
-  if (t.id === "from" || t.id === "to") { filter[t.id] = t.value; at = 0; draw(); }
-  if (t.id === "onlyConflict") { filter.conflict = t.checked; at = 0; draw(); }
-  if (t.id === "showSuggest") draw(); if (t.id === "auto") auto = t.checked;
-  if (t.id === "jump" && t.value) goTo(+t.value);
-  if (t.dataset.over && t.value) { decide([pairs[t.dataset.over - 1]], t.value, "reviewer"); draw(); }
-  if (["sugFilter", "bulkWhat", "bulkConf"].indexOf(t.id) >= 0) drawAssist();
-  if (["ruleYes", "ruleNo", "ruleMin"].indexOf(t.id) >= 0) drawThresholds();
-  if (t.id === "exampleSelect") openFile(t.value);
+  if (t.id === "order") { order = t.value; draw(); }
+  if (t.id === "auto") auto = t.checked;
+  if (t.id === "minConf") { minConf = t.value; draw(); }
+  if (t.id === "selAll") { sel = {}; if (t.checked) shown().forEach(function (x) { sel[x.p.n] = true; }); draw(); }
+  if (t.dataset.sel) { if (t.checked) sel[t.dataset.sel] = true; else delete sel[t.dataset.sel]; draw(); }
+  if (t.dataset.show) { layout[t.dataset.show].on = t.checked; draw(); }
+  if (t.dataset.k === "f") { draft.conds[t.dataset.c] = t.value === "score" ? { f: "score", op: "min", v: 15 } : { f: t.value, op: "same" }; draw(); }
+  if (t.dataset.k === "op") { draft.conds[t.dataset.c].op = t.value; draw(); }
+  if (t.id === "incScore") { withScoreRules = t.checked; draw(); }
+  if (t.id === "inC" || t.id === "inA") t.value = lines[t.id === "inC" ? "c" : "a"].toFixed(1);
 });
+document.addEventListener("input", function (e) {
+  var t = e.target;
+  if (t.dataset.k === "v") { draft.conds[t.dataset.c].v = +t.value; $("preview").innerHTML = preview().html; }
+  if (t.id === "inC" && t.value) setLine("c", +t.value); if (t.id === "inA" && t.value) setLine("a", +t.value);
+  if (t.id === "teamN") { team.n = Math.max(2, Math.min(9, +t.value || 2)); $("planBox").innerHTML = planHtml(); } if (t.id === "teamS") { team.shared = Math.max(0, Math.min(pairs.length, +t.value || 0)); $("planBox").innerHTML = planHtml(); }
+});
+/* Keys. On Review and Table they always mean the shortcut, also while a filter list has focus. */
 document.addEventListener("keydown", function (e) {
-  if ($("fileView").hidden) return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (!$("dlg").open) save(); return; }
-  if (e.target.getAttribute && e.target.getAttribute("role") === "tab" && /^Arrow(Left|Right)$/.test(e.key)) {
-    var tabs = [].slice.call(document.querySelectorAll("[role=tab]")), n = tabs[(tabs.indexOf(e.target) + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]; tab = n.dataset.tab; draw(); n.focus(); return;
+  var k = e.key.toLowerCase(), t = e.target, h = t.closest && t.closest(".hdl");
+  if (e.ctrlKey || e.metaKey) {
+    if (k === "k") { e.preventDefault(); openPalette(); return; }
+    if ($("dlg").open || $("pal").open) return;
+    if (k === "s") { e.preventDefault(); if (tab !== "open") save(); } if (k === "z" && !/^(number|text)$/.test(t.type || "")) { e.preventDefault(); undo(); }
+    return;
   }
-  var typing = e.target.closest && e.target.closest("select, textarea, input:not([type=checkbox])");
-  if (tab !== "review" || $("dlg").open || typing || !$("keysOn").checked || e.ctrlKey || e.metaKey || e.altKey) return;
-  var k = e.key.toLowerCase(), v = { y: "Yes", n: "No", m: "Maybe", u: null };
-  if (k in v) { e.preventDefault(); setDecision(v[k]); }
-  if (k === "arrowleft") { at--; draw(); } if (k === "arrowright") { at++; draw(); }
+  if (e.altKey || $("dlg").open || $("pal").open) return;
+  if (h) { var by = { ArrowLeft: -0.5, ArrowDown: -0.5, ArrowRight: 0.5, ArrowUp: 0.5, PageDown: -2, PageUp: 2 }[e.key]; if (by) { e.preventDefault(); setLine(h.dataset.h, lines[h.dataset.h] + by); } return; }
+  if (/^(number|text)$/.test(t.type || "")) return;
+  if (e.key === "Escape" && focusOn) return setFocus(false);
+  if (tab !== "review" && tab !== "table") return;
+  var d = { y: "Yes", n: "No", m: "Maybe" }[k], arrow = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+  if (t.tagName === "SELECT" && (e.key.length === 1 && e.key !== " " || arrow)) e.preventDefault();
+  if (e.repeat && !arrow) return;
+  if (tab === "table") { if (d) markPicked(d); return; }
+  if (d) { e.preventDefault(); setDecision(d); } else if (k === "u") setDecision(null); else if (k === "f") setFocus(!focusOn); else if (arrow) { e.preventDefault(); step(arrow); }
 });
-$("save").onclick = save;
-$("undo").onclick = function () { var u = undoStack.pop(); u.forEach(function (r) { r[0].decision = r[1]; r[0].from = r[2]; }); if (u.length === 1 && tab === "review") goTo(u[0][0].p.n); else draw(); };
-$("labels").onclick = labelsDialog;
-$("rowsNoticeGo").onclick = function () { goTo(ROWS_DISAGREE); };
-$("closeFile").onclick = function () { var n = changed(), shut = function () { $("fileView").hidden = true; $("openView").hidden = false; }; if (!n) return shut(); dialog(n + " unsaved change" + (n === 1 ? "" : "s"), "<p>If you close the file now, these decisions are lost.</p>", [["Close without saving", shut], ["Keep reviewing"], ["Save", save, true]]); };
-$("bulkGo").onclick = function () { var l = bulk(), w = $("bulkWhat").value; dialog("Accept " + l.length + ' suggestions as "' + w + '"?', "<p>These " + l.length + " undecided pairs will be marked " + w + ". You have not looked at them one by one. You can undo this in one step, and nothing is in the file until you save.</p>", [["Cancel"], ["Accept " + l.length, function () { decide(l, w, "suggestion"); draw(); }, true]]); };
-$("reviewReport").onclick = function () { reportDialog("Export review report", "One line per pair: pair number, score, suggestion, confidence, reasons, final decision, and whether it came from the file, a reviewer or an accepted suggestion. No names, IDs or contact values."); };
-$("thrReport").onclick = function () { reportDialog("Export threshold report", "The rule and its percentages, both thresholds with their counts, and the table of Yes, Maybe and No by score. No member data."); };
-$("dropzone").onclick = function () { openFile("0"); };
-$("dropzone").onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openFile("0"); } };
-$("theme").onclick = function () { theme(document.documentElement.dataset.theme !== "dark"); };
-function theme(dark) { document.documentElement.dataset.theme = dark ? "dark" : "light"; $("theme").textContent = dark ? "Light mode" : "Dark mode"; }
+/* Drag: threshold lines and labels */
+var dragging = null;
+document.addEventListener("pointerdown", function (e) { var h = e.target.closest && e.target.closest(".hdl"); if (h) { dragging = h.dataset.h; h.setPointerCapture(e.pointerId); h.focus(); e.preventDefault(); } });
+document.addEventListener("pointermove", function (e) {
+  var c = $("chart"); if (!c || !geo.X) return;
+  var r = c.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, tip = $("tip");
+  if (dragging) { tip.hidden = true; return setLine(dragging, S0 + (px - geo.L) / geo.bw / 2); }
+  var i = Math.floor((px - geo.L) / geo.bw), b = geo.b[i];
+  if (!b || py < 24 || py > geo.U[1]) { tip.hidden = true; return; }
+  tip.innerHTML = "<strong>Score " + b.s.toFixed(1) + " to " + (b.s + 0.4).toFixed(1) + "</strong><br>Reviewed: Yes " + b.Yes + ", Maybe " + b.Maybe + ", No " + b.No + "<br>Score Counts: " + num(b.pop); tip.hidden = false;
+  tip.style.left = Math.max(0, Math.min(geo.W - tip.offsetWidth, px + 14)) + "px"; tip.style.top = Math.max(0, py - 60) + "px";
+});
+["pointerup", "pointercancel"].forEach(function (n) { document.addEventListener(n, function () { dragging = null; }); });
+document.addEventListener("dragstart", function (e) { var l = e.target.closest && e.target.closest(".label-list li"); if (l) e.dataTransfer.setData("text/plain", l.dataset.i); });
+document.addEventListener("dragover", function (e) { if (e.target.closest(".label-list li")) e.preventDefault(); });
+document.addEventListener("drop", function (e) { var l = e.target.closest(".label-list li"); if (l) { e.preventDefault(); moveLabel(+e.dataTransfer.getData("text/plain"), +l.dataset.i); labels(); } });
 
-$("ruleYes").value = THRESHOLD_RULE.autolinkYes; $("ruleNo").value = THRESHOLD_RULE.clericalNo; $("ruleMin").value = THRESHOLD_RULE.minimum;
-theme(q.get("theme") === "dark"); $("showSuggest").checked = q.get("suggest") === "1";
-if (q.get("view") === "open") $("openView").hidden = false;
-else { tab = q.get("view") || "review"; openFile(q.get("decided") || "40"); if (tab === "review") goTo(+(q.get("pair") || 41)); }
-window.addEventListener("resize", function () { if (tab === "thresholds" && !$("fileView").hidden) drawThresholds(); });
+/* ---- Drawing ---- */
+function keyOf(el) { if (!el || el === document.body) return null; if (el.id) return "#" + el.id; var s = Object.keys(el.dataset).map(function (k) { return '[data-' + k + '="' + el.dataset[k].replace(/"/g, "") + '"]'; }).join(""); return s || null; }
+function draw() {
+  var f = keyOf(document.activeElement), inPage = tab !== "open" && tab !== "saving", y = window.scrollY;
+  document.body.classList.toggle("focus", focusOn && tab === "review");
+  $("head").hidden = !inPage; $("filters").hidden = tab !== "review" && tab !== "table";
+  drawHead(); drawFilters(); $("view").innerHTML = VIEW[tab](); if (tab === "thresholds") drawChart(); drawToast();
+  if (f && document.activeElement === document.body) { var b = document.querySelector(f); if (b) b.focus({ preventScroll: true }); }
+  if (window.scrollY !== y) window.scrollTo(0, y);
+}
+function theme(dark) { document.documentElement.dataset.theme = dark ? "dark" : "light"; $("themeBtn").textContent = dark ? "Light mode" : "Dark mode"; }
+window.addEventListener("resize", function () { if (tab === "thresholds") drawChart(); });
+$("exampleSelect").onchange = function () { load(this.value); clearFilter(); if (tab === "open" || tab === "saving") tab = "review"; draw(); };
+
+resetLayout(); makeFilters(); theme(q.get("theme") === "dark");
+$("exampleSelect").value = /^(0|40|all)$/.test(q.get("decided") || "") ? q.get("decided") : "40"; load($("exampleSelect").value);
+dense = q.get("density") === "compact"; showSug = q.get("suggest") === "1"; focusOn = q.get("focus") === "1"; if (q.get("order")) order = q.get("order"); if (q.get("team")) team.mode = q.get("team");
+tab = VIEW[q.get("view")] ? q.get("view") : "review"; if (pairs[q.get("pair") - 1]) cur = pairs[q.get("pair") - 1];
+draw();
 </script>
 </body>
 </html>

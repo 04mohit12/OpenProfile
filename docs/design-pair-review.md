@@ -1,8 +1,9 @@
 # Design: Pair review
 
-**Status:** approved 2026-12-22 with the changes below. Step 1 (read and save the file) comes first, then a stop for a test in the real MDM Pair Manager.
+**Status:** approved 2026-12-22 with the changes below. Step 1 (read and save the file) is built. The test in the real MDM Pair Manager is still open: that environment does not allow files in or out.
+**Second version approved 2026-12-23** with the changes listed under it. Steps 2 onward are being built, one commit per step.
 Branch: `feature/pair-review`, made from `feature/advanced-profiling` at `43671c9`.
-Mock-up: `docs/mockups/pair-review.html`, on 120 made-up pairs. The comparison, suggestion and threshold rules in it really run; opening and saving a file is only shown. To see it with its styles, open the file in a browser such as Edge. URL options are in its first comment.
+Mock-up: `docs/mockups/pair-review.html`, on 120 made-up pairs. The comparison, suggestion, bulk rule, threshold and agreement calculations in it really run; opening, saving, splitting and exporting files are only shown. To see it with its styles, open the file in a browser such as Edge. URL options are in its first comment.
 
 **Changes at approval:**
 - The sidebar has two items: "Profiling" (its tabs are Overview, Columns, Relationships, Duplicates, Compare) and "Pair review". Own commit.
@@ -15,19 +16,32 @@ Mock-up: `docs/mockups/pair-review.html`, on 120 made-up pairs. The comparison, 
 
 **Added later the same day:** ideas borrowed from another tool, and two we will not adopt (section 13).
 
-The mock-up shows the design before these changes, except for the sidebar.
+**Second version (2026-12-23), approved:**
+- Screens: table, bulk rules and team tabs, what-if threshold lines, command palette, focus mode, row density, Undo message (section 3).
+- Names are compared word by word, with a list of spelling variants (section 4).
+- Pairs decided by a score rule are left out of the thresholds by default (section 6).
+- The review report says who or what decided each pair, and when (section 8).
+- Team review: split, merge, disagreements and Cohen's kappa (section 14).
+
+**Changes at that approval:**
+- Maybe has its own shade and no longer shares grey with "Not evidence" (section 3).
+- An earlier review report can be opened beside the `.xls`: pair numbers and "Decided by" only (section 8).
+- Reviewers get working files with only their pairs. Merge copies the decisions into the original `.xls`, and refuses files that do not match it (section 14).
+- The name word lists are one editable constant with your lists (section 4).
+
+The mock-up shows all of this. Files are not really read or written in it.
 
 ## Goal
 Replace IBM Initiate Pair Manager for reviewing MDM candidate pairs, so that match thresholds can be calibrated.
 - **Pair Manager, modernised:** open the MDM `.xls`, decide Yes / No / Maybe, save the same file.
 - **Assisted review:** fixed rules suggest a decision with reasons. The reviewer decides.
 
-Not included: other file formats, cloud AI, several reviewers in one file at a time, changes to the MDM file beyond the Same? column.
+Not included: other file formats, cloud AI, several people working in the same file at the same time (section 14 gives each reviewer a file), changes to the MDM file beyond the Same? column.
 
 ## Where it runs
 - Everything runs in the browser. The file is not uploaded and there is no new API route.
 - It is a new item, "Pair review", in the existing page. It shares the login, theme and styles.
-- **Nothing from the file is stored in the browser.** Only the label layout is remembered (column names, order, shown or hidden).
+- **Nothing from the file is stored in the browser.** Only display choices are remembered: the label layout (column names, order, shown or hidden), row order, row density and theme.
 - If the login expires during a review, the login screen appears over the page. Decisions stay in memory and are there after signing in again.
 - If the browser or laptop stops, unsaved decisions are lost. "Save every N decisions" limits how many (section 2).
 
@@ -90,9 +104,9 @@ SheetJS was tested first (Community Edition 0.20.3, licence Apache-2.0). It writ
 | Situation | What happens |
 |---|---|
 | Edge or Chrome, file opened with the picker or dropped | Saves to the same file. The browser asks for permission once per session. |
-| Another browser, or company policy blocks it | Downloads a copy with the same name. |
+| Another browser, or company policy blocks it | Downloads a copy named `<file>_reviewed.xls`. The original is left alone. |
 | File is open in Excel | "Close it in Excel, then save again", with "Download a copy". |
-| File changed since it was opened | Warns before overwriting. |
+| File changed since it was opened | It is not overwritten. The reviewer can save as a copy. |
 
 Excel changes a file just by opening it: in our test it wrote the Windows user name into 16 bytes, with no save. So the "changed" check compares cell values, not the file date or raw bytes.
 
@@ -106,21 +120,44 @@ const REMIND_AFTER = 25;       // unsaved decisions before the reminder
 - **Save every N decisions** is off until the reviewer turns it on and picks N. It writes to the file they opened, with the same checks as Save. It needs Edge or Chrome and write permission; elsewhere the option is disabled with the reason.
 - If an automatic save fails, it stops, says why, and the decisions stay unsaved in memory.
 - **Reminder** at 25 unsaved decisions, and again after every 25 more. It does not block the review.
-- Nothing is ever kept in browser storage.
+- Decisions are never kept in browser storage.
 
 ## 3. Reviewing a pair
 - Title: file name. Then "Pair x of N", score and match status.
-- Grid: label, member 1, member 2, comparison. Each comparison has an icon and a word, so colour is never the only sign.
-- Filters: All / Undecided / Yes / No / Maybe, score range, "Has a conflict".
+- Key-field chips, then the grid: label, member 1, member 2, comparison. Each comparison has an icon and a word, so colour is never the only sign.
+- Values are in a monospace font and start at the same position for both members, so characters can be compared by eye.
+- Filters: All / Undecided / Yes / No / Maybe, score range, "Has a conflict", and "Decided by" (a person, accepted suggestion, a rule, already in the file).
 - Go to pair number, previous, next, and "Go to the next pair after deciding".
 - Undo, including undo of a bulk accept in one step.
 - Configure labels: show or hide, drag, or use the up and down buttons from the keyboard.
+- **Row order:** file order, own label order, or differences first (section 13).
+- **Row density:** comfortable or compact.
+- **Focus mode:** only the pair and the decision buttons. Escape leaves it.
+- **After each decision** a short message such as "Pair 47 marked Yes" with Undo appears in the decision bar. It never covers values.
+- **Command palette (Ctrl+K):** go to a pair, filter, open a bulk rule, save. Opening a rule shows its preview; the palette never applies one.
+- **Colours:** green, amber, red and grey describe evidence. Decisions use blue (Yes), the text colour (No: near-black, near-white in dark mode) and orchid (Maybe), each with its letter or word. No decision uses green, amber, red or grey.
+- **Contrast of the badge text**, light / dark: Yes 6.0 / 5.4, No 13.3 / 13.8, Maybe 5.2 / 7.0. At least 4.5 is needed. Yes and Maybe also stay apart for colour-blind readers.
+- Transitions last 150 ms and are off when the system asks for reduced motion.
+- Works in light and dark, and from 375 px wide.
+
+| Tab | Purpose |
+|---|---|
+| Review | One pair at a time |
+| Table | Many pairs, multi-select (section 13) |
+| Rules | Bulk rules with a preview (section 13) |
+| Suggestions | Section 5 |
+| Thresholds | Section 6 |
+| Accuracy | Section 7 |
+| Team | Section 14 |
 
 | Key | Action |
 |---|---|
 | Y / N / M / U | Yes / No / Maybe / Undecided |
 | Left / Right | Previous / next pair |
+| F | Focus mode on or off |
 | Ctrl+S | Save |
+| Ctrl+Z | Undo |
+| Ctrl+K | Command palette |
 
 Keys do nothing while typing in a field or with a dialog open. The letter and arrow keys can be switched off.
 
@@ -130,14 +167,54 @@ Each attribute gets a role from its column name (name, PAN, passport, birth date
 | Result | Colour | When |
 |---|---|---|
 | Exact match | green | Same value. Case and extra spaces are ignored. |
-| Similar | amber | Name: same words, initials, another order, one name shorter, one letter different, or a suffix removed. Phone: same last 10 digits. Birth date: day and month swapped. Address: at least 60% of words shared. |
+| Similar | amber | Name: all words of the shorter name find a partner (see "Names, word by word"), or a tag or an S/O part was left out. Phone: same last 10 digits. Birth date: day and month swapped. Address: at least 60% of words shared. |
 | Conflict | red | Two valid but different PANs, passports, birth dates or genders. |
 | Different | none | Different names, phones, emails or addresses. People have several, so this is not a conflict. |
 | Not evidence | grey | Blank on either side, a placeholder, or an ID with an invalid format. **Two equal placeholders are grey, never green.** |
 
 All values are in one constants object, shown on screen as "How pairs are compared":
 - **Placeholders:** birth date 1900-01-01, 1901-01-01, 9999-12-31; postal code 000000, 111111, 999999; gender 0, U, UNKNOWN, NA; phone 0000000000, 9999999999, 1234567890; any column NA, N/A, NULL, NONE, UNKNOWN, "-", ".".
-- **Name suffixes removed:** STAFF, STF, HUF, CODE (with the number after it). Titles such as MR, MRS and DR are ignored.
+- **Names:** `NAME_RULES`, below.
+
+### Names, word by word
+Titles, tags and relation parts are taken off first. Each remaining word is then paired with one word of the other name. The strongest kind of pairing goes first:
+
+| Order | Pairing | Example |
+|---|---|---|
+| 1 | Same word, in any position | KUMAR = KUMAR |
+| 2 | Spelling variant from the list | MOHD = MOHAMMED |
+| 3 | One letter different, in words of at least 5 letters | SURESH = SURESHA |
+| 4 | Initial | K = KUMAR |
+| - | Optional word without a partner | DEVI in ANITA DEVI and ANITA |
+| - | No partner | shown as "only in member 1" or "only in member 2" |
+
+- **The names fit** when every word of the shorter name has a partner, and at least two words are paired. One pair is enough when it is the same word or a listed variant and nothing else is left over except optional words: ANITA DEVI fits ANITA, but not ANITA SHARMA. The result is Similar.
+- **Exact match** needs the same words in the same order, and no tag or relation part, unless the two values are completely equal.
+- **Shown under the names:** the pairings that are not plain equal words, for example "MOHD = MOHAMMED variant" and "STAFF left out". The characters that differ are marked, but only when at least half of the word is the same; otherwise the marks would cover everything.
+- **HUF is more than a suffix:** it is removed for the comparison, but HUF on one side only still leads to No (section 5, rule 1).
+- A name that fits never gives Yes alone. It also needs the same PAN, passport or mobile (rule 9).
+
+```js
+const NAME_RULES = {           // the one place to edit: add a word or a row
+  titles: ["MR", "MRS", "MS", "SMT", "SHRI", "SH", "KUMARI", "DR"],
+  tags: ["STAFF", "STF", "HUF", "CODE"],
+  relations: ["S/O", "D/O", "W/O", "C/O"],
+  variants: [                  // each row is one name
+    ["MOHD", "MD", "MOHAMMAD", "MOHAMMED", "MUHAMMAD"],
+    ["GH", "GHULAM"],
+    ["SK", "SHAIKH", "SHEIKH"],
+    ["BHAT", "BHATT", "BUTT"],
+    ["KR", "KUMAR"]
+  ],
+  optional: ["DEVI", "KUMARI"]
+};
+```
+- **Titles** are left out without a note. **Tags** are left out and noted; CODE also takes the number after it.
+- **Relations:** the marker and all text after it are left out, also when written "S / O" or "S/O.". Different fathers' names are therefore not evidence.
+- **KUMARI is in two lists.** At the front of a name it is a title. Anywhere else it is an optional word, and it is never taken as a misspelling of KUMAR.
+- **Optional words** may be missing on one side. As the first word they count: DEVI PRASAD is not PRASAD.
+- These are your lists of 2026-12-23. The earlier rows from general knowledge are gone, so LAXMI and LAKSHMI now count as different first names. **Different first names lead to No** (section 5, rule 6), so a missing row can cause a wrong No suggestion. Add rows as you find them.
+- The list is shown on screen under "How pairs are compared". It is not learned from files.
 
 ## 5. Suggestions
 The first rule that applies decides. Reasons are plain words and contain no values.
@@ -176,31 +253,59 @@ On the synthetic file the rules agree with the intended answer for all 120 pairs
 | Clerical above autolink | A message that they cross, and no review count |
 | Weak scores hidden by strong ones above them | The result for the first point above autolink, beside the total |
 | The sample does not follow the real score spread | A second percentage, weighted by the Score Counts frequencies |
-| Some decisions are accepted suggestions | "N of M decisions came from accepted suggestions", always shown: these show what the rules think, not what a reviewer saw |
+| Some decisions are accepted suggestions or bulk rules | How many came from each source, always shown: these show what the rules think, not what a reviewer saw |
+| Some pairs were decided by a rule with a score condition | They are **left out by default**. A checkbox beside the chart says how many and includes them: "Include 11 pairs decided by rules that use the score" |
+
+**Why score rules are left out:** a rule such as "score is at least 12, mark as Yes" would put the answer into the figures that are meant to find it. Bulk rules without a score condition count. The threshold report states which choice was used. For files saved and opened again, see section 8.
+
+### What-if lines
+- The chart has two lines, clerical and autolink. They start at the suggested scores and can be dragged, moved with the arrow keys, or typed. They move in steps of 0.5 and cannot cross. "Back to suggested" resets them.
+- For each of the three areas (below review, clerical review, autolink) it shows the count and share from Score Counts, and the reviewed Yes, Maybe and No.
+- Mistakes are named: a No in the autolink area "would be linked wrongly", a Yes below review "would be lost".
+- Moving the lines changes no decision and nothing in the file.
 
 - From Score Counts it also shows how many pairs would autolink, go to review, or fall below review.
 - **Assumption, written on the tab:** "Frequency in Score Counts is read as the number of pairs at that score in the whole population."
-- Chart: Yes / Maybe / No per whole score with both thresholds marked, details on hover or keyboard focus, and the same figures as a table. Its blue, grey and orange are separate from the green, amber and red of the comparison.
+- Chart: Yes / Maybe / No per half score, with the Score Counts below on the same score axis, details on hover, and the same figures as a table. It uses the decision colours of section 3.
 
 Example, all 120 synthetic pairs with their intended answers: clerical 7.0 (18 of 18 No), autolink 14.0 (38 of 39 Yes, 97.4%; 96.5% weighted). The mock-up changes some decisions on purpose, so its counts differ slightly.
 
 ## 7. Accuracy
 For a reviewed file: agreement overall and by confidence, and a table of suggestion against decision.
 - Counts only. No names, IDs or pair numbers on screen or in an export, so results from real files can be shared.
-- Pairs decided by accepting a suggestion in this session are left out. After saving and reopening, the file cannot show which those were, so use files reviewed without suggestions.
+- Pairs decided by an accepted suggestion or a bulk rule are left out, because they were not decided independently. Their number is shown. After saving and reopening, the file cannot show which those were (section 8), so use files reviewed without suggestions or rules.
 
 ## 8. Reports
 Separate files, `.xlsx` or `.csv`. The MDM file never gets extra columns or sheets.
-- **Review report:** pair number, score, suggestion, confidence, reasons, final decision, and **Decided by**: "Accepted suggestion", "Person", or "Already in the file" (its origin is not known).
-- **Threshold report:** the rule, both thresholds with their counts, and the table by score.
+- **Review report:** pair number, score, suggestion, confidence, reasons, final decision, and the columns below.
+- **Threshold report:** the rule, both thresholds with their counts, the what-if lines if moved, whether score rules were included, and the table by score.
+- **Agreement report** (team review): kappa per two reviewers, and the disagreements by pair number.
 
-Neither contains names, IDs or contact values. They reuse `xlsx-writer.js`, which already guards against formulas in text.
+| Column | Content |
+|---|---|
+| Decided by | "Person", "Accepted suggestion", "Bulk rule", "Bulk rule with score", or "Already in the file" (its origin is not known) |
+| Rule | The rule's text, for a bulk rule |
+| Reviewer | The name or initials typed in the report dialog, or the reviewer number from a team file. Optional. |
+| Time | Local date and time of the last decision on the pair. "Not known" for decisions already in the file. |
+
+Undo restores the earlier decision with its earlier "Decided by" and time.
+
+### Opening a review report beside the file (optional)
+The MDM file can hold only Yes, No or Maybe. After saving and opening it again, every decision reads "Already in the file", and a score rule's pairs would count for the thresholds again. Browser storage is not an option, so the review report can be opened together with the `.xls`.
+- **Only two columns are read: pair number and "Decided by".** Everything else in the report is ignored.
+- It only relabels decisions that are "Already in the file". It never sets, changes or removes a decision, and pairs that are undecided now are skipped.
+- The screen shows how many entries were used, and how many were not.
+- Keep the report with its `.xls`. The app cannot tell when a decision was changed elsewhere after the report was made.
+- Without a report, the Thresholds tab says that the origin of N decisions is not known, so score rules cannot be left out.
+
+No report contains customer names, IDs or contact values. They reuse `xlsx-writer.js`, which already guards against formulas in text.
 
 ## 9. Files
 | File | Purpose |
 |---|---|
 | `frontend/static/pair-file.js` (new) | Read the `.xls`, edit the Same? cells, compare before saving |
-| `frontend/static/pair-rules.js` (new) | Constants, comparison, suggestions, thresholds, accuracy |
+| `frontend/static/pair-rules.js` (new) | Constants, comparison, name words, suggestions, bulk rules, thresholds, accuracy |
+| `frontend/static/pair-team.js` (new) | Working files, merge, disagreements, kappa |
 | `frontend/static/pair-review.js` (new) | The screen |
 | `index.html`, `styles.css`, `app.js` | Menu item, view, styles |
 | `tools/pair_file.js` (new) | Check a file (counts only) or save decisions into a copy, from the command line. Uses the app's own `pair-file.js`. For the MDM test before the screen exists |
@@ -215,13 +320,15 @@ Each step is one commit, with failing tests first. Before step 1, two small comm
 | Step | Content | Main tests |
 |---|---|---|
 | 1 | Generator, fixtures, read and write the file | No decisions gives identical bytes. After setting Yes, No, Maybe and blank, every other cell is equal, checked by a second reader (`xlrd`). Large files, non-Latin names, bad files. |
-| 2 | Comparison rules | Each row of section 4, and each placeholder |
-| 3 | Review screen, filters, keys, labels | Filter and navigation logic, rows that disagree, no input field for attribute values |
+| 2 | Comparison rules, name words and variants | Each row of section 4, each placeholder, each pairing kind, each title, tag, relation, variant and optional word; the same result with the members swapped |
+| 3 | Review screen: chips, difference marks, row order, density, focus, filters, keys, palette, labels | Filter and navigation logic, rows that disagree, no input field for attribute values, keys never change a filter |
 | 4 | Save to the same file or download, Save every N, reminder, warnings | Changed file, blocked save, unsaved decisions after login expiry |
-| 5 | Thresholds and report | Each case in section 6, with hand-worked counts |
-| 6 | Suggestions, accuracy, review report | Each rule in section 5; nothing written without an accept; no values in reports |
+| 5 | Table and bulk rules | Select-all covers every filtered pair; the preview equals what is applied; decided pairs untouched; each Undo |
+| 6 | Thresholds, what-if lines and report | Each case in section 6, with hand-worked counts; score rules left out and included; the three areas add up to Score Counts |
+| 7 | Suggestions, accuracy, review report | Each rule in section 5; nothing written without an accept; each "Decided by" value; no values in reports; a report beside the file relabels and never changes a decision |
+| 8 | Team review | Working files hold only the reviewer's pairs; each refusal in section 14; after a merge only Same? differs from the original; kappa against a textbook example and its undefined case |
 
-After step 1, please import one saved file into MDM before the rest is built on it. The other check is yours too: open and save a real file without decisions, and confirm the app reports no change.
+Please import one saved file into MDM as soon as that is possible. Until then, the later steps rest on a writer that MDM has not confirmed. The other check is yours too: open and save a real file without decisions, and confirm the app reports no change.
 
 ## 11. Testing and release
 - `.github/workflows/tests.yml` runs for `feature/advanced-profiling` and `feature/pair-review`.
@@ -234,9 +341,17 @@ After step 1, please import one saved file into MDM before the rest is built on 
 4. "Save every N decisions" is optional and writes only to the user's own file. Reminder after 25 unsaved decisions.
 5. Threshold defaults 95% / 95% / 10 pairs, all configurable. The Frequency assumption is shown.
 6. GitHub Actions runs on `feature/pair-review`.
+7. Pairs decided by a bulk rule with a score condition are left out of the thresholds by default, with a visible choice to include them (section 6).
+
+Added 2026-12-23:
+
+8. Maybe has its own shade, apart from the evidence colours.
+9. A review report can be opened beside the `.xls`; only pair number and "Decided by" are read.
+10. Working files hold only the reviewer's pairs and need not be MDM files. Merge writes into the original.
+11. The name word lists in section 4.
 
 ## 13. Borrowed ideas
-Added 2026-12-22, after trying another pair review tool with synthetic data only. Ideas were taken, not code. **None of this is built:** Pair review is paused after step 1. Where each idea goes in section 10 is decided when work resumes.
+Added 2026-12-22, after trying another pair review tool with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.
 
 ### What we will adopt
 | Idea | How it works here | Why |
@@ -257,11 +372,9 @@ Example: "PAN is an exact match and score is at least 12, mark as Yes".
 - **Own Undo:** each applied rule is listed with its own Undo. It clears only the pairs that still have that rule's decision; a pair changed by hand since then keeps the new decision. The normal Undo also treats a rule as one step, in order with the other decisions.
 - **Always marked:**
   - Review report: "Decided by" gets a fourth value, "Bulk rule", with the rule's text.
-  - Thresholds tab: "N of M decisions came from bulk rules", beside the count of accepted suggestions.
+  - Thresholds tab: the number from bulk rules, beside the number of accepted suggestions. Score rules are left out by default (section 6).
   - Filter: "Decided by a rule".
-- Rules and marks are kept in memory only. After saving and reopening, these pairs show "Already in the file", as accepted suggestions do.
-
-**To decide before building:** whether pairs decided by a rule with a score condition count for the thresholds. A rule such as "score is at least 12, mark as Yes" puts the answer into the figures that are meant to find it.
+- Rules and marks are kept in memory only. After saving and reopening, these pairs show "Already in the file", as accepted suggestions do. A review report opened beside the file brings them back (section 8).
 
 ### What we will not adopt
 | Not adopted | Why |
@@ -270,3 +383,60 @@ Example: "PAN is an exact match and score is at least 12, mark as Yes".
 | A copy of the pair data in the browser | It stays on the laptop after the review. In our test, the pairs and decisions were still in the browser after the project was deleted on the server. |
 
 **The cost:** no list of past projects, and no resuming on another computer. To continue later, the reviewer saves to their own file and opens it again; "Save every N decisions" (section 2) limits what can be lost.
+
+## 14. Team review
+Several people review one batch, each in their own file. **The app sends nothing.** All files are read and written on the user's computer, and people pass them on in the way your company allows.
+
+### Split
+1. Open the original file. Choose the number of reviewers and the number of shared pairs (30 at first).
+2. The app proposes ranges by the pairs' position in the file: the shared pairs for everyone, then an equal part of the rest for each reviewer.
+3. It writes one working file per reviewer, to a chosen folder in Edge or Chrome, otherwise as downloads.
+
+Example, 120 pairs, 3 reviewers, 30 shared: each decides 60 pairs. The first file is `pair_review_batch_b_R1_shared1-30_own31-60_working.xls`.
+
+- **A working file holds only that reviewer's own and shared pairs.** It has the same columns, so the app opens it like any other pair file.
+- **It is not an MDM file.** The name ends in `_working`, and an extra sheet says so. The app shows a notice when one is open, and never offers it for MDM.
+- Each reviewer still receives the personal data of their own pairs. The Split screen says so before creating the files.
+- Shared pairs are the first ones in the file. If the file is sorted by score, they are not typical of the batch, so the start of the shared range can be changed.
+- Pairs already decided in the original keep their decision and are nobody's work. The screen shows how many undecided pairs each range has.
+
+### Merge
+Open the original, then add the reviewers' working files. Decisions are copied into the original by pair number.
+
+| Check | When it fails |
+|---|---|
+| The columns are the same as in the original | The file is refused |
+| Every pair number exists in the original | The file is refused, and the message names the pair number |
+| Both member records of each pair equal the original in every cell outside Same? | The file is refused, and the message names the pair and column, not the value |
+| Each pair has a file, and own pairs are in one file only | A list of missing or repeated pairs; missing pairs stay undecided |
+| Decisions of the original are unchanged | Listed as a disagreement; the original's decision stays |
+
+- **Own pairs:** the assigned reviewer's decision is used.
+- **Shared pairs:** used when everyone who decided the pair chose the same. Otherwise it is a disagreement.
+- **Disagreements** are listed with each reviewer's choice, and the pair number opens the pair. A pair stays undecided until a person picks Yes, No or Maybe. There is no automatic majority.
+- Nothing changes until "Copy N decisions into the original". It is one Undo step, then saving works as usual: only Same? changes, with the same checks as section 2.
+- Merged decisions count as "Person", with the reviewer and no time, because the `.xls` does not hold more. A settled disagreement gets the name of the person who settled it.
+
+### Agreement score: Cohen's kappa
+How far two reviewers agree beyond what chance alone would give.
+
+`kappa = (po - pe) / (1 - pe)`
+- `po` is the share of pairs with the same decision. `pe` is the share expected by chance, from how often each of the two used Yes, No and Maybe.
+- It uses the shared pairs that both reviewers decided themselves. Pairs already decided in the original are left out.
+- With three or more reviewers there is one kappa for each two of them, and their plain average.
+- "Not defined" is shown when both gave the same single answer to every pair, because `1 - pe` is then 0.
+- Under 30 pairs it says that the figure is uncertain.
+- Maybe is a decision like the others: Yes against Maybe counts as a full disagreement.
+
+| Kappa | Wording |
+|---|---|
+| 0 or below | No better than chance |
+| up to 0.20 | Slight |
+| 0.21 to 0.40 | Fair |
+| 0.41 to 0.60 | Moderate |
+| 0.61 to 0.80 | Substantial |
+| 0.81 and up | Almost perfect |
+
+These words are a common convention (Landis and Koch), not a pass mark. The number of equal decisions is always shown beside kappa.
+
+**Reviewers should decide the shared pairs without suggestions and bulk rules.** If two people accept the same suggestion, kappa measures the rules and not the people. The app says so while a reviewer is in the shared range.
