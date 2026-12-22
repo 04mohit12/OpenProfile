@@ -217,7 +217,7 @@
   function nameNotes(result) {
     if (!result || !result.align || result.state === "exact") return [];
     const why = {
-      variant: "spelling variant", spelling: "one letter differs", initial: "initial",
+      variant: "spelling variant", spelling: "similar spelling", initial: "initial",
       different: "different word", optional: "may be missing"
     };
     const notes = [];
@@ -467,7 +467,7 @@
     }
 
     function rulesDialog() {
-      const { NAME_RULES: names, PLACEHOLDERS: empty } = rules;
+      const { NAME_RULES: names, PLACEHOLDERS: empty, SIMILAR_WORDS: similar, SAME_SOUND: sound } = rules;
       const line = (word, text) => h("li", {}, h("strong", {}, word), ` ${text}`);
       const state = (name, text) => h("li", {}, evidence(name), h("span", {}, text));
       ask("How pairs are compared", [
@@ -483,6 +483,9 @@
           line("Tags left out and noted:", names.tags.join(", ")),
           line("Left out with the text after them:", names.relations.join(", ")),
           names.variants.map((row) => line("Same name:", row.join(" = "))),
+          line("Similar spelling:", `Jaro-Winkler similarity of at least ${similar.atLeast.toFixed(2)}. ` +
+            `Words under ${similar.minLetters} letters must be equal or listed. ` +
+            sound.map(([from, to]) => `${from.source} is read as ${to}.`).join(" ")),
           line("May be missing on one side:", names.optional.join(", "))),
         h("h3", {}, "Values that only fill a field"),
         h("ul", { class: "pr-rules" }, Object.entries(empty).map(([role, values]) =>

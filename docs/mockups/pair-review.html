@@ -473,23 +473,29 @@ function nameParts(v) {
   }
   return { words: out, tags: tags };
 }
-function oneSlip(a, b) {
-  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
-  var i = 0, j = 0, slips = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { i++; j++; continue; }
-    if (++slips > 1) return false;
-    if (a.length >= b.length) i++;
-    if (b.length >= a.length) j++;
-  }
-  return slips + (a.length - i) + (b.length - j) <= 1;
+const SAME_SOUND = [[/X/g, "KSH"]];
+function wordSimilarity(x, y) {
+  const [a, b] = [x, y].map((w) => SAME_SOUND.reduce((t, [from, to]) => t.replace(from, to), w))
+    .sort((p, q) => p.length - q.length || (p < q ? -1 : 1));                       // the same result both ways
+  const reach = Math.max(0, Math.floor(b.length / 2) - 1), taken = [], one = [], two = [];
+  for (let i = 0; i < a.length; i++)
+    for (let j = Math.max(0, i - reach); j <= Math.min(b.length - 1, i + reach); j++)
+      if (!taken[j] && a[i] === b[j]) { taken[j] = true; one.push(a[i]); break; }
+  if (!one.length) return 0;
+  for (let j = 0; j < b.length; j++) if (taken[j]) two.push(b[j]);
+  const n = one.length, swaps = one.filter((c, i) => c !== two[i]).length / 2;
+  const jaro = (n / a.length + n / b.length + (n - swaps) / n) / 3;
+  let start = 0;
+  while (start < 4 && start < a.length && a[start] === b[start]) start++;
+  return jaro + start * 0.1 * (1 - jaro);
 }
+function similarWords(a, b) { return Math.min(a.length, b.length) >= 5 && wordSimilarity(a, b) >= 0.90; }
 function sameVariant(a, b) { return a !== b && NAME_RULES.variants.some(function (g) { return g.indexOf(a) >= 0 && g.indexOf(b) >= 0; }); }
 var MARK_MIN_SHARED = 0.5;                                     // mark characters only when at least half of them agree
 var WORD_KINDS = [                                             // tried in this order, strongest first
   ["same", function (a, b) { return a === b; }],
   ["variant", sameVariant],
-  ["spelling", function (a, b) { return NAME_RULES.optional.indexOf(a) < 0 && NAME_RULES.optional.indexOf(b) < 0 && oneSlip(a, b); }],
+  ["spelling", function (a, b) { return NAME_RULES.optional.indexOf(a) < 0 && NAME_RULES.optional.indexOf(b) < 0 && similarWords(a, b); }],
   ["initial", function (a, b) { return a.length !== b.length && (a.length === 1 || b.length === 1) && a[0] === b[0]; }]
 ];
 function wordFits(a, b) { return WORD_KINDS.some(function (k) { return k[1](a, b); }); }
@@ -522,7 +528,7 @@ function compareNames(x, y) {
   var small = Math.min(core(a.words), core(b.words)), alone = !has("only") && !has("different") && (has("same") || has("variant"));
   if (!has("different") && (hits.length >= 2 && hits.length >= small && (small > 1 || !has("only")) || alone)) {
     var optional = align.filter(function (w) { return w[2] === "optional"; }).map(function (w) { return w[0] || w[1]; });
-    var note = [has("variant") && "spelling variant", has("initial") && "initials match", has("spelling") && "spelling differs", has("only") && "one name is shorter",
+    var note = [has("variant") && "spelling variant", has("initial") && "initials match", has("spelling") && "similar spelling", has("only") && "one name is shorter",
       optional.length && optional.join(", ") + " optional"].filter(Boolean).slice(0, 2).join(", ") || "word order differs";
     return { state: "similar", note: [note, tagNote].filter(Boolean).join("; "), huf: huf, fits: true, align: align, tags: tags };
   }
@@ -828,7 +834,7 @@ function gridRows(x) {
 function wordLine(r) {
   if (!r.align || r.state === "exact") return "";
   var out = r.align.filter(function (w) { return w[2] !== "same"; }).map(function (w) {
-    return w[2] === "only" ? "<span><b>" + esc(w[0] || w[1]) + "</b> only in member " + (w[0] ? 1 : 2) + "</span>" : "<span><b>" + esc(w[0]) + (w[2] === "different" ? " \u2260 " : " = ") + esc(w[1]) + "</b> " + { variant: "spelling variant", spelling: "one letter differs", initial: "initial", different: "different word" }[w[2]] + "</span>";
+    return w[2] === "only" ? "<span><b>" + esc(w[0] || w[1]) + "</b> only in member " + (w[0] ? 1 : 2) + "</span>" : "<span><b>" + esc(w[0]) + (w[2] === "different" ? " \u2260 " : " = ") + esc(w[1]) + "</b> " + { variant: "spelling variant", spelling: "similar spelling", initial: "initial", different: "different word" }[w[2]] + "</span>";
   });
   if (r.tags && r.tags.length) out.push("<span><b>" + esc(r.tags.join(", ")) + "</b> left out</span>");
   return out.length ? '<div class="words" role="cell">' + out.join("") + "</div>" : "";

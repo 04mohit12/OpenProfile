@@ -42,7 +42,10 @@
     ["postal", /POSTAL|ZIP|PINCODE/], ["address", /ADDRESS\d|ADDRLINE/]
   ];
   const VALID = { pan: /^[A-Z]{5}[0-9]{4}[A-Z]$/, passport: /^[A-Z][0-9]{7}$/, phone: /^[6-9][0-9]{9}$/ };
-  const SPELLING_MIN_LETTERS = 5;     // shorter words must be equal: RAJU and RAJA are two names
+  // Two name words are similar from this Jaro-Winkler similarity on. Words under minLetters must be equal
+  // or listed as variants, because one letter weighs too much in them: RAJ and RAJA reach 0.94.
+  const SIMILAR_WORDS = { atLeast: 0.90, minLetters: 5 };
+  const SAME_SOUND = [[/X/g, "KSH"]]; // read alike before measuring: LAXMI and LAKSHMI
   const ADDRESS_MIN_SHARED = 0.6;     // part of the words that must be the same
   const MARK_MIN_SHARED = 0.5;        // mark characters only when at least half of them agree
   const NOT_WORD = /[^\p{L}\p{M}\p{N}]+/u;
@@ -101,18 +104,23 @@
     return { words, tags };
   }
 
-  // One letter changed, added or missing.
-  function oneSlip(a, b) {
-    if (Math.min(a.length, b.length) < SPELLING_MIN_LETTERS || Math.abs(a.length - b.length) > 1) return false;
-    let i = 0, j = 0, slips = 0;
-    while (i < a.length && j < b.length) {
-      if (a[i] === b[j]) { i++; j++; continue; }
-      if (++slips > 1) return false;
-      if (a.length >= b.length) i++;
-      if (b.length >= a.length) j++;
-    }
-    return slips + (a.length - i) + (b.length - j) <= 1;
+  // Jaro-Winkler: 1 is the same word, 0 has nothing in common. Equal first letters (up to 4) count extra.
+  function wordSimilarity(x, y) {
+    const [a, b] = [x, y].map((w) => SAME_SOUND.reduce((t, [from, to]) => t.replace(from, to), w))
+      .sort((p, q) => p.length - q.length || (p < q ? -1 : 1));                       // the same result both ways
+    const reach = Math.max(0, Math.floor(b.length / 2) - 1), taken = [], one = [], two = [];
+    for (let i = 0; i < a.length; i++)
+      for (let j = Math.max(0, i - reach); j <= Math.min(b.length - 1, i + reach); j++)
+        if (!taken[j] && a[i] === b[j]) { taken[j] = true; one.push(a[i]); break; }
+    if (!one.length) return 0;
+    for (let j = 0; j < b.length; j++) if (taken[j]) two.push(b[j]);
+    const n = one.length, swaps = one.filter((c, i) => c !== two[i]).length / 2;
+    const jaro = (n / a.length + n / b.length + (n - swaps) / n) / 3;
+    let start = 0;
+    while (start < 4 && start < a.length && a[start] === b[start]) start++;
+    return jaro + start * 0.1 * (1 - jaro);
   }
+  const similarWords = (a, b) => Math.min(a.length, b.length) >= SIMILAR_WORDS.minLetters && wordSimilarity(a, b) >= SIMILAR_WORDS.atLeast;
 
   const optionalWord = (w) => NAME_RULES.optional.includes(w);
   // In DEVI PRASAD, DEVI is the first name and counts.
@@ -121,19 +129,19 @@
   const WORD_KINDS = [                                                                // strongest first
     ["same", (a, b) => a === b],
     ["variant", (a, b) => a !== b && NAME_RULES.variants.some((row) => row.includes(a) && row.includes(b))],
-    ["spelling", (a, b) => !optionalWord(a) && !optionalWord(b) && oneSlip(a, b)],
+    ["spelling", (a, b) => !optionalWord(a) && !optionalWord(b) && similarWords(a, b)],
     ["initial", (a, b) => a.length !== b.length && (a.length === 1 || b.length === 1) && a[0] === b[0]]
   ];
   const wordFits = (a, b) => WORD_KINDS.some((k) => k[1](a, b));
 
   // Pairs up the words: [word 1, word 2, kind]. A word without a partner has "" on the other side.
-  // Pairs nearest to the front are tried first, and ties are settled without looking at the side.
+  // The most similar words are paired first, then those nearest to the front. Ties are settled without looking at the side.
   function alignNames(a, b) {
     const got = a.map(() => null), free = b.map(() => true);
     for (const [kind, fits] of WORD_KINDS) {
       const pairs = [];
-      a.forEach((w, i) => b.forEach((v, j) => { if (!got[i] && free[j] && fits(w, v)) pairs.push([i, j]); }));
-      pairs.sort((p, q) => (p[0] + p[1]) - (q[0] + q[1]) || Math.abs(p[0] - p[1]) - Math.abs(q[0] - q[1]) || p[0] - q[0]);
+      a.forEach((w, i) => b.forEach((v, j) => { if (!got[i] && free[j] && fits(w, v)) pairs.push([i, j, kind === "spelling" ? wordSimilarity(w, v) : 0]); }));
+      pairs.sort((p, q) => q[2] - p[2] || (p[0] + p[1]) - (q[0] + q[1]) || Math.abs(p[0] - p[1]) - Math.abs(q[0] - q[1]) || p[0] - q[0]);
       for (const [i, j] of pairs) if (!got[i] && free[j]) { got[i] = [a[i], b[j], kind]; free[j] = false; }
     }
     if (!got[0] && free[0]) { got[0] = [a[0], b[0], "different"]; free[0] = false; }
@@ -160,7 +168,7 @@
     const enough = hits >= 2 && hits >= shorter && (shorter > 1 || !has("only"));
     if (!has("different") && (enough || nothingLeft)) {
       const optional = align.filter((w) => w[2] === "optional").map((w) => w[0] || w[1]);
-      const notes = [has("variant") && "spelling variant", has("initial") && "initials match", has("spelling") && "spelling differs",
+      const notes = [has("variant") && "spelling variant", has("initial") && "initials match", has("spelling") && "similar spelling",
         has("only") && "one name is shorter", optional.length && optional.join(", ") + " optional"].filter(Boolean);
       return { state: "similar", note: [notes.slice(0, 2).join(", ") || "word order differs", left].filter(Boolean).join("; "), huf, fits: true, align, tags };
     }
@@ -288,7 +296,7 @@
     return c.shared < MARK_MIN_SHARED ? [plain(a), plain(b)] : [parts(a, c.one), parts(b, c.two)];
   }
 
-  const api = { PLACEHOLDERS, NAME_RULES, ROLE_WORDS, VALID, roleOf, nameParts, compareValues, comparePair, differenceMarks };
+  const api = { PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, SAME_SOUND, ROLE_WORDS, VALID, roleOf, nameParts, wordSimilarity, compareValues, comparePair, differenceMarks };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfilePairRules = api;
 })(typeof self !== "undefined" ? self : this);

@@ -110,9 +110,8 @@ CASES = [
 # names: member 1, member 2, result, note
 NAMES = [
     ("RAVI KUMAR NAIR", "NAIR RAVI KUMAR", "similar", "word order differs"),
-    ("RAVI SURESH", "RAVI SURESHA", "similar", "spelling differs"),
-    ("RAVI SURESH", "RAVI SUREXHA", "different", "different name"),                              # two letters
-    ("RAVI RAJU", "RAVI RAJA", "different", "different name"),                                   # under 5 letters
+    ("RAVI SURESH", "RAVI SURESHA", "similar", "similar spelling"),
+    ("RAVI RAJU", "RAVI RAJA", "different", "different name"),                                   # short words must be equal
     ("R K NAIR", "RAVI KRISHNA NAIR", "similar", "initials match"),
     ("R NAIR", "RAVI NAIR", "similar", "initials match"),
     ("R", "RAVI", "different", "different name"),                                                # one initial is too little
@@ -147,6 +146,25 @@ NAMES = [
     ("\u0906\u0936\u093e \u0930\u093e\u0935", "\u0930\u093e\u0935 \u0906\u0936\u093e", "similar", "word order differs"),
 ]
 CASES += [("name", *c) for c in NAMES]
+# Two words, their Jaro-Winkler similarity (X read as KSH), and whether they count as the same name.
+SIMILAR_WORDS = [
+    # at or above 0.90
+    ("LAXMI", "LAKSHMI", 1.0, True), ("LAXMAN", "LAKSHMAN", 1.0, True), ("DIXIT", "DIKSHIT", 1.0, True),
+    ("SRINIVAS", "SHRINIVAS", 0.967, True), ("PRASAD", "PRASHAD", 0.971, True), ("SURESH", "SURESHA", 0.971, True),
+    ("SANTOSH", "SANTHOSH", 0.932, True), ("RAJKUMAR", "RAJKUMARI", 0.978, True), ("PRAVIN", "PRAVEEN", 0.910, True),
+    ("ANITA", "ANIKA", 0.907, True), ("SUBHASH", "SUBASH", 0.908, True),
+    ("RAMESH", "RAJESH", 0.911, True),                             # two real names: the price of 0.90
+    # just below 0.90
+    ("SUNIL", "SUNITA", 0.893, False), ("VIJAY", "VINAY", 0.893, False), ("PRASAD", "PRASANNA", 0.892, False),
+    ("KAVITA", "SAVITA", 0.889, False), ("RAJENDRA", "RAVINDRA", 0.867, False), ("SURESH", "RAMESH", 0.778, False),
+    ("MEENA", "SURESH", 0.456, False),
+    # under 5 letters: must be equal, whatever the similarity
+    ("RAM", "RAJ", 0.822, False), ("RAJU", "RAJA", 0.883, False), ("AMIT", "ANIT", 0.850, False),
+    ("RAJ", "RAJA", 0.942, False), ("AMIT", "AMITA", 0.960, False), ("RAMA", "RAMAN", 0.960, False),
+    ("HARI", "HARISH", 0.933, False), ("SHYAM", "SHAM", 0.947, False),
+]
+CASES += [("name", f"{a} NAIR", f"{b} NAIR", "similar" if same else "different", "similar spelling" if same else "different first name")
+          for a, b, _, same in SIMILAR_WORDS]
 CASES += [("name", f"{t} RAVI NAIR", "RAVI NAIR", "exact", "") for t in TITLES]
 CASES += [("name", f"RAVI NAIR {t}", "RAVI NAIR", "similar", f"{t} left out") for t in TAGS]
 CASES += [("name", f"RAVI NAIR {r} MOHAN LAL", "RAVI NAIR", "similar", f"{r} part left out") for r in RELATIONS]
@@ -190,12 +208,40 @@ def test_the_lists_are_named_constants_with_the_agreed_values():
     assert got[1] == PLACEHOLDERS
 
 
+def test_word_similarity_is_jaro_winkler():
+    rows, limits = node("return [args[0].map(([a, b]) => [R.wordSimilarity(a, b), R.wordSimilarity(b, a)]), R.SIMILAR_WORDS];", SIMILAR_WORDS)
+    assert limits == {"atLeast": 0.90, "minLetters": 5}
+    for (a, b, value, same), (one, two) in zip(SIMILAR_WORDS, rows):
+        assert one == two == pytest.approx(value, abs=0.0006), (a, b)
+        assert same == (one >= 0.90 and min(len(a), len(b)) >= 5), (a, b)
+
+
+def test_jaro_winkler_gives_the_published_values():
+    got = node("return args[0].map(([a, b]) => R.wordSimilarity(a, b));",
+               [["MARTHA", "MARHTA"], ["DWAYNE", "DUANE"], ["JONES", "JOHNSON"], ["ABC", "ABC"], ["ABC", "DEF"]])
+    assert got == pytest.approx([0.9611, 0.84, 0.8324, 1, 0], abs=0.0001)
+
+
+def test_the_limits_are_named_constants_that_can_be_changed():
+    got = node("""
+const first = (a, b) => R.compareValues("name", a + " NAIR", b + " NAIR").note, before = [first("SUNIL", "SUNITA"), first("RAJ", "RAJA")];
+R.SIMILAR_WORDS.atLeast = 0.85; R.SIMILAR_WORDS.minLetters = 3;
+return [...before, first("SUNIL", "SUNITA"), first("RAJ", "RAJA")];
+""")
+    assert got == ["different first name"] * 2 + ["similar spelling"] * 2
+
+
+def test_the_most_similar_word_is_paired_first():
+    got = node("return R.compareValues('name', args[0], args[1]).align;", "RAMESH SURESH", "RAJESH RAMESHA SURESHA")
+    assert ["RAMESH", "RAMESHA", "spelling"] in got and ["SURESH", "SURESHA", "spelling"] in got
+
+
 def test_the_lists_can_be_edited_in_one_place():
     got = node("""
-const before = R.compareValues("name", "LAXMI RAO", "LAKSHMI RAO").state;
-R.NAME_RULES.variants.push(["LAXMI", "LAKSHMI"]);
+const before = R.compareValues("name", "SONU RAO", "SONIYA RAO").state;
+R.NAME_RULES.variants.push(["SONU", "SONIYA"]);
 R.NAME_RULES.titles.push("PROF");
-return [before, R.compareValues("name", "LAXMI RAO", "LAKSHMI RAO").state, R.compareValues("name", "PROF RAVI NAIR", "RAVI NAIR").state];
+return [before, R.compareValues("name", "SONU RAO", "SONIYA RAO").state, R.compareValues("name", "PROF RAVI NAIR", "RAVI NAIR").state];
 """)
     assert got == ["different", "similar", "exact"]
 
@@ -222,7 +268,7 @@ def test_pairings_say_which_word_went_with_which():
 
 def test_random_names_give_the_same_result_with_the_members_swapped():
     got = node("""
-const words = ["R", "K", "RAVI", "KUMAR", "KR", "KUMARI", "DEVI", "MOHD", "MD", "SURESH", "SURESHA", "SURASH", "S", "STAFF", "HUF", "SMT", "S/O", "BHAT", "BUTT"];
+const words = ["R", "K", "RAVI", "KUMAR", "KR", "KUMARI", "DEVI", "MOHD", "MD", "SURESH", "SURESHA", "SURASH", "RAMESH", "RAJESH", "RAMESHA", "LAXMI", "LAKSHMI", "S", "STAFF", "HUF", "SMT", "S/O", "BHAT", "BUTT"];
 let seed = 7; const next = (n) => (seed = (seed * 48271) % 2147483647) % n;
 const name = () => Array.from({ length: 1 + next(5) }, () => words[next(words.length)]).join(" ");
 const bad = [], states = {};

@@ -197,7 +197,7 @@ def test_row_orders():
 @needs_node
 @pytest.mark.parametrize("one, two, expected", [
     ("MOHD ALI", "MOHAMMED ALI", [["MOHD = MOHAMMED", "spelling variant"]]),
-    ("SURESH NAIR", "SURESHA NAIR", [["SURESH = SURESHA", "one letter differs"]]),
+    ("SURESH NAIR", "SURESHA NAIR", [["SURESH = SURESHA", "similar spelling"]]),
     ("R NAIR", "RAVI NAIR", [["R = RAVI", "initial"]]),
     ("RAVI NAIR", "ANIL NAIR", [["RAVI \u2260 ANIL", "different word"]]),
     ("RAVI KUMAR NAIR", "RAVI NAIR", [["KUMAR", "only in member 1"]]),
@@ -531,6 +531,7 @@ def test_leaving_the_screen_closes_dialogs_and_focus_mode():
 @needs_node
 def test_the_rule_lists_can_be_read_on_the_screen():
     text = page(START + """click(button("How pairs are compared")); return css("pr-dialog")[0].textContent;""")
+    assert "Similar spelling: Jaro-Winkler similarity of at least 0.90. Words under 5 letters must be equal or listed. X is read as KSH." in text
     for part in ["MR, MRS, MS, SMT, SHRI, SH, KUMARI, DR", "STAFF, STF, HUF, CODE", "S/O, D/O, W/O, C/O",
                  "MOHD = MD = MOHAMMAD = MOHAMMED = MUHAMMAD", "GH = GHULAM", "SK = SHAIKH = SHEIKH", "BHAT = BHATT = BUTT",
                  "KR = KUMAR", "DEVI, KUMARI", "1900-01-01", "000000", "9999999999"]:

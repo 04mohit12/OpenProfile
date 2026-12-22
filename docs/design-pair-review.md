@@ -183,7 +183,7 @@ Titles, tags and relation parts are taken off first. Each remaining word is then
 |---|---|---|
 | 1 | Same word, in any position | KUMAR = KUMAR |
 | 2 | Spelling variant from the list | MOHD = MOHAMMED |
-| 3 | One letter different, in words of at least 5 letters | SURESH = SURESHA |
+| 3 | Similar spelling, in words of at least 5 letters | SRINIVAS = SHRINIVAS |
 | 4 | Initial | K = KUMAR |
 | - | Optional word without a partner | DEVI in ANITA DEVI and ANITA |
 | - | No partner | shown as "only in member 1" or "only in member 2" |
@@ -213,8 +213,26 @@ const NAME_RULES = {           // the one place to edit: add a word or a row
 - **Relations:** the marker and all text after it are left out, also when written "S / O" or "S/O.". Different fathers' names are therefore not evidence.
 - **KUMARI is in two lists.** At the front of a name it is a title. Anywhere else it is an optional word, and it is never taken as a misspelling of KUMAR.
 - **Optional words** may be missing on one side. As the first word they count: DEVI PRASAD is not PRASAD.
-- These are your lists of 2026-12-23. The earlier rows from general knowledge are gone, so LAXMI and LAKSHMI now count as different first names. **Different first names lead to No** (section 5, rule 6), so a missing row can cause a wrong No suggestion. Add rows as you find them.
+- These are your lists of 2026-12-23. **Different first names lead to No** (section 5, rule 6), so a missing row can cause a wrong No suggestion. Add rows as you find them.
 - The list is shown on screen under "How pairs are compared". It is not learned from files.
+
+### Similar spelling
+```js
+const SIMILAR_WORDS = { atLeast: 0.90, minLetters: 5 };
+const SAME_SOUND = [[/X/g, "KSH"]];
+```
+- Two name words are similar when their **Jaro-Winkler similarity is at least 0.90**. This replaces the earlier "one letter different" rule.
+- **Short words are stricter:** if either word has fewer than 5 letters, the two must be equal or in the variant list. One letter weighs too much in a short word: RAJ and RAJA reach 0.94, AMIT and AMITA 0.96. RAM and RAJ (0.82) stay different either way.
+- **X is read as KSH before measuring.** LAXMI and LAKSHMI reach only 0.83 as written. Read this way they are equal, and so are LAXMAN and LAKSHMAN.
+
+| Similar | | Different | |
+|---|---|---|---|
+| PRASAD, PRASHAD | 0.97 | SUNIL, SUNITA | 0.89 |
+| SRINIVAS, SHRINIVAS | 0.97 | VIJAY, VINAY | 0.89 |
+| SANTOSH, SANTHOSH | 0.93 | KAVITA, SAVITA | 0.89 |
+| **RAMESH, RAJESH** | 0.91 | SURESH, RAMESH | 0.78 |
+
+- **Known weakness:** RAMESH and RAJESH are two real names, but at 0.90 they count as similar. So do ANITA and ANIKA. No limit separates them from true variants: PRAVIN and PRAVEEN reach the same 0.91. A similar name is amber and never gives Yes alone.
 
 ### Details settled while building step 2
 - **Dates** are read as `YYYY-MM-DD` (also with a time), `YYYYMMDD` and `DD/MM/YYYY`, day before month. The same date in two forms is Similar, "same date, written differently". An impossible date is "not a valid date" and not evidence.
