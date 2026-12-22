@@ -1292,10 +1292,10 @@ def test_each_value_takes_the_first_format_it_fits_day_first():
 
 
 def test_datetimes_and_dates_mix():
-    column = _column(["2017-05-24 19:00:00", "2020-12-22", "not a date"], "signed")
+    column = _column(["2017-05-24 19:00:00", "2020-12-22", "2020-12-23", "2020-12-24", "not a date"], "signed")
 
     assert column["date_format_mix"] == [
-        {"format": "YYYY-MM-DD", "count": 1},
+        {"format": "YYYY-MM-DD", "count": 3},
         {"format": "YYYY-MM-DD HH:MI:SS", "count": 1},
     ]
     assert column["unparsed_date_count"] == 1
@@ -1303,10 +1303,10 @@ def test_datetimes_and_dates_mix():
 
 def test_compact_dates_count_only_in_date_named_columns():
     dated = _column(["20210520", "2021-05-21"], "run_date")
-    plain = _column(["20210520", "2021-05-21"], "batch")
+    plain = _column(["20210520"] + ["2021-05-21"] * 4, "batch")
 
     assert {"format": "YYYYMMDD", "count": 1} in dated["date_format_mix"]
-    assert plain["date_format_mix"] == [{"format": "YYYY-MM-DD", "count": 1}]
+    assert plain["date_format_mix"] == [{"format": "YYYY-MM-DD", "count": 4}]
     assert plain["unparsed_date_count"] == 1
 
 
@@ -1348,10 +1348,10 @@ def test_day_first_still_wins_when_both_readings_work():
 
 
 def test_month_first_datetimes_count_in_a_mixed_column():
-    column = _column(["2017-05-24 19:00:00", "3/30/2022 18:28", "12/22/2020 10:40", "1-Jan"], "signed_at")
+    column = _column(["2017-05-24 19:00:00", "3/30/2022 18:28", "12/22/2020 10:40", "12/23/2020 9:15", "1-Jan"], "signed_at")
 
     assert column["date_format_mix"] == [
-        {"format": "MM/DD/YYYY HH:MI", "count": 2},
+        {"format": "MM/DD/YYYY HH:MI", "count": 3},
         {"format": "YYYY-MM-DD HH:MI:SS", "count": 1},
     ]
     assert column["unparsed_date_count"] == 1

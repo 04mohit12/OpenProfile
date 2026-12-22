@@ -58,7 +58,7 @@
     if ((c.date_format_mix || []).length) {
       const formats = c.date_format_mix.map((m) => `${m.format} ${n(m.count)}`).join(", ");
       s.push(c.date_format_mix.length > 1 ? `Dates are written in ${c.date_format_mix.length} formats (${formats}).` : `Mostly dates (${formats}).`);
-      if (c.unparsed_date_count) s.push(`${plural(c.unparsed_date_count, "value is", "values are")} not a date.`);
+      if (c.unparsed_date_count && rules().datesApply(c)) s.push(`${plural(c.unparsed_date_count, "value is", "values are")} not a date.`);
     }
     if (c.validation_type) {
       s.push(`${c.validity_percentage}% are valid ${c.validation_type === "Email" ? "email addresses" : "phone numbers"}` +
@@ -201,7 +201,7 @@
         : withheldNote(String(c.name ?? ""), "year_distribution", policy) || "");
     }
     if ((c.date_format_mix || []).length) {
-      add("Mixed date formats", `${valueLines(c.date_format_mix, "format", 0, String)}\nNot a date : ${n(c.unparsed_date_count)}`);
+      add("Mixed date formats", `${valueLines(c.date_format_mix, "format", 0, String)}${has(c.unparsed_date_count) && rules().datesApply(c) ? `\nNot a date : ${n(c.unparsed_date_count)}` : ""}`);
     }
     return rows;
   }

@@ -129,6 +129,17 @@ def is_id_number_name(column_name: str) -> bool:
     return False
 
 
+# Compared with the name in lower case, without spaces, "_" and "-".
+PHONE_HINTS = ("phone", "mobile", "phonenumber", "telephone", "contactnumber")
+
+
+def is_phone_name(column_name: str) -> bool:
+    """True for names of phone-number columns, not for a date about a phone
+    (phone_verified_date: 2024-01-05 would read as 8 digits)."""
+    compact = column_name.lower().replace("_", "").replace(" ", "").replace("-", "")
+    return any(hint in compact for hint in PHONE_HINTS) and not is_date_name(column_name)
+
+
 # A text column is judged as numbers ("not a number", outliers, mean) only when
 # at least this share of its filled values are numbers. Half is not enough:
 # registration numbers in mixed formats are often half digits only.
@@ -330,20 +341,27 @@ def _parse_mask(usable: pl.Series, temporal_format: str, as_datetime: bool) -> p
     return shaped & parse_temporal(usable, temporal_format, as_datetime).is_not_null()
 
 
-def calculate_date_format_mix(usable: pl.Series, column_name: str = "") -> tuple[list[dict[str, Any]], int] | None:
+def date_min_share(column_name: str) -> float:
+    """The share of dates from which the other values are "not a date": half when
+    the name says dates too, else a clear majority (remarks often hold a date)."""
+    return HALF_SHARE if is_date_name(column_name) else CLEAR_MAJORITY_SHARE
+
+
+def calculate_date_format_mix(usable: pl.Series, column_name: str = "") -> tuple[list[dict[str, Any]], int | None] | None:
     """Per-format counts for a text column whose values are mostly dates.
 
     Each value takes the first format it fits, in the order used for type
     detection (so day-first wins over month-first). Returns None when fewer
-    than half the values read as a date. Each distinct value is checked once
-    and weighted by how often it occurs.
+    than half the values read as a date. The second result is the number of
+    other values, None when the column is not clearly dates (date_min_share).
+    Each distinct value is checked once and weighted by how often it occurs.
     """
     total = len(usable)
     if total == 0:
         return None
     # Every date format starts with a digit: if fewer than half the values
     # do, the column cannot be mostly dates (and names/addresses skip the work).
-    if int(usable.str.contains(r"^[0-9]").sum() or 0) / total < 0.5:
+    if int(usable.str.contains(r"^[0-9]").sum() or 0) / total < HALF_SHARE:
         return None
 
     distinct = usable.rename("value").value_counts()
@@ -367,10 +385,11 @@ def calculate_date_format_mix(usable: pl.Series, column_name: str = "") -> tuple
             remaining = remaining & ~taken
 
     unparsed = int(weights.filter(remaining).sum() or 0)
-    if (total - unparsed) / total < 0.5:
+    share = (total - unparsed) / total
+    if share < HALF_SHARE:
         return None
     counts.sort(key=lambda item: (-item["count"], item["format"]))
-    return counts, unparsed
+    return counts, unparsed if share >= date_min_share(column_name) else None
 
 
 def calculate_date_statistics(
@@ -868,15 +887,7 @@ def infer_string_type(
             return "Postal Code"
 
     # Phone-number detection
-    phone_hints = (
-        "phone",
-        "mobile",
-        "phonenumber",
-        "telephone",
-        "contactnumber",
-    )
-
-    if any(hint in name for hint in phone_hints):
+    if is_phone_name(column_name):
         normalized = usable.str.replace_all(r"[\s().-]", "")
         valid_phone_mask = normalized.str.contains(
             r"^\+?[0-9]{7,15}$"
@@ -885,7 +896,7 @@ def infer_string_type(
 
         # Recognize phone columns even when some values are invalid.
         # Invalid values are reported separately by format validation.
-        if valid_phone_count / len(usable) >= 0.5:
+        if valid_phone_count / len(usable) >= HALF_SHARE:
             return "Phone Number"
 
     # Identifier detection
@@ -958,17 +969,9 @@ def validate_column(
 
     email_hints = ("email", "emailaddress")
 
-    phone_hints = (
-        "phone",
-        "mobile",
-        "phonenumber",
-        "telephone",
-        "contactnumber",
-    )
-
     if any(hint in name for hint in email_hints):
         validation_type = "Email"
-    elif any(hint in name for hint in phone_hints):
+    elif is_phone_name(column_name):
         validation_type = "Phone Number"
     else:
         return {
@@ -984,12 +987,16 @@ def validate_column(
 
     # The name alone is not enough: MobileValidated or EconsentEmail hold
     # Yes/No or status words. Validate only when at least half the values
-    # look like what the name says (an "@", or at least 7 digits).
+    # look like what the name says (an "@", or at least 7 digits). In an
+    # identifier (mobile_device_id) digits are not enough: half must be phone
+    # numbers.
     if validation_type == "Email":
         looks_right = usable.str.contains("@", literal=True)
+    elif is_identifier_name(column_name):
+        looks_right = usable.str.replace_all(r"[\s().-]", "").str.contains(r"^\+?[0-9]{7,15}$")
     else:
         looks_right = usable.str.count_matches(r"[0-9]") >= 7
-    if len(usable) == 0 or int(looks_right.sum() or 0) / len(usable) < 0.5:
+    if len(usable) == 0 or int(looks_right.sum() or 0) / len(usable) < HALF_SHARE:
         return {
             "validation_type": None,
             "valid_count": None,
@@ -1065,8 +1072,13 @@ def calculate_flag_check(values: pl.Series | None, column_name: str = "") -> dic
         and upper.n_unique() <= FLAG_MAX_DISTINCT
         # A column of only "1" is a constant code: digits need both 1 and 0.
         and (not pair[0].isdigit() or bool(upper.is_in([pair[0]]).any() and upper.is_in([pair[1]]).any()))
+        # 0, 1, 2, 3 is a count (children), not a flag with odd values.
+        and not (pair[0].isdigit() and upper.filter(~upper.is_in(list(pair))).str.contains(r"^[+-]?[0-9]+(\.[0-9]+)?$").any())
     )
-    if not (is_flag_name(column_name) or by_values):
+    # A flag-like name still needs half its values to be the pair: risk_flag
+    # may hold High / Medium / Low.
+    by_name = is_flag_name(column_name) and coverage[best] / len(usable) >= HALF_SHARE
+    if not (by_name or by_values):
         return result
 
     others = usable.filter(~upper.is_in(list(FLAG_PAIRS[best])))

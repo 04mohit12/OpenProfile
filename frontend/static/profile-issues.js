@@ -117,7 +117,7 @@
     if (count(c.numeric_invalid_count) && rules().numbersApply(c)) {
       issue("invalid", `${plural(count(c.numeric_invalid_count), "value is", "values are")} not a number`, count(c.numeric_invalid_count));
     }
-    if (count(c.unparsed_date_count)) {
+    if (count(c.unparsed_date_count) && rules().datesApply(c)) {
       issue("invalid", `${plural(count(c.unparsed_date_count), "value is", "values are")} not a date`, count(c.unparsed_date_count));
     }
     if (c.flag_pair && count(c.flag_other_count)) {
@@ -144,6 +144,8 @@
       issue(isIdCodeOrContact(c) ? "missing_id" : "missing_text", what, missing);
     }
 
+    // A rare 1 in a 1/0 flag is a normal value, not an outlier.
+    const outliers = rules().numbersApply(c) && c.flag_pair !== "1/0" ? c.numeric_outlier_count : 0;
     const warnings = [
       [c.leading_trailing_space_count, "value has", "values have", "leading or trailing spaces"],
       [c.double_space_count, "value has", "values have", "repeated spaces inside"],
@@ -152,11 +154,12 @@
       [c.zero_width_count, "value has", "values have", "zero-width characters"],
       [c.case_variant_count, "value differs", "values differ", "from another only by case"],
       [c.punctuation_variant_count, "value differs", "values differ", "only by punctuation or spaces"],
-      [rules().numbersApply(c) ? c.numeric_outlier_count : 0, "outlier", "outliers", "by the IQR rule"],
+      [outliers, "outlier", "outliers", "by the IQR rule"],
       [c.future_date_count, "date is", "dates are", "in the future"],
       [c.dummy_date_count, "dummy date", "dummy dates", "(before 1900, 1900-01-01 or 9999-12-31)"],
     ];
-    if (!mix.length) warnings.push([c.special_character_count, "value contains", "values contain", "special characters"]);
+    // Separators are part of an identifier (TN/12345); an odd one is found by its format.
+    if (!mix.length && c.inferred_type !== "Identifier") warnings.push([c.special_character_count, "value contains", "values contain", "special characters"]);
     for (const [value, one, many, rest] of warnings) {
       if (count(value)) issue("other", `${plural(count(value), one, many)} ${rest}`, count(value));
     }

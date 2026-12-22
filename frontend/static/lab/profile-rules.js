@@ -157,6 +157,25 @@
     );
   }
 
+  // Mirrors date_min_share() in profiler.py: the share of dates from
+  // which a text column's other values are "not a date".
+  function dateMinShare(columnName) {
+    return isDateName(columnName) ? HALF_SHARE : CLEAR_MAJORITY_SHARE;
+  }
+
+  // As numbersApply(), for "not a date".
+  function datesApply(column) {
+    const filled = Number(column.text_checked_count) || 0;
+    const other = Number(column.unparsed_date_count) || 0;
+    return !filled || (filled - other) / filled >= dateMinShare(String(column.name ?? column.column_name ?? ""));
+  }
+
+  // Mirrors is_phone_name(): not a date about a phone (phone_verified_date:
+  // 2024-01-05 would read as 8 digits).
+  function isPhoneName(columnName) {
+    return hasHint(columnName, PHONE_HINTS) && !isDateName(columnName);
+  }
+
   // Same as Python's name.lower().replace("_", "").replace(" ", "").replace("-", "").
   function compactName(columnName) {
     return String(columnName).toLowerCase().split("_").join("").split(" ").join("").split("-").join("");
@@ -1080,7 +1099,7 @@
     DRILL_VALUE_LIMIT, DRILL_VALUE_MAX_CHARS, DRILL_ROWS_LIMIT, DRILL_STORED_ITEMS, drillValueBasis,
     DRILL_VALUES_PAGE, DRILL_VALUES_MAX, DRILL_GROUP_TOP,
     WHITESPACE_CHARS, MAIN_PATTERN_SHARE, mainPattern, leadingEmptyLines, isIdentifierName, isCodeName, isDateName, isFlagName,
-    isIdNumberName, CLEAR_MAJORITY_SHARE, HALF_SHARE, numbersApply,
+    isIdNumberName, CLEAR_MAJORITY_SHARE, HALF_SHARE, numbersApply, datesApply, dateMinShare, isPhoneName,
     FLAG_PAIRS, FLAG_VALUE_SHARE, FLAG_MAX_DISTINCT, FLAG_OTHER_VALUE_LIMIT, compactName, hasHint,
     POSTAL_HINTS, PHONE_HINTS, EMAIL_HINTS, PLACEHOLDER_VALUES, CHARACTER_CHECK_TYPES,
     DATE_FORMATS, DATETIME_FORMATS, COMPACT_DATE_FORMAT, formatShape, MONTH_NAMES, describeDateFormat,

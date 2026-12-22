@@ -6,6 +6,7 @@ has the case it must keep and a similar one it must leave alone; the Node
 tests hold the browser to the same rules. All data is made up.
 """
 import json
+import re
 import subprocess
 
 import polars as pl
@@ -127,14 +128,106 @@ def test_the_values_can_overrule_a_registration_name(name, values, inferred):
     assert profile(name, values)[1]["inferred_type"] == inferred
 
 
+# ------------------------------------------------------------ dates
+
+@needs_node
+@pytest.mark.parametrize("name, dates, count", [
+    ("remarks", 120, None),       # 60% dates: free text that often holds a date
+    ("remarks", 180, 20),         # 90%: a date column with a few other values
+    ("visit_date", 120, 80),      # the name says dates: half is enough
+    ("visit_date", 90, None),
+])
+def test_not_a_date_needs_a_date_column(name, dates, count):
+    values = [f"2024-{1 + i % 12:02d}-{1 + i % 28:02d}" for i in range(dates)] + ["call again"] * (200 - dates)
+    _, column = profile(name, values)
+    assert column["unparsed_date_count"] == count
+    assert bool([t for t in issues(column) if "not a date" in t]) == (count is not None)
+
+
+@needs_node
+def test_text_that_often_holds_a_date_keeps_its_formats_and_gets_no_character_issue():
+    """60% dates: the formats are still listed, and their hyphens are not special characters."""
+    _, column = profile("remarks", [f"2024-01-{1 + i % 28:02d}" for i in range(120)] + ["call again"] * 80)
+    assert column["date_format_mix"] == [{"format": "YYYY-MM-DD", "count": 120}]
+    assert issues(column) == []
+
+
+@needs_node
+def test_a_profile_saved_before_the_fix_does_not_say_not_a_date():
+    old = {"column_name": "remarks", "inferred_type": "String", "text_checked_count": 200, "unparsed_date_count": 80,
+           "date_format_mix": [{"format": "YYYY-MM-DD", "count": 120}]}
+    assert issues(old) == []
+    assert issues({**old, "column_name": "visit_date"}) == ["80 values are not a date"]
+
+
+# ------------------------------------------------------------ special characters
+
+@needs_node
+def test_separators_in_an_identifier_are_not_an_issue():
+    """TN/12345 is how the number is written; an odd one is found by its format."""
+    _, column = profile("mrn", mixed_numbers(110))
+    assert column["special_character_count"] > 0          # still shown in the inspector
+    assert not [t for t in issues(column) if "special" in t]
+    _, column = profile("surname", ["SMITH", "RAO", "O#NEIL"])
+    assert issues(column) == ["1 value contains special characters"]
+
+
+# ------------------------------------------------------------ flags
+
+@needs_node
+@pytest.mark.parametrize("name, values, pair, other", [
+    ("risk_flag", ["High", "Medium", "Low"] * 30 + ["N"] * 5, None, None),  # another list of values
+    ("kyc_flag", ["Y", "N"] * 30 + ["U"] * 5, "Y/N", 5),
+    ("children", ["0"] * 60 + ["1"] * 35 + ["2"] * 4 + ["3"], None, None),  # a count, not a flag
+    ("consent", ["0"] * 60 + ["1"] * 35 + ["NK"] * 5, "1/0", 5),
+    ("active_flag", ["0"] * 60 + ["1"] * 35 + ["2"] * 5, "1/0", 5),         # the name says flag
+])
+def test_something_else_needs_a_flag_column(name, values, pair, other):
+    _, column = profile(name, values)
+    assert (column["flag_pair"], column["flag_other_count"]) == (pair, other)
+    assert bool([t for t in issues(column) if "something else" in t]) == bool(other)
+
+
+@needs_node
+def test_a_flag_of_ones_and_zeros_has_no_outliers():
+    """Rare 1s are outliers by the arithmetic (the middle half is all 0), but 1 is a normal flag value."""
+    _, column = profile("is_deceased", ["0"] * 190 + ["1"] * 10)
+    assert column["numeric_outlier_count"] == 10
+    assert issues(column) == []
+    _, column = profile("visits", [str(5 + i % 4) for i in range(195)] + ["900"] * 5)
+    assert issues(column) == ["5 outliers by the IQR rule"]
+
+
+# ------------------------------------------------------------ phone numbers
+
+UUIDS = [f"{i:08x}-1111-4222-8333-{i * 977:012x}" for i in range(50)]
+
+
+@needs_node
+@pytest.mark.parametrize("name, values, inferred, validation", [
+    ("mobile_device_id", UUIDS, "Identifier", None),
+    ("mobile_id", ["9876543210", "9876543211", "none"] * 5, "Phone Number", "Phone Number"),
+    ("phone_verified_date", ["05/02/2024", "17/03/2024"] * 20, "Date", None),
+    ("phone_verified_date", ["2024-02-05", "2024-03-17"] * 20, "Date", None),
+    ("mobile_no", ["9876543210", "98765"] * 20, "Phone Number", "Phone Number"),
+    ("email_id", ["a@example.com", "b.example.com", "c@example.com"] * 5, "Identifier", "Email"),
+])
+def test_phone_checks_need_a_phone_column(name, values, inferred, validation):
+    _, column = profile(name, values)
+    assert (column["inferred_type"], column["validation_type"]) == (inferred, validation)
+    assert bool([t for t in issues(column) if "invalid" in t]) == (validation is not None)
+
+
 # ------------------------------------------------------------ same rules in the browser
 
-NAMES = REGISTRATION_NAMES + NOT_REGISTRATION_NAMES + ["", "is_mrn"]
+NAMES = REGISTRATION_NAMES + NOT_REGISTRATION_NAMES + [
+    "mobile", "phone_no", "mobile_device_id", "phone_verified_date", "phoneDOB", "contact_number", "", "is_mrn"]
 
 
 @needs_node
 def test_name_rules_match_the_browser():
-    assert run_js("return input.map(rules.isIdNumberName);", NAMES) == [profiler.is_id_number_name(n) for n in NAMES]
+    got = run_js("return input.map((n) => [rules.isIdNumberName(n), rules.isPhoneName(n), rules.dateMinShare(n)]);", NAMES)
+    assert got == [[profiler.is_id_number_name(n), profiler.is_phone_name(n), profiler.date_min_share(n)] for n in NAMES]
 
 
 @needs_node
@@ -144,6 +237,7 @@ def test_shares_match_the_browser():
 
 
 def test_the_browser_engine_uses_the_shared_rules():
-    """The shared rules, not a copy, decide."""
-    for rule in ("R.CLEAR_MAJORITY_SHARE", "R.HALF_SHARE", "R.isIdNumberName(name)"):
+    """No share written as a bare number, and the shared rules in each decision."""
+    assert not re.search(r"/ (total|rows|checked|usable) [<>]=? 0\.", ENGINE)
+    for rule in ("R.CLEAR_MAJORITY_SHARE", "R.HALF_SHARE", "R.isIdNumberName(name)", "R.isPhoneName(name)", "R.dateMinShare(name)"):
         assert rule in ENGINE

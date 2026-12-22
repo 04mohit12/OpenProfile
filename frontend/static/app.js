@@ -1330,7 +1330,7 @@ function normalizeColumn(raw, index, totalRows) {
       future: raw.future_date_count ?? null,
       dummy: raw.dummy_date_count ?? null,
       mix: Array.isArray(raw.date_format_mix) ? raw.date_format_mix : [],
-      unparsed: raw.unparsed_date_count ?? null,
+      unparsed: OpenProfileRules.datesApply({ ...raw, name }) ? raw.unparsed_date_count ?? null : null,
       centuryAssumed: raw.century_assumed === true,
       years: Array.isArray(raw.year_distribution) ? raw.year_distribution : [],
     },
@@ -1901,7 +1901,7 @@ function renderDates(column) {
     el.dateFormat.textContent = dates.mix.length > 1 ? "Mixed" : dates.mix[0].format;
     dates.mix.forEach(item => appendCheckRow(el.dateChecks, item.format,
       formatNumber(item.count), dates.mix.length > 1 ? "issue" : "info"));
-    appendCheckRow(el.dateChecks, "Not a date",
+    if (dates.unparsed !== null) appendCheckRow(el.dateChecks, "Not a date",
       dates.unparsed ? formatNumber(dates.unparsed) : "None",
       dates.unparsed ? "issue" : "ok",
       "Values that fit none of the supported date formats");

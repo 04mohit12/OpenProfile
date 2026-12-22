@@ -238,10 +238,10 @@ async function inferType(conn, name) {
   const rows = Number(totals.rows);
 
   if (R.hasHint(name, R.POSTAL_HINTS) && await every("regexp_matches(t, '^[0-9]{3,12}$')")) return { type: "Postal Code" };
-  if (R.hasHint(name, R.PHONE_HINTS)) {
+  if (R.isPhoneName(name)) {
     const phone = await q(`SELECT coalesce(sum(n), 0) AS valid FROM u WHERE
       regexp_matches(regexp_replace(t, ${sqlString(PHONE_STRIP)}, '', 'g'), ${sqlString(PHONE_SHAPE)})`);
-    if (Number(phone.valid) / rows >= 0.5) return { type: "Phone Number" };
+    if (Number(phone.valid) / rows >= R.HALF_SHARE) return { type: "Phone Number" };
   }
   if (R.isIdentifierName(name)) return { type: "Identifier" };
   if (await every("lower(t) IN ('true', 'false', 'yes', 'no')")) return { type: "Boolean" };
@@ -283,12 +283,13 @@ const EMPTY_DATES = {
 
 // Mirrors calculate_date_format_mix(): in a text column that is mostly dates,
 // each distinct value takes the first format it fits (type-detection order,
-// day-first before month-first); counts are weighted by rows.
+// day-first before month-first); counts are weighted by rows. The other values
+// are counted only when the column is clearly dates.
 async function dateFormatMix(conn, name) {
   const [gate] = (await conn.query(`SELECT coalesce(sum(n), 0) AS total,
       coalesce(sum(n) FILTER (WHERE regexp_matches(t, '^[0-9]')), 0) AS digit_first FROM u`)).toArray().map((r) => r.toJSON());
   const total = Number(gate.total);
-  if (!total || Number(gate.digit_first) / total < 0.5) return EMPTY_DATES;
+  if (!total || Number(gate.digit_first) / total < R.HALF_SHARE) return EMPTY_DATES;
   const candidates = [
     ...(R.isDateName(name) ? [R.COMPACT_DATE_FORMAT] : []), ...R.DATE_FORMATS, ...R.DATETIME_FORMATS,
   ];
@@ -300,11 +301,12 @@ async function dateFormatMix(conn, name) {
   const rows = (await conn.query(`SELECT f, sum(n) AS n FROM
       (SELECT n, CASE ${whens} ELSE -1 END AS f FROM u) GROUP BY f`)).toArray().map((r) => r.toJSON());
   const unparsed = Number(rows.find((r) => Number(r.f) === -1)?.n ?? 0);
-  if ((total - unparsed) / total < 0.5) return EMPTY_DATES;
+  const share = (total - unparsed) / total;
+  if (share < R.HALF_SHARE) return EMPTY_DATES;
   const mix = rows.filter((r) => Number(r.f) >= 0)
     .map((r) => ({ format: R.describeDateFormat(candidates[Number(r.f)]), count: Number(r.n) }))
     .sort((a, b) => b.count - a.count || (a.format < b.format ? -1 : a.format > b.format ? 1 : 0));
-  return { ...EMPTY_DATES, date_format_mix: mix, unparsed_date_count: unparsed };
+  return { ...EMPTY_DATES, date_format_mix: mix, unparsed_date_count: share >= R.dateMinShare(name) ? unparsed : null };
 }
 
 // SQL over t for a value in temporalFormat: its days since 1970, seconds
@@ -391,18 +393,20 @@ const EMPTY_VALIDATION = { validation_type: null, valid_count: null, invalid_cou
 async function validateColumn(conn, name) {
   let kind, check;
   if (R.hasHint(name, R.EMAIL_HINTS)) { kind = "Email"; check = `regexp_matches(t, ${sqlString(EMAIL_SHAPE)})`; }
-  else if (R.hasHint(name, R.PHONE_HINTS)) {
+  else if (R.isPhoneName(name)) {
     kind = "Phone Number";
     check = `regexp_matches(regexp_replace(t, ${sqlString(PHONE_STRIP)}, '', 'g'), ${sqlString(PHONE_SHAPE)})`;
   } else return EMPTY_VALIDATION;
   // The name alone is not enough (MobileValidated holds Yes/No): validate only
   // when at least half the values look right (an "@", or at least 7 digits).
-  const looksRight = kind === "Email" ? "contains(t, '@')" : "length(regexp_replace(t, '[^0-9]', '', 'g')) >= 7";
+  // In an identifier (mobile_device_id) digits are not enough: half must be phone numbers.
+  const looksRight = kind === "Email" ? "contains(t, '@')" : R.isIdentifierName(name) ? check
+    : "length(regexp_replace(t, '[^0-9]', '', 'g')) >= 7";
   const r = (await conn.query(`SELECT coalesce(sum(n), 0) AS checked,
       coalesce(sum(n) FILTER (WHERE ${check}), 0) AS valid,
       coalesce(sum(n) FILTER (WHERE ${looksRight}), 0) AS looks_right FROM u`)).toArray()[0].toJSON();
   const checked = Number(r.checked), valid = Number(r.valid);
-  if (!checked || Number(r.looks_right) / checked < 0.5) return EMPTY_VALIDATION;
+  if (!checked || Number(r.looks_right) / checked < R.HALF_SHARE) return EMPTY_VALIDATION;
   return {
     validation_type: kind,
     valid_count: valid,
@@ -664,8 +668,16 @@ async function flagCheck(conn, name) {
   // A column of only "1" is a constant code: digits need both 1 and 0.
   const bothDigits = !/^[0-9]$/.test(pair[0]) || Number((await conn.query(`SELECT count(DISTINCT upper(t)) AS k FROM u
       WHERE upper(t) IN (${pair.map(sqlString).join(", ")})`)).toArray()[0].toJSON().k) === 2;
-  const byValues = covered / total >= R.FLAG_VALUE_SHARE && Number(c.forms) <= R.FLAG_MAX_DISTINCT && bothDigits;
-  if (!(R.isFlagName(name) || byValues)) return EMPTY_FLAG;
+  let byValues = covered / total >= R.FLAG_VALUE_SHARE && Number(c.forms) <= R.FLAG_MAX_DISTINCT && bothDigits;
+  // 0, 1, 2, 3 is a count (children), not a flag with odd values.
+  if (byValues && /^[0-9]$/.test(pair[0]) && covered < total) {
+    byValues = Number((await conn.query(`SELECT count(*) AS k FROM u WHERE upper(t) NOT IN (${pair.map(sqlString).join(", ")})
+      AND regexp_matches(t, '^[+-]?[0-9]+([.][0-9]+)?$')`)).toArray()[0].toJSON().k) === 0;
+  }
+  // A flag-like name still needs half its values to be the pair: risk_flag
+  // may hold High / Medium / Low.
+  const byName = R.isFlagName(name) && covered / total >= R.HALF_SHARE;
+  if (!(byName || byValues)) return EMPTY_FLAG;
   const pairSql = pairs[best].map(sqlString).join(", ");
   const others = (await conn.query(`SELECT ${keepLeadingBom("t")} AS value, n AS count FROM u
       WHERE upper(t) NOT IN (${pairSql}) ORDER BY n DESC, t LIMIT ${R.FLAG_OTHER_VALUE_LIMIT}`)).toArray().map((x) => x.toJSON());
