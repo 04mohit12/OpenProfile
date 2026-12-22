@@ -406,6 +406,7 @@ async function validateColumn(conn, name) {
 const EMPTY_NUMBERS = {
   numeric_min: null, numeric_max: null, numeric_mean: null, numeric_median: null, numeric_stddev: null,
   numeric_invalid_count: null, numeric_q1: null, numeric_q3: null, numeric_iqr: null, numeric_outlier_count: null,
+  negative_count: null, negative_unusual: null,
 };
 
 // Mirrors calculate_numeric_statistics(), from (value, count) groups.
@@ -458,6 +459,23 @@ async function numericStatistics(conn, inferredType, name) {
     numeric_q3: round4(q3),
     numeric_iqr: round4(iqr),
     numeric_outlier_count: Number(spread.outliers),
+    ...(await negativeNumbers(conn, name, valid, Number(base.mn), median)),
+  };
+}
+
+// Mirrors the negative numbers part of checks.column_checks().
+async function negativeNumbers(conn, name, valid, smallest, median) {
+  if (smallest >= 0) return { negative_count: 0, negative_unusual: false };
+  const near = `abs(d) * 100 <= ${R.NEGATIVE_NEAR_PERCENTAGE * median}`;
+  const row = (await conn.query(`SELECT sum(n) FILTER (WHERE d < 0) AS negative,
+      coalesce(sum(n) FILTER (WHERE d < 0 AND ${near}), 0) AS below,
+      coalesce(sum(n) FILTER (WHERE d > 0 AND ${near}), 0) AS above,
+      coalesce(max(n) FILTER (WHERE d IN (${R.NEGATIVE_CODES.join(", ")})), 0) AS code
+    FROM nums`)).toArray()[0].toJSON();
+  const negative = Number(row.negative);
+  return {
+    negative_count: negative,
+    negative_unusual: R.negativeUnusual(name, valid, negative, Number(row.below), Number(row.above), Number(row.code), median),
   };
 }
 
@@ -821,6 +839,52 @@ async function placeholderValues(conn, c, column) {
       SELECT x, count(*) AS n FROM (SELECT ${relationshipValue(column)} AS x FROM data WHERE data.rowid IN (SELECT first_row FROM dr))
       WHERE x IS NOT NULL AND x <> '' GROUP BY x)
     WHERE ${isPlaceholderSql("x")}`);
+}
+
+// Placeholders and dummy numbers: missing values, not another format (checks.is_stand_in_expr).
+const isStandInSql = (x) => `(${isPlaceholderSql(x)} OR regexp_matches(${x}, ${sqlString(R.DUMMY_LONG_PATTERN)}))`;
+// The value tests shared by the counts below and the drill-down.
+const otherFormatSql = (mask, usual, digits) => (digits ? `${mask} <> ${sqlString(usual)}`
+  : `regexp_replace(${mask}, '9+', '9', 'g') <> ${sqlString(R.collapseDigits(usual))}`);
+const repeatedDigitSql = (x, digits) => (digits === R.DUMMY_SHORT_DIGITS
+  ? `(regexp_matches(${x}, ${sqlString(R.DUMMY_LONG_PATTERN)}) OR regexp_matches(${x}, ${sqlString(R.DUMMY_SHORT_PATTERN)}))`
+  : `regexp_matches(${x}, ${sqlString(R.DUMMY_LONG_PATTERN)})`);
+
+// Mirrors checks.column_checks() except negative numbers (numericStatistics).
+// column: the profiled column; reads u.
+async function columnChecks(conn, column) {
+  const result = { unusual_format_count: null, unusual_format_usual: null, unusual_format_digits: null,
+    repeated_digit_count: 0, repeated_digit_min: null };
+  if (!column.text_checked_count) return result;
+  const one = async (sql) => (await conn.query(sql)).toArray()[0].toJSON();
+
+  const usual = R.usualFormat(column);
+  if (usual !== null) {
+    let rows = 0, digits = null;
+    if (column.distinct_pattern_count > 1) {
+      const c = await one(`SELECT
+          coalesce(sum(n) FILTER (WHERE mask = ${sqlString(usual)}), 0) AS usual,
+          coalesce(sum(n) FILTER (WHERE mask = ${sqlString(usual)}
+            AND regexp_matches(t, ${sqlString(R.FORMAT_ZERO_LED_PATTERN)})), 0) AS zero_led,
+          coalesce(sum(n) FILTER (WHERE mask <> ${sqlString(usual)} AND NOT ${isStandInSql("t")}), 0) AS other,
+          coalesce(sum(n) FILTER (WHERE ${otherFormatSql("mask", usual, false)} AND NOT ${isStandInSql("t")}), 0) AS shape
+        FROM (SELECT t, n, ${MASK_SQL} AS mask FROM u)`);
+      [rows, digits] = R.unusualFormat(usual, R.isPostalColumn(column), Number(c.usual), Number(c.zero_led),
+        Number(c.other), Number(c.shape));
+    }
+    Object.assign(result, { unusual_format_count: rows, unusual_format_usual: rows ? usual : null, unusual_format_digits: digits });
+  }
+
+  if (R.canHaveDummyNumbers(column)) {
+    const c = await one(`SELECT coalesce(sum(n) FILTER (WHERE long), 0) AS long,
+        coalesce(sum(n) FILTER (WHERE short), 0) AS short, count(*) FILTER (WHERE short) AS short_values
+      FROM (SELECT n, regexp_matches(t, ${sqlString(R.DUMMY_LONG_PATTERN)}) AS long,
+        regexp_matches(t, ${sqlString(R.DUMMY_SHORT_PATTERN)}) AS short FROM u)`);
+    const [rows, digits] = R.repeatedDigits(Number(c.long), Number(c.short), Number(c.short_values),
+      column.trimmed_distinct_count, column.text_checked_count);
+    Object.assign(result, { repeated_digit_count: rows, repeated_digit_min: digits });
+  }
+  return result;
 }
 
 // ------------------------------------------------------------------
@@ -1338,6 +1402,7 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
         ...(await textQuality(conn, row, inferred.type, validation.validation_type, numbers.numeric_invalid_count)),
       };
       typeSeconds += (performance.now() - typeStarted) / 1000;
+      Object.assign(typeInfo[i], await columnChecks(conn, columnResult(name, i)));
       profiledColumns[i] = columnResult(name, i);
       if (R.canBeDependent(profiledColumns[i]) && dependents < R.REL_MAX_COLUMNS) {
         await placeholderValues(conn, dependents++, profiledColumns[i]);
@@ -1423,7 +1488,7 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
 // the profile: the same SQL conditions, type detection and date parsing.
 const profileSql = Object.freeze({
   R, sqlString, sqlIdent, keepLeadingBom, WS, WS_CLASS, PHONE_STRIP, PHONE_SHAPE, EMAIL_SHAPE,
-  DECIMAL_VALUE, MASK_SQL, PLACEHOLDER_VALUES, DUMMY_DAYS, localToday,
+  otherFormatSql, isStandInSql, repeatedDigitSql, DECIMAL_VALUE, MASK_SQL, PLACEHOLDER_VALUES, DUMMY_DAYS, localToday,
   defineMacros, inferType, temporalPartsSql,
 });
 

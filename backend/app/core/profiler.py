@@ -543,6 +543,18 @@ def main_pattern(
     }
 
 
+def mask_expr(trimmed: pl.Expr) -> pl.Expr:
+    """The format of a value: upper-case A, lower-case a, digits 9."""
+    return (
+        trimmed.str.replace_all(r"\p{N}", "9")
+        .str.replace_all(r"\p{M}", "")
+        .str.replace_all(r"\p{Lu}", "A")
+        .str.replace_all(r"\p{Ll}", "a")
+        # Letters from scripts without case (e.g. Devanagari, Tamil).
+        .str.replace_all(r"[^\P{L}Aa]", "A")
+    )
+
+
 def calculate_patterns(values: pl.Series | None) -> dict[str, Any]:
     """Character types, length distribution and format masks.
 
@@ -585,14 +597,7 @@ def calculate_patterns(values: pl.Series | None) -> dict[str, Any]:
 
     classified = count(numeric) + count(alphabetic) + count(alphanumeric)
 
-    masks = (
-        stripped.str.replace_all(r"\p{N}", "9")
-        .str.replace_all(r"\p{M}", "")
-        .str.replace_all(r"\p{Lu}", "A")
-        .str.replace_all(r"\p{Ll}", "a")
-        # Letters from scripts without case (e.g. Devanagari, Tamil).
-        .str.replace_all(r"[^\P{L}Aa]", "A")
-    )
+    masks = stripped.to_frame("v").select(mask_expr(pl.col("v")))["v"]
     lengths = usable.str.len_chars()
 
     result.update({
@@ -1761,6 +1766,7 @@ def _relationship_examples(values: pl.DataFrame, a: str, b: str) -> list[dict[st
 
 def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
     """Generate statistics and data-quality indicators per column."""
+    from backend.app.core.checks import column_checks  # they use this module
     row_count = df.height
     column_count = df.width
     columns: list[dict[str, Any]] = []
@@ -1937,6 +1943,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
                 **flag_check,
             }
         )
+        columns[-1].update(column_checks(series, columns[-1]))
 
     # Whole rows repeated exactly (every column, as stored; missing values
     # count as equal). Counted beyond the first copy of each row.

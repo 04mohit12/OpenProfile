@@ -203,7 +203,7 @@ def test_browser_profiler_uses_the_same_pattern_masks_as_the_main_app():
     """The browser builds masks with the same five regex replacements, in the same order."""
     import inspect
 
-    source = inspect.getsource(profiler.calculate_patterns)
+    source = inspect.getsource(profiler.mask_expr)
     python_steps = re.findall(r'replace_all\(r"([^"]+)", "([^"]*)"\)', source)
     engine = (STATIC / "browser-profiler.js").read_text(encoding="utf-8")
     mask_sql = engine[engine.index("const MASK_SQL"):engine.index("`;", engine.index("const MASK_SQL"))]

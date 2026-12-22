@@ -96,6 +96,7 @@ def test_pin_code_items_exactly(curated):
         "contains_digit": _item(224, 5, ("110001", 150), ("560034", 60), ("MMM33444", 6),
                                 ("400001", 5), ("11000", 3)),
         "case:upper": _item(10, 2, ("MMM33444", 6), ("N/A", 4)),
+        "unusual_format": _item(9, 2, ("MMM33444", 6), ("11000", 3)),   # N/A is a placeholder
     }
 
 

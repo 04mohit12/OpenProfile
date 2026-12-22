@@ -24,6 +24,7 @@ from typing import Any
 
 import polars as pl
 
+from backend.app.core import checks as C
 from backend.app.core import profiler as P
 
 DRILL_VALUE_LIMIT = 20
@@ -49,13 +50,7 @@ def _id(text: str) -> pl.Expr:
 
 def _mask(value: pl.Expr) -> pl.Expr:
     """The format mask of calculate_patterns."""
-    return (
-        value.str.replace_all(r"\p{N}", "9")
-        .str.replace_all(r"\p{M}", "")
-        .str.replace_all(r"\p{Lu}", "A")
-        .str.replace_all(r"\p{Ll}", "a")
-        .str.replace_all(r"[^\P{L}Aa]", "A")
-    )
+    return P.mask_expr(value)
 
 
 class _Hits(dict):
@@ -136,6 +131,14 @@ def _trimmed_items(u: pl.DataFrame, trimmed: pl.Series, column: dict[str, Any],
             .then(_id("class:alphanumeric"))
             .otherwise(_id("class:other"))
         )
+
+    if column.get("unusual_format_count"):
+        other = C.other_format_expr(mask, column["unusual_format_usual"], column["unusual_format_digits"])
+        exprs.append(pl.when(other & ~C.is_stand_in_expr(v)).then(_id("unusual_format")))
+    if column.get("repeated_digit_count"):
+        exprs.append(pl.when(C.repeated_digit_expr(v, column["repeated_digit_min"])).then(_id("repeated_digit")))
+    if column.get("negative_count"):
+        exprs.append(pl.when(C.negative_expr(v)).then(_id("negative")))
 
     if column.get("placeholder_count"):
         exprs.append(pl.when(pl.col("placeholder")).then(_id("placeholder")))
@@ -338,6 +341,8 @@ def expected_item_counts(column: dict[str, Any]) -> list[tuple[tuple[str, ...], 
         add(p["count"], "pattern:" + p["pattern"])
     if column.get("main_pattern"):
         add(column["main_pattern"]["other_count"], "not_main_pattern")
+    for key in ("unusual_format", "repeated_digit", "negative"):
+        add(column.get(key + "_count"), key)
     for entry in column.get("length_distribution") or []:
         add(entry["count"], f"length:{entry['length']}")
     for key, count in (column.get("character_class_counts") or {}).items():

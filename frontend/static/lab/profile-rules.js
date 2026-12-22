@@ -743,6 +743,97 @@
     };
   }
 
+  // ---------------------------------------------------------------- value checks
+  // Mirrors backend/app/core/checks.py, where each rule is explained.
+  const NEGATIVE_MIN_ROWS = 20;
+  const NEGATIVE_MAX_PERCENTAGE = 10;
+  const NEGATIVE_NEAR_PERCENTAGE = 10;
+  const NEGATIVE_SMOOTH_PERCENTAGE = 25;
+  const NEGATIVE_CODES = [-1, -9, -99, -999, -9999, -99999, -999999];
+  const NEGATIVE_CODE_MIN_ROWS = 3;
+  const NEGATIVE_CODE_PERCENTAGE = 90;
+  const NEGATIVE_USUAL_WORDS = [
+    "balance", "bal", "change", "chg", "adjustment", "adjust", "adj", "net", "profit", "loss", "pnl", "pl",
+    "margin", "variance", "var", "difference", "diff", "delta", "deviation", "growth", "return", "returns",
+    "temperature", "temp", "latitude", "lat", "longitude", "lon", "lng", "long", "elevation", "altitude",
+    "offset", "score", "movement", "drift", "correction", "gain", "surplus", "deficit", "position",
+    "cashflow", "flow", "credit", "debit", "refund", "reversal", "discount", "rebate", "trend", "index",
+  ];
+  const FORMAT_MIN_ROWS = 20;
+  const FORMAT_MAX_PERCENTAGE = 5;
+  const FORMAT_LONG_DIGITS = 8;
+  const FORMAT_ZERO_LED_PERCENTAGE = 5;
+  const FORMAT_ZERO_LED_PATTERN = "(^|[^0-9])0[0-9]";
+  const FORMAT_POSTAL_WORDS = ["zip", "zipcode", "pin", "pincode", "postal", "postalcode", "postcode"];
+  const FORMAT_EXCLUDED_TYPES = ["Date", "Datetime", "Boolean", "Empty"];
+  const DUMMY_SHORT_MIN_ROWS = 3;
+  const DUMMY_SHORT_FACTOR = 3;
+  const DUMMY_LONG_DIGITS = 8;
+  const DUMMY_SHORT_DIGITS = 5;
+  const repeatedDigit = (digit, times) => `${digit}([ ().-]*${digit}){${times}}`;
+  const DUMMY_LONG_PATTERN = "^(\\+[0-9]{1,3})?[ ().-]*(" + [..."0123456789"].map((d) => repeatedDigit(d,
+    `${(d === "0" ? DUMMY_SHORT_DIGITS : DUMMY_LONG_DIGITS) - 1},`)).join("|") + ")[ ().-]*$";
+  const DUMMY_SHORT_PATTERN = "^[ ().-]*(" + [..."123456789"].map((d) => repeatedDigit(d,
+    `${DUMMY_SHORT_DIGITS - 1},${DUMMY_LONG_DIGITS - 2}`)).join("|") + ")[ ().-]*$";
+
+  function negativesAreUsual(columnName) {
+    return nameTokens(columnName).some((token) => NEGATIVE_USUAL_WORDS.includes(token));
+  }
+
+  function negativeUnusual(columnName, valid, negative, justBelow, justAbove, codeRows, median) {
+    if (!negative || valid < NEGATIVE_MIN_ROWS || median <= 0) return false;
+    if (negative * 100 > valid * NEGATIVE_MAX_PERCENTAGE || negativesAreUsual(columnName)) return false;
+    const isCode = codeRows >= NEGATIVE_CODE_MIN_ROWS && codeRows * 100 >= negative * NEGATIVE_CODE_PERCENTAGE;
+    const smooth = justAbove > 0 && justBelow * 100 >= justAbove * NEGATIVE_SMOOTH_PERCENTAGE;
+    return isCode || !smooth;
+  }
+
+  const collapseDigits = (mask) => mask.replace(/9+/g, "9");
+
+  function usualFormat(column) {
+    if (FORMAT_EXCLUDED_TYPES.includes(column.inferred_type) || column.validation_type
+      || (column.numeric_invalid_count !== null && column.numeric_invalid_count !== undefined)
+      || (column.date_format_mix || []).length) return null;
+    const shares = new Map();
+    for (const { pattern, count } of column.top_patterns || []) {
+      const key = collapseDigits(pattern);
+      shares.set(key, (shares.get(key) || 0) + Number(count));
+    }
+    for (const { pattern } of column.top_patterns || []) {
+      const key = collapseDigits(pattern);
+      if (shares.get(key) * 100 >= MAIN_PATTERN_SHARE * column.text_checked_count) return key.includes("9") ? pattern : null;
+    }
+    return null;
+  }
+
+  function isPostalColumn(column) {
+    return column.inferred_type === "Postal Code"
+      || nameTokens(column.name).some((token) => FORMAT_POSTAL_WORDS.includes(token));
+  }
+
+  function unusualFormat(usual, postal, usualRows, zeroLed, other, otherShape) {
+    const total = usualRows + other;
+    if (total < FORMAT_MIN_ROWS) return [0, null];
+    const digits = postal || (usual.match(/9/g) || []).length >= FORMAT_LONG_DIGITS
+      || zeroLed * 100 >= usualRows * FORMAT_ZERO_LED_PERCENTAGE;
+    if (digits && other > 0 && other * 100 <= total * FORMAT_MAX_PERCENTAGE) return [other, true];
+    if (otherShape > 0 && otherShape * 100 <= total * FORMAT_MAX_PERCENTAGE) return [otherShape, false];
+    return [0, null];
+  }
+
+  function repeatedDigits(long, short, shortValues, distinct, total) {
+    if (shortValues && short >= DUMMY_SHORT_MIN_ROWS * shortValues
+      && short * distinct >= DUMMY_SHORT_FACTOR * total * shortValues) return [long + short, DUMMY_SHORT_DIGITS];
+    return [long, DUMMY_LONG_DIGITS];
+  }
+
+  function canHaveDummyNumbers(column) {
+    return (column.numeric_invalid_count === null || column.numeric_invalid_count === undefined)
+      && !FORMAT_EXCLUDED_TYPES.includes(column.inferred_type)
+      && (isIdentifierLike(column) || isIdentityColumn(column)
+        || ["Phone Number", "Postal Code"].includes(column.inferred_type));
+  }
+
   // ---------------------------------------------------------------- drill-down
   // Mirrors backend/app/core/drilldown.py: at most DRILL_VALUE_LIMIT values per
   // item, each cut at DRILL_VALUE_MAX_CHARS characters (code points); Show
@@ -784,6 +875,12 @@
     copyTypeFamily, copyTypesCompatible,
     canBeDependent, canBeDeterminant, hasEvidence, findRelationships, nameTokens, isIdentityColumn,
     planColumnGroups, aggregatePlan,
+    NEGATIVE_MIN_ROWS, NEGATIVE_MAX_PERCENTAGE, NEGATIVE_NEAR_PERCENTAGE, NEGATIVE_SMOOTH_PERCENTAGE, NEGATIVE_CODES, NEGATIVE_CODE_MIN_ROWS,
+    NEGATIVE_CODE_PERCENTAGE, NEGATIVE_USUAL_WORDS, negativesAreUsual, negativeUnusual,
+    FORMAT_MIN_ROWS, FORMAT_MAX_PERCENTAGE, FORMAT_LONG_DIGITS, FORMAT_ZERO_LED_PERCENTAGE, FORMAT_ZERO_LED_PATTERN,
+    FORMAT_POSTAL_WORDS, FORMAT_EXCLUDED_TYPES, isPostalColumn, collapseDigits, usualFormat, unusualFormat,
+    DUMMY_SHORT_MIN_ROWS, DUMMY_SHORT_FACTOR, DUMMY_LONG_DIGITS, DUMMY_SHORT_DIGITS, DUMMY_LONG_PATTERN,
+    DUMMY_SHORT_PATTERN, repeatedDigits, canHaveDummyNumbers,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileRules = api;

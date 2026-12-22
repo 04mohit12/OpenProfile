@@ -124,6 +124,14 @@ async function trimmedItems(conn, column, items) {
         THEN 'class:alphanumeric'
       ELSE 'class:other' END`);
   }
+  if (column.unusual_format_count) {
+    whens.push(`CASE WHEN ${S.otherFormatSql("mask", column.unusual_format_usual, column.unusual_format_digits)}
+      AND NOT ${S.isStandInSql("t")} THEN 'unusual_format' END`);
+  }
+  if (column.repeated_digit_count) {
+    whens.push(`CASE WHEN ${S.repeatedDigitSql("t", column.repeated_digit_min)} THEN 'repeated_digit' END`);
+  }
+  if (column.negative_count) whens.push(`CASE WHEN isfinite(${S.DECIMAL_VALUE}) AND ${S.DECIMAL_VALUE} < 0 THEN 'negative' END`);
   if (column.placeholder_count) whens.push("CASE WHEN ph THEN 'placeholder' END");
   if (column.double_space_count) whens.push(`CASE WHEN regexp_matches(t, '[${S.WS_CLASS}]{2,}') THEN 'double_space' END`);
   if (column.special_character_count) {
