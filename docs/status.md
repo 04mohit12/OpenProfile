@@ -1,11 +1,11 @@
 # Status
 
-**As of 2026-12-21.**
+**As of 2026-12-22.**
 
 ## Latest
-- **Pushed:** everything up to `d2c4e6b` (checked against `origin/feature/advanced-profiling` on 2026-12-21).
-- **Not pushed:** `ac356a0`, `076f9bd`, `8ac1055` and the docs commit after them.
-- **Tests:** 1568 passed, 24 skipped.
+- **Pushed:** everything up to `0e719c2` (checked against `origin/feature/advanced-profiling` on 2026-12-22).
+- **Not pushed:** `39aca82`, `c18160b`, `0235e1f`, `5af65df`, `361f047`, `75ca86f` and the docs commit after them.
+- **Tests:** 1654 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
@@ -129,6 +129,14 @@ Design and measurements: in the side-session notes (`design-large-csv-browser.md
 - **Checked:** menu by keyboard, light, dark and 375 px on synthetic data.
 - **Not yet checked:** opening the CSV in Excel on the office laptop (the user tests it); live on Render.
 
+## Done on 2026-12-22: engine checks
+- `39aca82` The in-browser AI assistant is postponed: too slow on typical laptops. Design and mock-up kept (`docs/design-ai-assistant.md`).
+- `c18160b` Column checks: unusual formats, dummy numbers, unexpected negatives. `0235e1f` Row checks: dates in the wrong order, a code with an unusual name. `5af65df` Top issues and drill-down for each. Then a speed-up, and the generator and scorer.
+- **Scores** on files the rules were not chosen on: `docs/testing.md`, "Scoring the checks".
+- **Time added:** Python 6-9%, browser 1-8% of the default profile (measured inside the run, 100,000-row and small files).
+- **compare_engines:** no difference in any new field, single and multi-pass. Two generated files differ in the 16th digit of a mean or standard deviation of 13-digit numbers; the version before this work does too (open item below).
+- **Not yet checked:** a real file (the user runs `score_checks.py --count`); the clicks on the live page (tested in Node only).
+
 ## Next (suggested order)
 0. **Duplicates:** live check on Render; masked validation on real files when named (step 12: counts only, no values).
 1. **Compare on two real extracts** (when paths are given; masked, names and counts only).
@@ -144,5 +152,6 @@ Design and measurements: in the side-session notes (`design-large-csv-browser.md
    - UI cleanup (duplicate navigation).
 
 ## Other open items
+- **Long numbers:** mean and standard deviation of 13-digit numbers can differ in the 16th digit between the engines.
 - **`.env.example` and Render:** set `MAX_EXCEL_UPLOAD_MB=5` (or remove it on Render to use the default); `.env.example` still says 10.
 - **Home laptop:** `git pull`, then `pip install -r requirements.txt`, then run the tests; update its `.env` with the rotated secrets if it's still used.

@@ -48,9 +48,16 @@
 - **Numbers:** statistics (skipped for code-like names).
 - **Dates:** min/max, future and dummy dates, mixed formats, year-wise distribution.
 - **Other checks:** Y/N-style flag checks, email and phone validation.
+- **Unusual values** (`checks.py`, mirrored in `profile-rules.js`; fixed rules on counts, no scores):
+  - `negative_unusual`: a few negative numbers in a column that is otherwise never negative, or a repeated code like -1 or -999. Not for names where a minus is normal (balance, change, latitude...).
+  - `unusual_format_count`, `unusual_format_usual`: at most 5% of values break the one format all the others share.
+  - `repeated_digit_count`, `repeated_digit_min`: numbers like 9999999999 or 1234567890 in an ID, code or phone column.
 
 ### Per file
 - **Duplicate rows** (exact).
+- **`row_checks`** (`row_checks.py`, mirrored in `profile-rules.js`; every count is rows of the file):
+  - `date_order`: two dates that are nearly always in one order, and the rows the other way round (at most 8%, and far fewer than two unconnected columns would give). Dates that only overlap, and pairs like planned/actual, are left alone.
+  - `one_value_per`: a code whose rows nearly always have one name, and the rows with another name (at most 5%). Checked from code to name, not the other way.
 - **`key_analysis`:**
   - the smallest set of 1–3 columns that identifies every row;
   - exact duplicate rows are set aside first, and values are trimmed;
@@ -69,6 +76,7 @@
 
 ## UI
 - **Tabs** (`app.js` `RESULT_TABS`, `showTab`): Overview, Columns, Relationships, Duplicates, and Compare while a baseline is loaded.
+- **Unusual values** section in the inspector: the checks above in plain words, each a button that opens its values or rows. Each is also a Top issue that opens the same place.
 - **Top issues** on the Overview: `profile-issues.js` (`OpenProfileIssues.topIssues`), ranked by `ISSUE_RANKING` (invalid values, key and format problems, rule exceptions, placeholders, missing in ID/code/contact columns are Problems; other warnings and missing in free-text columns are Warnings, last), then rows affected. The rules are listed under "How issues are ranked". 8 shown, then "Show all".
 - **Progressive results (CSV/TXT in the browser):** the engine calls `options.onPartial(result)` once, after the columns and before keys and relationships (`partial: true`, `key_analysis` and `relationships` null, columns copied). The page shows the columns with a "Still checking keys and relationships" note; Save, Compare and Export stay off; the final result replaces it and keeps the open tab. A file with bad rows never shows early; cancel, failure or New dataset removes the early results. `compare_engines.py` checks the early result equals the final one.
 - Metric cards; the Total rows card shows duplicate rows.

@@ -27,6 +27,9 @@ python -m pytest -q tests
 - `test_value_display`: how hidden spaces and characters are shown.
 - `test_auth_api`, `test_auth_service`: login.
 - `test_main_api`: routes.
+- `test_value_checks`, `test_row_checks`: the unusual-value and row checks, Python and browser rules on the same inputs.
+- `test_profile_issues`, `test_drilldown_panel`: Top issues and the clicks behind them.
+- `test_check_scoring`: the synthetic file generator and the scorer below.
 - `test_compare_engines`: masking in `tools/compare_engines.py` (its browser part is not run here).
 - `test_requirements`: every requirement pinned with `==`.
 - `test_env_example`: `.env.example` lists exactly the settings the app reads, with no real secret values.
@@ -67,6 +70,28 @@ python tools\compare_drilldown.py tests\fixtures\drilldown_curated.csv --address
 - **`--addresses`:** also checks a generated file with line breaks inside quoted addresses (CRLF and LF), written to a temporary folder and deleted.
 - **Masked by default:** mismatches show the column, the item kind (`pattern`, `year`, ...) and the field. `--show-values` prints item ids and values: **synthetic files only.**
 - **Proof it can fail:** with the browser's day set to 1950-01-01, `dob.future_date` differs (5 vs 185).
+
+## Scoring the checks: `tools/make_check_data.py`, `tools/score_checks.py`
+The generator writes 12 synthetic files from different fields (claims, library, hotel, bank, telecom...) with realistic noise, planted errors, and clean columns that must not be flagged. It knows nothing about the rules. Five files (`BLIND`) were never used to choose a rule; only their totals are printed.
+```powershell
+python tools\make_check_data.py --out $env:TEMP\checks --seed 5
+python tools\score_checks.py $env:TEMP\checks
+python tools\score_checks.py --count "C:\path\to\file.csv"
+```
+- **`--count`** is for a real file: check, column names and row counts only. No value, example or format is printed; an error shows only its type.
+- **Scores, 2026-12-22,** seeds 5, 6 and 7 together (never used for tuning):
+
+| Check | Blind: found / missed / false alarms | Other files: found / missed / false alarms |
+|---|---|---|
+| Unexpected negatives | 18 / 3 / 3 | 27 / 0 / 1 |
+| Unusual format | 15 / 5 / 0 | 21 / 4 / 0 |
+| Dates in the wrong order | 20 / 1 / 3 | 25 / 3 / 1 |
+| Code with an unusual name | 21 / 8 / 2 | 24 / 6 / 3 |
+| Dummy numbers | 8 / 4 / 3 | 14 / 1 / 0 |
+
+- **Before tuning,** blind files, seeds 1 and 2: 9/3/2, 6/2/0, 6/2/23, 9/6/2, 2/3/2 (same order). The date rule gave far too many false alarms and was tightened on the other files only.
+- **Also fair** (not counted as false alarms): one wrong date can break its order with several other dates, so it can show as several findings (blind 36, other 52).
+- **Known limits:** codes with fewer than 5 rows each, names when more than 5% are wrong, whole-number columns whose name gives no hint of an ID, and files of a few hundred rows (a few more date false alarms).
 
 ## Rules
 - **Bugs:** write a failing test first and show it fails, then fix.
