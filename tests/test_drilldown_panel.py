@@ -529,6 +529,74 @@ def test_combined_count_asks_for_both_items():
     assert value == [{"items": ["outlier_low", "outlier_high"]}]
 
 
+def checked_profile():
+    """doctor_name with a check on its own values and one on two columns (the
+    other column's name has a space)."""
+    p = profile(row_checks={"date_order": [{"earlier": "start date", "later": "doctor_name", "rows": 2, "checked_rows": 10}],
+                            "one_value_per": []})
+    p["columns"][0].update({"unusual_format_count": 3, "unusual_format_usual": "AA99", "unusual_format_digits": True})
+    p["columns"][1]["name"] = "start date"
+    return p
+
+
+CHECK_ITEMS = {"unusual_format": {"count": 3, "distinct": 2, "values": [{"value": "A999", "count": 2}]}}
+
+
+@needs_node
+def test_top_issue_opens_the_values_behind_it():
+    value = page(ROWS + """
+      const issue = state.issues.find((i) => i.item === "unusual_format");
+      openIssue(issue);
+      await settle();
+      return { tab: state.tab, column: state.selectedColumnName, calls, rowCalls, panel: panelTexts(),
+               inList: Boolean(find(document.getElementById("unusualList"), (n) => n.tagName === "BUTTON")) };
+    """, P=checked_profile(), R=result(**CHECK_ITEMS), ROWS_RESULT=rows_result(2))
+    assert value["tab"] == "columns" and value["column"] == "doctor_name"
+    assert value["inList"] is True
+    assert value["calls"] == [["doctors.csv", ",", "doctor_name"]] and value["rowCalls"] == []
+    assert "Unusual format - doctor_name" in " ".join(value["panel"])
+    assert "A999" in " ".join(value["panel"])
+
+
+@needs_node
+def test_top_issue_on_two_columns_opens_its_rows():
+    value = page(ROWS.replace("options.totalRows]", "options.totalRows, options.partner && options.partner.name]") + """
+      openIssue(state.issues.find((i) => i.item === "before:start date"));
+      await settle();
+      const unit = findAll(document.getElementById("issuesList"), (n) => n.className === "issue-rows").map((n) => n.textContent);
+      return { calls, rowCalls, panel: panelTexts(), unit };
+    """, P=checked_profile(), R=result(**CHECK_ITEMS), ROWS_RESULT=rows_result(2))
+    assert value["calls"] == []
+    assert value["rowCalls"] == [["doctors.csv", ",", "doctor_name", {"item": "before:start date"}, 10, "start date"]]
+    assert "Before start date - doctor_name" in " ".join(value["panel"])
+    assert "2 rows" in value["unit"]
+
+
+@needs_node
+def test_excel_rows_of_a_check_on_two_columns_wait_for_the_click():
+    value = page(EXCEL + """
+      openIssue(state.issues.find((i) => i.item === "before:start date"));
+      await settle();
+      const before = posts.length;
+      fire(byText(document.getElementById("ddPanel"), "Send and show rows"), "click");
+      await settle();
+      return { before, posts };
+    """, P=checked_profile(), R=result(), ROWS_RESULT=rows_result(2))
+    assert value["before"] == 0
+    assert value["posts"][0][1][2:] == [["column", "doctor_name"], ["item", "before:start date"]]
+
+
+@needs_node
+def test_column_without_flagged_checks_hides_the_section():
+    value = page(ROWS + """
+      const hidden = [document.getElementById("unusualSection").classList.contains("hidden")];
+      showColumnDetails(state.columns[1]);
+      hidden.push(document.getElementById("unusualSection").classList.contains("hidden"));
+      return hidden;
+    """, P=checked_profile(), R=result(), ROWS_RESULT=rows_result(2))
+    assert value == [False, True]
+
+
 @needs_node
 def test_rows_caption_says_how_many_of_how_many():
     value = page(ROWS + """

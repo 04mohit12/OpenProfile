@@ -345,6 +345,8 @@ const el = {
   dateChecks: $("dateChecks"),
 
   patternSection: $("patternSection"),
+  unusualSection: $("unusualSection"),
+  unusualList: $("unusualList"),
   characterClassList: $("characterClassList"),
   formatTitle: $("formatTitle"),
   formatList: $("formatList"),
@@ -679,20 +681,23 @@ function issueItem(issue) {
   const rows = document.createElement("span");
   rows.className = "issue-rows";
   if (issue.rows) {
-    const unit = issue.type === "rule_exception" ? ["value", "values"] : ["row", "rows"];
+    const unit = issue.type === "rule_exception" && issue.unit !== "row" ? ["value", "values"] : ["row", "rows"];
     rows.textContent = `${formatNumber(issue.rows)} ${issue.rows === 1 ? unit[0] : unit[1]}`;
   }
   item.append(severity, what, rows);
   return item;
 }
 
-// An issue opens where it can be seen: its column in the inspector, or its tab.
+// An issue opens where it can be seen: its column in the inspector (with the
+// rows or values behind it, when it has an item), or its tab.
 function openIssue(issue) {
   const column = issue.tab === "columns" && issue.column
     ? state.columns.find((c) => c.name === issue.column) : null;
   if (column) {
     showTab("columns");
     showColumnDetails(column);
+    const count = issue.item && unusualButtons.get(issue.item);
+    if (count) openDrill(count);
     return;
   }
   showTab(issue.tab);
@@ -1659,6 +1664,7 @@ function clearColumnDetails() {
   el.uniquenessSection.classList.add("hidden");
   el.dateSection.classList.add("hidden");
   el.patternSection.classList.add("hidden");
+  el.unusualSection.classList.add("hidden");
   $("sinceBaselineSection").classList.add("hidden");
 }
 
@@ -1806,6 +1812,7 @@ function showColumnDetails(column) {
   renderDates(column);
   renderUniqueness(column);
   renderTextQuality(column);
+  renderUnusual(column);
   renderPatterns(column);
   renderTopValues(column);
   renderNumericStats(column);
@@ -2071,6 +2078,19 @@ function appendFrequencyRow(list, label, count, percentage, monospace = false, d
 
   row.append(name, value);
   list.appendChild(row);
+}
+
+// The checks that flagged this column (the same entries as in Top issues).
+// A check on two columns opens its rows; the others open their values.
+const unusualButtons = new Map(); // drill-down item -> its button
+function renderUnusual(column) {
+  const I = window.OpenProfileIssues;
+  const checks = I && column.raw ? I.columnChecks(column.raw, state.profile?.row_checks) : [];
+  el.unusualList.replaceChildren();
+  unusualButtons.clear();
+  el.unusualSection.classList.toggle("hidden", !checks.length);
+  checks.forEach((check) => unusualButtons.set(check.item, appendCheckRow(el.unusualList, check.label, formatNumber(check.rows), "issue", check.what,
+    { items: check.item, count: check.rows, rows: Boolean(check.ofRows) }).children[0]));
 }
 
 function renderPatterns(column) {
@@ -3425,8 +3445,10 @@ function runRows(button, column, target, total, back) {
       }
       run.engine = await loadDrillEngine();
       const source = state.dupSource;
-      return run.engine.showRows(source.file, source.delimiter, column.raw, target, onStatus,
-        { totalRows: state.profile.total_rows });
+      const options = { totalRows: state.profile.total_rows };
+      const other = OpenProfileRules.partnerColumn(target.item);
+      if (other !== null) options.partner = state.columns.find((c) => c.name === other)?.raw;
+      return run.engine.showRows(source.file, source.delimiter, column.raw, target, onStatus, options);
     },
     done: (outcome, shown) => {
       if (!shown) return;

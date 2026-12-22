@@ -172,6 +172,68 @@ def test_issue_lists_every_issue_with_tab_to_open():
     assert set(issue) >= {"type", "severity", "column", "what", "rows", "tab"}
 
 
+CHECKED = profile(
+    [col("amount", negative_count=4, negative_unusual=True),
+     col("balance", negative_count=9, negative_unusual=False),
+     col("policy_no", unusual_format_count=1, unusual_format_usual="AA999999", unusual_format_digits=True),
+     col("branch", unusual_format_count=6, unusual_format_usual="AA99", unusual_format_digits=False),
+     col("mobile", repeated_digit_count=5, repeated_digit_min=7),
+     col("old_profile"), col("end_date"), col("city")],
+    key_analysis={"keys": [["policy_no"]]},
+    relationships={"rules": [], "exceptions": [
+        {"determinant": "pincode", "dependent": "city", "inconsistent_values": 2},
+        {"determinant": "branch", "dependent": "zone", "inconsistent_values": 3}]},
+    row_checks={"date_order": [{"earlier": "start date", "later": "end_date", "rows": 7, "checked_rows": 900}],
+                "one_value_per": [{"code": "pincode", "name": "city", "rows": 8, "checked_rows": 1000}]},
+)
+
+
+def test_checks_are_in_the_top_issues_with_the_rows_to_open():
+    out = run_js("return issues.topIssues(input).map((i) => [i.type, i.column, i.rows, i.item || null, i.unit || null]);",
+                 CHECKED)
+    assert out == [
+        ["key_format", "branch", 6, "unusual_format", None],
+        ["key_format", "policy_no", 1, "unusual_format", None],
+        ["rule_exception", "city", 8, "odd_for:pincode", "row"],
+        ["rule_exception", "end_date", 7, "before:start date", "row"],
+        ["rule_exception", "zone", 3, None, None],        # pincode -> city is listed once, by its rows
+        ["placeholder", "mobile", 5, "repeated_digit", None],
+        ["other", "amount", 4, "negative", None],          # balance: negatives are normal there
+    ]
+
+
+def test_checks_are_explained_in_plain_words():
+    out = run_js("return issues.topIssues(input).filter((i) => i.item).map((i) => i.what);", CHECKED)
+    assert out == [
+        "6 values are not written like the rest (usual format AA99, any number of digits)",
+        "1 value is not written like the rest (usual format AA999999)",
+        "In 8 rows it is not the usual city for the pincode",
+        "In 7 rows it is before start date",
+        "5 values look like dummy numbers: one digit repeated (such as 9999999) or counted up (1234567890)",
+        "4 values are negative; the rest of the column is not",
+    ]
+
+
+def test_column_checks_are_the_same_entries_for_the_inspector():
+    out = run_js("return input.column_profiles"
+                 ".map((c) => issues.columnChecks(c, input.row_checks).map((k) => [k.label, k.item, k.rows]));", CHECKED)
+    assert out == [
+        [["Unexpected negative values", "negative", 4]], [],
+        [["Unusual format", "unusual_format", 1]], [["Unusual format", "unusual_format", 6]],
+        [["Dummy numbers", "repeated_digit", 5]], [],
+        [["Before start date", "before:start date", 7]],
+        [["Not the usual value for pincode", "odd_for:pincode", 8]],
+    ]
+
+
+def test_ranking_text_explains_the_checks():
+    out = run_js("return Object.fromEntries(issues.ISSUE_RANKING.map((r) => [r.type, r.explanation]));")
+    assert "written differently from the rest of the column" in out["key_format"]
+    assert "a date before the date it should follow" in out["rule_exception"]
+    assert "dummy number" in out["placeholder"]
+    assert "negative values where the rest of the column has none" in out["other"]
+
+
 def test_module_is_ascii_only():
     issues_text = ISSUES.read_text(encoding="utf-8")
     assert issues_text.isascii()
