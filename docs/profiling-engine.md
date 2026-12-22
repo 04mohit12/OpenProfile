@@ -39,12 +39,18 @@
 ### Per column
 - **Types:**
   - identifier and code rules, including joined names like `memidnum` and `cust_idno`;
+  - registration, licence and ID-number names (`mrn`, `regno`, `mci_no`...; `is_id_number_name`, the list saved profiles also use) are `Identifier` when at least half the values hold a digit; Yes/No and dates keep their own type;
   - `Code` for values with leading zeros;
   - dates in many formats; two-digit years use an RR pivot of 50 (flagged `century_assumed`); ambiguous day/month flagged.
 - **Counts:** nulls, blanks, distinct, trimmed and case-insensitive distinct, punctuation variants.
 - **Lengths:** as stored, plus cleaned min/max/avg following Excel TRIM rules. Line breaks, non-breaking spaces and zero-width spaces are reported separately.
 - **Text quality:** placeholders, surrounding and repeated spaces, special and non-ASCII characters, letter case.
 - **Patterns and masks, top values.** `main_pattern`: the mask of at least 80% of values (`MAIN_PATTERN_SHARE`), with `other_count` values not matching it; computed from fields already in hand.
+- **When a check applies to a text column** (same constants in both engines):
+  - "not a number", outliers and number statistics: at least 80% of values are numbers (`CLEAR_MAJORITY_SHARE`), and the name is not an ID or code;
+  - "not a date": at least 80% are dates, or half (`HALF_SHARE`) when the name says date. The format counts are listed from half;
+  - flag: half the values are the pair when the name says flag, else 90%; 0, 1, 2, 3 is a count, not a flag;
+  - phone: not for a date (`phone_verified_date`), nor for an ID unless half its values are phone numbers (`mobile_device_id`).
 - **Numbers:** statistics (skipped for code-like names).
 - **Dates:** min/max, future and dummy dates, mixed formats, year-wise distribution.
 - **Other checks:** Y/N-style flag checks, email and phone validation.

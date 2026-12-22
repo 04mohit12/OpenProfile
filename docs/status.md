@@ -4,8 +4,9 @@
 
 ## Latest
 - **Pushed:** everything up to `0e719c2` (checked against `origin/feature/advanced-profiling` on 2026-12-22).
-- **Not pushed:** `39aca82`, `c18160b`, `0235e1f`, `5af65df`, `361f047`, `75ca86f` and the docs commit after them.
-- **Tests:** 1654 passed, 24 skipped.
+- **Not pushed:** `39aca82`, `c18160b`, `0235e1f`, `5af65df`, `361f047`, `75ca86f`, `fce8213`, `909744c` and the commits after it.
+- **Checks only on columns whose type fits them:** a mixed `mrn` no longer gets "not a number"; same rule for dates, flags, phones, outliers and special characters (`docs/profiling-engine.md`, "When a check applies").
+- **Tests:** 1775 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
