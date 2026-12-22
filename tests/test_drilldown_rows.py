@@ -7,8 +7,10 @@ from 1 (header not counted), the drilled column first. Synthetic data only.
 """
 from __future__ import annotations
 
+import importlib.util
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
@@ -21,6 +23,7 @@ from backend.app.core.drilldown import (
     value_basis,
 )
 from backend.app.core.profiler import profile_dataframe
+from backend.app.services.file_profiler import profile_csv
 
 ROOT = Path(__file__).resolve().parents[1]
 CURATED = ROOT / "tests" / "fixtures" / "drilldown_curated.csv"
@@ -146,3 +149,74 @@ def test_every_listed_value_gives_as_many_rows_as_its_count():
                 result = rows_for(df, columns[name], {"value": value["value"], "basis": basis},
                                   today=TODAY, limit=10**6)
                 assert len(result["rows"]) == value["count"], (name, item, basis)
+
+
+# tests/fixtures/pairs_curated.csv: one finding of each check on two columns.
+# tools/compare_drilldown.py runs the browser's Show rows on the same file.
+@pytest.fixture(scope="module")
+def pairs():
+    path = ROOT / "tests" / "fixtures" / "pairs_curated.csv"
+    return pl.read_csv(path, infer_schema=False), profile_csv(str(path))
+
+
+def _pair_rows(pairs, column, item, partner):
+    df, profile = pairs
+    columns = {c["name"]: c for c in profile["columns"]}
+    return rows_for(df, columns[column], {"item": item}, today=TODAY, partner=columns[partner])
+
+
+def test_the_pairs_fixture_has_one_finding_of_each_kind(pairs):
+    assert pairs[1]["row_checks"] == {
+        "date_order": [{"earlier": "order_date", "later": "delivery_date", "rows": 3, "checked_rows": 234}],
+        "one_value_per": [{"code": "branch_code", "name": "branch_name", "rows": 4, "checked_rows": 237}],
+    }
+
+
+def test_rows_of_a_date_before_the_one_it_follows(pairs):
+    result = _pair_rows(pairs, "delivery_date", "before:order_date", "order_date")
+    assert result["columns"][:2] == ["delivery_date", "order_date"]
+    assert [(r["row"], r["values"][:2]) for r in result["rows"]] == [
+        (21, ["12/01/2024", "2024-01-22"]),
+        (61, ["21/02/2024", "2024-03-02"]),
+        (151, ["21/05/2024", "2024-05-31"]),
+    ]
+
+
+def test_rows_of_a_code_with_an_unusual_name(pairs):
+    """A name in spaces is the same name, and NA is a missing one, not another."""
+    result = _pair_rows(pairs, "branch_name", "odd_for:branch_code", "branch_code")
+    assert result["columns"][:2] == ["branch_name", "branch_code"]
+    assert [(r["row"], r["values"][:2]) for r in result["rows"]] == [
+        (8, ["Pune West", "B03"]),
+        (101, [" Agra ", "B06"]),
+        (216, ["Pune West", "B01"]),
+        (217, ["Mysuru", "B02"]),
+    ]
+
+
+def test_placeholders_of_the_pairs_fixture(pairs):
+    columns = {c["name"]: c for c in pairs[1]["columns"]}
+    fee, seen = columns["consult_fee"], columns["seen_on"]
+    assert (fee["placeholder_count"], fee["numeric_invalid_count"], fee["numeric_mean"]) == (60, 0, 223.8889)
+    assert (seen["placeholder_count"], seen["unparsed_date_count"]) == (48, 2)      # 0000-00-00; call again
+
+
+def _compare_drilldown():
+    spec = importlib.util.spec_from_file_location("compare_drilldown", ROOT / "tools" / "compare_drilldown.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_comparison_covers_both_checks_and_never_passes_on_nothing(monkeypatch, capsys):
+    tool = _compare_drilldown()
+    fixtures = ROOT / "tests" / "fixtures"
+    assert tool.pair_count(tool.python_rows(fixtures / "pairs_curated.csv", {}, True)) == "1 before, 1 odd_for"
+
+    # A file with no such finding: the browser and Python agree on nothing.
+    monkeypatch.setattr(tool.CE, "find_browser", lambda *_: "browser")
+    monkeypatch.setattr(tool.CE, "browser_profile", lambda *_, **__: {"drills": {}, "rows": [], "values": []})
+    args = SimpleNamespace(pairs=True, browser=None, engine=None, timeout=1, multipass=None,
+                           show_values=False, limit=40)
+    assert tool.run(CURATED, args, "curated") == 1
+    assert "NOTHING CHECKED" in capsys.readouterr().out

@@ -60,6 +60,11 @@ def test_fixture_is_what_the_script_writes():
     assert written == module.render().replace("\r\n", "\n")
 
 
+def test_the_pairs_fixture_is_what_the_script_writes():
+    written = (ROOT / "tests" / "fixtures" / "pairs_curated.csv").read_bytes().decode("utf-8")
+    assert written.replace("\r\n", "\n") == _fixture_script().pairs_csv().replace("\r\n", "\n")
+
+
 def test_result_header(curated):
     _, drills = curated
     result = drills["pin_code"]

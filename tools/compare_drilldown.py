@@ -12,7 +12,9 @@ the rows (browser showRows, Python rows_for); for the first two listed values
 of each item, with a limit of 3 rows, so "more" and the first rows in file
 order are checked; for two items together (a combined count); and for the
 checks on two columns (row_checks: before:<column>, odd_for:<column>).
---pairs checks only those last ones, which is quick. Each Show rows reads the file again with a fresh engine,
+--pairs checks only those last ones, which is quick; a file without such a
+finding is then a failure, not a pass. tests/fixtures/pairs_curated.csv has one
+of each. Each Show rows reads the file again with a fresh engine,
 so the curated file takes about 7 minutes (hence --timeout 1200).
 
 All values is compared with a Polars oracle written here (Excel has no All
@@ -30,7 +32,7 @@ Usage (from the repo root, venv active):
     python tools/compare_drilldown.py FILE.csv --multipass
     python tools/compare_drilldown.py --changed
     python tools/compare_drilldown.py --many
-    python tools/compare_drilldown.py FILE.csv --pairs
+    python tools/compare_drilldown.py tests\\fixtures\\pairs_curated.csv --pairs
 
 --addresses also checks a generated file with line breaks inside quoted
 addresses (tools/make_drilldown_fixture.py), with CRLF and with LF line
@@ -40,7 +42,7 @@ with the old profile (as after an Excel re-upload or an edited CSV),
 including a numeric column with no valid numbers left; there the browser
 must refuse Show rows ("The file has changed...").
 --many checks a generated file with more matching rows than the row limit.
-Exit code: 0 all equal, 1 mismatches, 2 a run failed. Needs Chrome or Edge
+Exit code: 0 all equal, 1 mismatches or nothing to check, 2 a run failed. Needs Chrome or Edge
 and the same network access as tools/compare_engines.py.
 """
 
@@ -196,6 +198,12 @@ def pair_targets(profile: dict, name: str) -> list[dict]:
     checks = profile["row_checks"]
     return ([{"item": "before:" + d["earlier"]} for d in checks["date_order"] if d["later"] == name]
             + [{"item": "odd_for:" + d["code"]} for d in checks["one_value_per"] if d["name"] == name])
+
+
+def pair_count(rows: dict) -> str:
+    """The checks on two columns among the targets, such as "1 before, 1 odd_for"."""
+    kinds = [kind(json.loads(key)[1].get("item", "value:")) for key in rows]
+    return ", ".join(f"{kinds.count(k)} {k}" for k in ("before", "odd_for") if k in kinds) or "none"
 
 
 def target_key(column: str, target: dict) -> str:
@@ -397,7 +405,10 @@ def run(csv_path: Path, args, label: str, drill_path: Path | None = None) -> int
         problems += compare_rows(py_rows, result["rows"], args.show_values)
         value_problems, value_checks = compare_values(csv_path, result["values"], args.show_values, args.pairs)
         problems += value_problems
-        checked = f", rows for {len(py_rows)} targets, all values for {value_checks} queries"
+        if args.pairs and not py_rows:
+            print(f"{label}: NOTHING CHECKED - no finding on two columns in this file")
+            return 1
+        checked = f", rows for {len(py_rows)} targets (on two columns: {pair_count(py_rows)}), all values for {value_checks} queries"
     else:
         # The file changed: the browser refuses Show rows.
         refused = [got for _, _, got in result["rows"] if got.get("error") == FILE_CHANGED]

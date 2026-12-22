@@ -1,8 +1,10 @@
-"""Write the curated synthetic drill-down file, tests/fixtures/drilldown_curated.csv.
+"""Write the curated synthetic drill-down files in tests/fixtures.
 
-Every value is made up. Each column is built to exercise drill-down items
-with counts that are easy to check by hand; rows are shuffled with a fixed
-seed so the file is the same on every run.
+drilldown_curated.csv: each column is built to exercise drill-down items with
+counts that are easy to check by hand; rows are shuffled with a fixed seed.
+pairs_curated.csv: findings on two columns (a date before the one it follows,
+a code with an unusual name) in known rows, and columns with placeholders.
+Every value is made up, and the files are the same on every run.
 
     python tools/make_drilldown_fixture.py
     python tools/make_drilldown_fixture.py --addresses PATH   (quoted line breaks)
@@ -13,11 +15,19 @@ import csv
 import io
 import random
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 ROWS = 240
 SEED = 20261216
-OUT = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "drilldown_curated.csv"
+FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
+OUT = FIXTURES / "drilldown_curated.csv"
+PAIRS_OUT = FIXTURES / "pairs_curated.csv"
+
+# Rows of pairs_curated.csv (1 = first row after the header) with a finding.
+EARLY_DELIVERIES = (21, 61, 151)
+ODD_BRANCHES = {8: "Pune West", 101: "Agra", 216: "Pune West", 217: "Mysuru"}
+BRANCHES = ("Chennai", "Pune", "Delhi", "Kochi", "Jaipur", "Surat")
 
 
 def repeat(*pairs: tuple[str | None, int]) -> list[str | None]:
@@ -72,6 +82,30 @@ def render() -> str:
     return out.getvalue()
 
 
+def pairs_csv() -> str:
+    """Rows in file order, so that the findings are in the rows named above."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\r\n")
+    writer.writerow(["visit_id", "order_date", "delivery_date", "branch_code", "branch_name", "consult_fee", "seen_on"])
+    for row in range(1, ROWS + 1):
+        ordered = date(2024, 1, 1) + timedelta(days=row)
+        delivered = ordered + timedelta(days=-10 if row in EARLY_DELIVERIES else row % 6)
+        branch = row % len(BRANCHES)
+        name = ODD_BRANCHES.get(row, BRANCHES[branch])
+        if row % 80 == 0:
+            name = "NA"                    # a missing name, not another one
+        elif row % 50 == 1:
+            name = f" {name} "             # the same name with spaces (row 101: the odd one)
+        writer.writerow([
+            f"V{row:04d}", ordered.isoformat(),
+            "" if row % 40 == 0 else delivered.strftime("%d/%m/%Y"),      # another format, and 6 empty
+            f"B{branch + 1:02d}", name,
+            "NA" if row % 4 == 0 else 200 + row % 50,                     # 60 of 240 are NA
+            "0000-00-00" if row % 5 == 0 else "call again" if row in (3, 7) else ordered.isoformat(),
+        ])
+    return out.getvalue()
+
+
 # Addresses with line breaks inside quoted values: LF, CRLF and a quote.
 # Not stored in the repo (Git would change the line endings inside the
 # quotes): tests and tools/compare_drilldown.py write it at run time.
@@ -101,8 +135,9 @@ def main() -> None:
         Path(sys.argv[2]).write_bytes(address_csv())
         print(f"wrote {sys.argv[2]} ({ADDRESS_ROWS} rows)", file=sys.stderr)
         return
-    OUT.write_bytes(render().encode("utf-8"))
-    print(f"wrote {OUT} ({ROWS} rows)", file=sys.stderr)
+    for path, text in ((OUT, render()), (PAIRS_OUT, pairs_csv())):
+        path.write_bytes(text.encode("utf-8"))
+        print(f"wrote {path} ({ROWS} rows)", file=sys.stderr)
 
 
 if __name__ == "__main__":
