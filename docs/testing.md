@@ -65,8 +65,10 @@ The browser profiles the file and drills into every column (`browser-drilldown.j
 ```powershell
 python tools\compare_drilldown.py tests\fixtures\drilldown_curated.csv --addresses
 python tools\compare_drilldown.py tests\fixtures\drilldown_curated.csv --addresses --multipass
+python tools\compare_drilldown.py tests\fixtures\pairs_curated.csv --pairs
 ```
 - **Expected:** `ALL EQUAL` for each file, with and without `--multipass`.
+- **`--pairs`:** only Show rows of the checks on two columns, in seconds. `pairs_curated.csv` has one of each: a delivery before its order (3 rows), a branch code with an unusual name (4 rows). Expected: `ALL EQUAL (... rows for 2 targets (on two columns: 1 before, 1 odd_for) ...)`. A file without such a finding prints `NOTHING CHECKED` and exits 1.
 - **`--addresses`:** also checks a generated file with line breaks inside quoted addresses (CRLF and LF), written to a temporary folder and deleted.
 - **Masked by default:** mismatches show the column, the item kind (`pattern`, `year`, ...) and the field. `--show-values` prints item ids and values: **synthetic files only.**
 - **Proof it can fail:** with the browser's day set to 1950-01-01, `dob.future_date` differs (5 vs 185).

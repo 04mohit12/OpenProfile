@@ -47,6 +47,7 @@
 - **Text quality:** placeholders, surrounding and repeated spaces, special and non-ASCII characters, letter case.
 - **Patterns and masks, top values.** `main_pattern`: the mask of at least 80% of values (`MAIN_PATTERN_SHARE`), with `other_count` values not matching it; computed from fields already in hand.
 - **When a check applies to a text column** (same constants in both engines):
+  - placeholders (NA, N/A, -, null, 0000-00-00...: `PLACEHOLDER_VALUES`) are missing values. The number and date shares below are of the other values, and a placeholder is reported once, never also as "not a number" or "not a date". The column's type stays String;
   - "not a number", outliers and number statistics: at least 80% of values are numbers (`CLEAR_MAJORITY_SHARE`), and the name is not an ID or code;
   - "not a date": at least 80% are dates, or half (`HALF_SHARE`) when the name says date. The format counts are listed from half;
   - flag: half the values are the pair when the name says flag, else 90%; 0, 1, 2, 3 is a count, not a flag;

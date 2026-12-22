@@ -4,9 +4,11 @@
 
 ## Latest
 - **Pushed:** everything up to `fce8213` (checked against `origin/feature/advanced-profiling` on 2026-12-22).
-- **Not pushed:** `909744c`, `40d7acb` and the docs commits after them.
+- **Not pushed:** `909744c` and everything after it.
+- **Placeholders are missing values:** NA, N/A, -, null, 0000-00-00 no longer count against the 80% rule, nor as "not a number" or "not a date". A fee column with 25% NA keeps its statistics.
+- **Show rows for findings on two columns** is checked in a real browser with `tests/fixtures/pairs_curated.csv`.
 - **Checks only on columns whose type fits them:** a mixed `mrn` no longer gets "not a number"; same rule for dates, flags, phones, outliers and special characters (`docs/profiling-engine.md`, "When a check applies").
-- **Tests:** 1775 passed, 24 skipped.
+- **Tests:** 1803 passed, 24 skipped.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08
