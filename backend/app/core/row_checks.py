@@ -85,15 +85,13 @@ def may_come_early(earlier: str, later: str) -> bool:
 def chance_reversed(earlier: dict[int, int], later: dict[int, int]) -> int:
     """Rows per day of each column -> how many of all (earlier, later) row
     pairs have the later column's day first."""
-    pairs = before = 0
-    days = sorted(later)
-    at = 0
-    for day in sorted(earlier):
-        while at < len(days) and days[at] < day:
-            before += later[days[at]]
-            at += 1
-        pairs += earlier[day] * before
-    return pairs
+    if not earlier or not later:
+        return 0
+    days = np.array(sorted(later), dtype=np.int64)
+    before = np.concatenate(([0], np.cumsum([later[int(day)] for day in days], dtype=np.int64)))
+    first = np.fromiter(earlier.keys(), np.int64, len(earlier))
+    rows = np.fromiter(earlier.values(), np.int64, len(earlier))
+    return int((rows * before[np.searchsorted(days, first)]).sum())
 
 
 def date_order_unusual(rows: int, reverse: int, chance: int, earlier_rows: int, later_rows: int) -> bool:

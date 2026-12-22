@@ -213,12 +213,17 @@ def column_checks(values: pl.Series, column: dict[str, Any]) -> dict[str, Any]:
     result = dict(EMPTY_CHECKS)
     if values.dtype != pl.String or not column["text_checked_count"]:
         return result
+    usual = usual_format(column)
+    negative = column["numeric_invalid_count"] is not None and column["numeric_min"] < 0
+    formats = usual is not None and column["distinct_pattern_count"] > 1
+    dummies = can_have_dummy_numbers(column)
     v = pl.col("v")
-    stripped = values.drop_nulls().str.strip_chars().rename("v").to_frame().filter(v != "")
+    if negative or formats or dummies:  # only then: it reads every value
+        stripped = values.drop_nulls().str.strip_chars().rename("v").to_frame().filter(v != "")
 
     if column["numeric_invalid_count"] is not None:
         result.update({"negative_count": 0, "negative_unusual": False})
-        if column["numeric_min"] < 0:
+        if negative:
             number = pl.col("d")
             numbers = stripped.select(v.cast(pl.Float64, strict=False).alias("d")).filter(number.is_finite())
             median = float(numbers["d"].median())
@@ -234,10 +239,9 @@ def column_checks(values: pl.Series, column: dict[str, Any]) -> dict[str, Any]:
                 column["name"], numbers.height, row["negative"], row["below"], row["above"], row["code"],
                 median)
 
-    usual = usual_format(column)
     if usual is not None:
         rows, digits = 0, None
-        if column["distinct_pattern_count"] > 1:
+        if formats:
             mask = pl.col("mask")
             masked = stripped.with_columns(P.mask_expr(v).alias("mask"))
             zero_led = masked.filter(mask == usual).select(v.str.contains(FORMAT_ZERO_LED_PATTERN).sum()).item()
@@ -248,7 +252,7 @@ def column_checks(values: pl.Series, column: dict[str, Any]) -> dict[str, Any]:
         result.update({"unusual_format_count": rows, "unusual_format_usual": usual if rows else None,
                        "unusual_format_digits": digits})
 
-    if can_have_dummy_numbers(column):
+    if dummies:
         short = stripped.filter(v.str.contains(DUMMY_SHORT_PATTERN))["v"]
         rows, digits = repeated_digits(
             int(stripped["v"].str.contains(DUMMY_LONG_PATTERN).sum()), len(short), short.n_unique(),
