@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up: Pair review (synthetic data)</title>
+<!-- Mock-up for docs/design-pair-review.md. Synthetic data only: 120 made-up pairs from
+     tools/make_pair_file.py (batch B). Uses the app's own stylesheet and shell. The comparison,
+     suggestion and threshold rules below really run; opening and saving a file is only shown.
+     URL options: ?theme=dark&view=open|review|assisted|thresholds|accuracy&decided=0|40|all
+                  &pair=12&suggest=1 -->
+<link rel="stylesheet" href="../../frontend/static/styles.css">
+<style>
+  /* Proposed new rules. Tokens only, except the three decision colours. */
+  :root { --d-yes: #1d5ec9; --d-maybe: #8a919b; --d-no: #c2570c; }
+  html[data-theme="dark"] { --d-yes: #3987e5; --d-maybe: #707780; --d-no: #d95926; }
+  .mock-banner { margin: var(--sp-3) 0 0; padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--muted); font-size: var(--fs-sm); display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; }
+  .mock-banner label { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); }
+
+  .pr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); flex-wrap: wrap; padding: var(--sp-5) 0 var(--sp-3); }
+  .pr-head h1 { margin: 0; font: 600 var(--fs-xl)/1.3 var(--font-mono); overflow-wrap: anywhere; }
+  .pr-head p { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-sm); }
+  .pr-actions { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+  .pr-dirty { color: var(--warn); font-weight: 600; }
+  .pr-notice { display: flex; gap: var(--sp-3); align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--warn-bar); border-radius: var(--radius); background: var(--warn-bg); color: var(--warn); font-size: var(--fs-sm); }
+
+  .pr-progress { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+  .pr-bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--track); }
+  .pr-bar i { display: block; }
+  .pr-counts { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+  .dot { display: inline-block; flex: none; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px; background: var(--track); }
+  .d-yes { background: var(--d-yes); } .d-maybe { background: var(--d-maybe); } .d-no { background: var(--d-no); }
+
+  .pr-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
+  .pr-tools .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
+  .pr-tools .seg span { white-space: nowrap; }
+  .pr-tools label.inline { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+  .pr-tools input[type="number"], .pr-rule input { width: 74px; min-height: 28px; padding: 0 6px; border: 1px solid var(--input-border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
+  .grow { flex: 1; }
+
+  .pr-pairbar { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; padding: var(--sp-3) var(--sp-4); }
+  .pr-pairbar h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
+  .pr-pairbar .facts { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+  .pr-pairbar .nav { display: flex; gap: var(--sp-2); align-items: center; margin-left: auto; }
+  .pill { display: inline-flex; align-items: center; padding: 2px var(--sp-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+
+  .pr-grid { border-top: 1px solid var(--border); }
+  .pr-row { display: grid; grid-template-columns: minmax(130px, 235px) minmax(0, 1fr) minmax(0, 1fr) minmax(150px, 210px); border-bottom: 1px solid var(--border); }
+  .pr-row > * { padding: 6px var(--sp-3); min-width: 0; overflow-wrap: anywhere; }
+  .pr-row > :first-child { padding-left: var(--sp-4); }
+  .pr-row.head { background: var(--sunken); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+  .pr-label { color: var(--text-2); font-weight: 600; }
+  .pr-label small { margin-left: 6px; color: var(--muted); font: 400 var(--fs-xs) var(--font-mono); }
+  .pr-val { font-family: var(--font-mono); font-size: 14px; color: var(--text); }
+  .pr-val.blank { color: var(--muted); font-family: var(--font-ui); font-size: var(--fs-sm); }
+  .pr-cmp { font-size: var(--fs-sm); color: var(--text-2); }
+  .pr-cmp b { font-weight: 600; white-space: nowrap; }
+  .pr-cmp b::before { display: inline-block; width: 18px; text-align: left; content: attr(data-icon); }
+  .pr-cmp small { display: block; padding-left: 16px; font-size: var(--fs-xs); }
+  .st-exact { background: var(--ok-bg); } .st-exact b { color: var(--ok); }
+  .st-similar { background: var(--warn-bg); } .st-similar b { color: var(--warn); }
+  .st-conflict { background: var(--bad-bg); } .st-conflict b { color: var(--bad); }
+  .st-none { background: var(--sunken); } .st-none b, .st-none .pr-val { color: var(--muted); }
+
+  .pr-suggest { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border); font-size: var(--fs-sm); color: var(--text-2); }
+  .pr-decide { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border-strong); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--surface); }
+  .pr-decide .choice { min-width: 104px; min-height: 38px; }
+  .choice kbd, .keys kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 3px; background: var(--sunken); color: var(--text-2); font: 600 var(--fs-xs)/1.5 var(--font-mono); }
+  .choice[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+  .choice .dot { margin: 0; }
+  .pr-decide label { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); font-size: var(--fs-sm); }
+  .keys { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+  .empty { padding: var(--sp-8) var(--sp-4); text-align: center; color: var(--muted); }
+
+  .pr-pad { padding: var(--sp-4); }
+  .pr-pad h2 { margin: 0 0 2px; font-size: var(--fs-lg); font-weight: 600; }
+  .pr-pad > p { margin: 0 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); max-width: 78ch; }
+  .pr-pad + .pr-pad { border-top: 1px solid var(--border); }
+  .pr-rule { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; font-size: var(--fs-sm); color: var(--text-2); }
+  .pr-rule label { display: inline-flex; gap: 6px; align-items: center; }
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); margin-top: var(--sp-4); }
+  .tile { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--sunken); }
+  .tile .k { color: var(--muted); font-size: var(--fs-sm); }
+  .tile .v { font-size: var(--fs-2xl); font-weight: 600; line-height: 1.25; }
+  .tile .f { color: var(--text-2); font-size: var(--fs-sm); }
+  .legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin-bottom: var(--sp-2); color: var(--text-2); font-size: var(--fs-sm); }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: auto; }
+  .chart text { fill: var(--muted); font: 11px var(--font-ui); font-variant-numeric: tabular-nums; }
+  .chart text.ref { fill: var(--text); font-weight: 600; }
+  .chart .hit { fill: transparent; }
+  .chart .hit:hover, .chart .hit:focus-visible { fill: var(--text); fill-opacity: .06; outline: none; }
+  .tip { position: absolute; z-index: 4; pointer-events: none; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--fs-sm); white-space: pre-line; font-variant-numeric: tabular-nums; }
+  .pr-table td, .pr-table th { font-variant-numeric: tabular-nums; text-transform: none; letter-spacing: 0; }
+  .pr-table td { vertical-align: top; }
+  .pr-table .num { text-align: right; }
+  .pr-table .why { white-space: normal; min-width: 220px; }
+  .pr-table .same { background: var(--sunken); color: var(--text); font-weight: 600; }
+  .pr-table select { min-height: 28px; font-size: var(--fs-sm); }
+  .assist-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+
+  dialog { width: min(560px, calc(100vw - 24px)); max-height: 86vh; padding: var(--sp-4) var(--sp-5); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); }
+  dialog::backdrop { background: rgb(0 0 0 / .4); }
+  dialog h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); }
+  dialog p, dialog li { color: var(--text-2); }
+  .dlg-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-4); }
+  .label-list { display: grid; gap: 4px; margin: var(--sp-3) 0 0; padding: 0; list-style: none; }
+  .label-list li { display: flex; align-items: center; gap: var(--sp-2); padding: 4px var(--sp-2); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+  .label-list li.over { border-color: var(--accent); background: var(--accent-bg); }
+  .label-list .grip { color: var(--muted); cursor: grab; }
+  .label-list label { display: flex; gap: var(--sp-2); align-items: center; flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-sm); }
+
+  @media (max-width: 760px) {
+    .pr-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .pr-row > *, .pr-row > :first-child { padding: 4px var(--sp-3); }
+    .pr-row .pr-label { order: 1; padding-top: 7px; } .pr-row .pr-cmp { order: 2; padding-top: 7px; text-align: right; }
+    .pr-row .pr-val { order: 3; padding-bottom: 7px; }
+    .pr-row .pr-label small { display: none; }
+    .pr-row.head > :first-child, .pr-row.head > :last-child { display: none; }
+    .pr-cmp small { padding-left: 0; }
+    .pr-pairbar .nav { margin-left: 0; width: 100%; } .pr-pairbar .nav .button { flex: 1; }
+    .pr-decide .choice { flex: 1 1 28%; min-width: 0; min-height: 44px; padding: 0 var(--sp-2); }
+    .pr-decide .grow { display: none; }
+    .choice kbd { display: none; }
+    .tiles { grid-template-columns: 1fr; }
+    .pr-tools .seg { width: 100%; }
+    .pr-tools .seg label { flex: auto; } .pr-tools .seg span { padding-left: 6px; padding-right: 6px; text-align: center; }
+    /* Tables become cards: no sideways scrolling to reach a button */
+    .cards thead { display: none; }
+    .cards tr { display: grid; grid-template-columns: auto auto auto 1fr; gap: 2px var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border); }
+    .cards td, .cards td:first-child { padding: 0; border: 0; text-align: left; }
+    .cards .num { text-align: right; } .cards .num::before { content: "Score "; }
+    .cards .why { grid-column: 1 / -1; min-width: 0; }
+    .cards .act { grid-column: 1 / -1; padding-top: var(--sp-2); }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="#" aria-label="OpenProfile home"><span class="brand-wordmark">OpenProfile</span></a>
+    <div class="workspace-label">WORKSPACE</div>
+    <nav class="side-nav" aria-label="Main navigation">
+      <button class="nav-item" type="button"><span class="nav-icon">&#9638;</span> Profiling</button>
+      <button class="nav-item active" type="button" aria-current="page"><span class="nav-icon"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h5v10H2zM9 3h5v10H9z"/></svg></span> Pair review</button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="sidebar-status"><span class="status-dot"></span> Files stay on this computer</div>
+      <div class="sidebar-footnote">OpenProfile &middot; Data quality toolkit</div>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <header class="topbar">
+      <div class="breadcrumb"><span>Workspace</span><span class="crumb-separator">/</span><strong>Pair review</strong></div>
+      <div class="topbar-right"><button class="button button-secondary button-small" id="theme" type="button">Dark mode</button></div>
+    </header>
+
+    <div class="mock-banner">
+      <span><strong>Mock-up.</strong> Made-up people. No file is opened or saved.</span>
+      <label>Example file
+        <select id="exampleSelect">
+          <option value="0">nothing decided</option>
+          <option value="40">40 of 120 decided</option>
+          <option value="all">all 120 decided</option>
+        </select>
+      </label>
+    </div>
+
+    <section id="openView" hidden>
+      <div class="page-heading"><div><h1>Pair review</h1><p>Decide which candidate pairs are the same person, and work out the match thresholds.</p></div></div>
+      <div class="panel upload-panel">
+        <label class="dropzone" tabindex="0" id="dropzone">
+          <span class="upload-symbol">&uarr;</span>
+          <strong>Drop a pair file here, or <span>browse files</span></strong>
+          <span class="dropzone-subtitle">Excel 97-2003 (.xls), as exported by MDM: sheets "Sample Pairs" and "Score Counts"</span>
+        </label>
+        <p class="helper-text" style="margin-top:var(--sp-3)">The file is read in this browser. It is not uploaded, and nothing from it is stored in the browser.</p>
+        <p class="helper-text" style="margin-top:var(--sp-2)">Not saved by itself: use Save (Ctrl+S) as you go. If the browser closes, unsaved decisions are lost.</p>
+      </div>
+    </section>
+
+    <section id="fileView" hidden>
+      <div class="pr-head">
+        <div><h1>pair_review_batch_b.xls</h1><p id="fileMeta"></p></div>
+        <div class="pr-actions">
+          <span id="dirty" class="helper-text" role="status"></span>
+          <button class="button button-secondary" id="closeFile" type="button">Close</button>
+          <button class="button button-secondary" id="undo" type="button" disabled>Undo</button>
+          <button class="button button-primary" id="save" type="button">Save</button>
+        </div>
+      </div>
+      <div class="pr-notice" id="rowsNotice"><span id="rowsNoticeText"></span><button class="button button-secondary button-small" type="button" id="rowsNoticeGo">Go to pair</button></div>
+      <div class="pr-progress">
+        <div class="pr-bar" id="bar" role="img"></div>
+        <div class="pr-counts" id="counts"></div>
+      </div>
+      <div class="result-tabs" role="tablist" aria-label="Pair review">
+        <button class="result-tab" role="tab" data-tab="review" type="button">Review</button>
+        <button class="result-tab" role="tab" data-tab="assisted" type="button">Suggestions</button>
+        <button class="result-tab" role="tab" data-tab="thresholds" type="button">Thresholds</button>
+        <button class="result-tab" role="tab" data-tab="accuracy" type="button">Accuracy</button>
+      </div>
+
+      <div data-view="review" role="tabpanel">
+        <div class="panel">
+          <div class="pr-tools">
+            <div class="seg" role="radiogroup" aria-label="Show pairs" id="statusFilter"></div>
+            <label class="inline">Score <input type="number" id="from" step="0.5" aria-label="Lowest score"> to <input type="number" id="to" step="0.5" aria-label="Highest score"></label>
+            <label class="inline"><input type="checkbox" id="onlyConflict"> Has a conflict</label>
+            <span class="grow"></span>
+            <label class="inline"><input type="checkbox" id="showSuggest"> Show suggestion</label>
+            <button class="button button-secondary button-small" id="labels" type="button">Configure labels</button>
+          </div>
+          <div id="pairArea"></div>
+        </div>
+        <p class="keys"><label><input type="checkbox" id="keysOn" checked> Keyboard shortcuts</label>: <kbd>Y</kbd> Yes, <kbd>N</kbd> No, <kbd>M</kbd> Maybe, <kbd>U</kbd> Undecided, <kbd>&larr;</kbd> <kbd>&rarr;</kbd> previous and next, <kbd>Ctrl</kbd>+<kbd>S</kbd> save</p>
+      </div>
+
+      <div data-view="assisted" role="tabpanel" hidden>
+        <div class="panel">
+          <div class="pr-pad">
+            <h2>Suggestions for undecided pairs</h2>
+            <p>Made by fixed rules in this browser, not by an AI service. Nothing goes into Same? until you accept it.</p>
+            <div class="pr-rule">
+              <label>Show <select id="sugFilter"><option value="">all suggestions</option><option>Yes</option><option>No</option><option>Maybe</option></select></label>
+              <button class="button button-secondary button-small" id="reviewReport" type="button">Export review report</button>
+            </div>
+          </div>
+          <div class="assist-bar">
+            Accept all
+            <select id="bulkWhat" aria-label="Suggestion"><option>Yes</option><option>No</option><option>Maybe</option></select> suggestions with
+            <select id="bulkConf" aria-label="Lowest confidence"><option value="High">High</option><option value="Medium">Medium or High</option></select> confidence
+            <button class="button button-secondary button-small" id="bulkGo" type="button"></button>
+          </div>
+          <div class="table-wrap"><table class="pr-table cards"><thead><tr><th>Pair</th><th>Suggestion</th><th>Confidence</th><th class="num">Score</th><th>Why</th><th>Decision</th></tr></thead><tbody id="sugRows"></tbody></table></div>
+          <p class="helper-text pr-pad" id="sugMore"></p>
+        </div>
+      </div>
+
+      <div data-view="thresholds" role="tabpanel" hidden>
+        <div class="panel">
+          <div class="pr-pad">
+            <h2>Suggested thresholds</h2>
+            <p><strong>Autolink:</strong> the lowest score where the reviewed pairs at or above it are at least X% Yes. <strong>Clerical review:</strong> the highest score where the reviewed pairs below it are at least Y% No. Maybe counts as neither. Undecided pairs are left out.</p>
+            <div class="pr-rule">
+              <label>Yes at least <input type="number" id="ruleYes" min="50" max="100"> %</label>
+              <label>No at least <input type="number" id="ruleNo" min="50" max="100"> %</label>
+              <label>From at least <input type="number" id="ruleMin" min="1" max="999"> reviewed pairs</label>
+              <button class="button button-secondary button-small" id="thrReport" type="button">Export threshold report</button>
+            </div>
+            <div class="tiles" id="tiles"></div>
+            <p class="helper-text" id="thrNote" style="margin:var(--sp-3) 0 0"></p>
+          </div>
+          <div class="pr-pad">
+            <h2>Reviewed pairs by score</h2>
+            <div class="legend"><span><i class="dot d-yes"></i>Yes</span><span><i class="dot d-maybe"></i>Maybe</span><span><i class="dot d-no"></i>No</span></div>
+            <div class="chart" id="chart"></div>
+            <details style="margin-top:var(--sp-3)"><summary>Show as a table</summary><div class="table-wrap"><table class="pr-table"><thead><tr><th>Score</th><th class="num">Yes</th><th class="num">Maybe</th><th class="num">No</th><th class="num">Undecided</th><th class="num">Pairs in Score Counts</th></tr></thead><tbody id="bandRows"></tbody></table></div></details>
+          </div>
+        </div>
+      </div>
+
+      <div data-view="accuracy" role="tabpanel" hidden>
+        <div class="panel">
+          <div class="pr-pad">
+            <h2>How often the suggestions agree with the reviewers</h2>
+            <p>Counts only: no names, IDs or pair numbers are shown or exported. Only decided pairs are used. <em>Mock-up: some decisions were changed by hand so that disagreement shows.</em></p>
+            <div class="tiles" id="accTiles"></div>
+          </div>
+          <div class="pr-pad">
+            <h2>Suggestion against decision</h2>
+            <div class="table-wrap"><table class="pr-table"><thead><tr><th>Suggested</th><th class="num">Decided Yes</th><th class="num">Decided Maybe</th><th class="num">Decided No</th></tr></thead><tbody id="accRows"></tbody></table></div>
+            <p class="helper-text" style="margin:var(--sp-3) 0 0">The two errors that matter most for thresholds: suggested Yes but decided No, and suggested No but decided Yes.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+<div id="live" class="visually-hidden" role="status"></div>
+
+<script type="application/json" id="data">{"columns":["PERNAME|onmFirst","PAN|idNumber","PASSPORT|idNumber","DOB|dateVal","GENDER|attrVal","PERPHONE|phNumber","PEREMAIL|emailAddr","PERADDRESS|address1","PERADDRESS|city","PERADDRESS|postalcode"],"total_members":482310,"score_counts":[[3.0,9006],[3.5,7644],[4.0,6484],[4.5,5501],[5.0,4673],[5.5,3967],[6.0,3362],[6.5,2852],[7.0,2421],[7.5,2058],[8.0,1746],[8.5,1484],[9.0,1258],[9.5,1064],[10.0,904],[10.5,771],[11.0,650],[11.5,560],[12.0,476],[12.5,398],[13.0,344],[13.5,292],[14.0,251],[14.5,207],[15.0,182],[15.5,155],[16.0,130],[16.5,114],[17.0,94],[17.5,81],[18.0,70],[18.5,63],[19.0,48],[19.5,45],[20.0,40],[20.5,30],[21.0,31],[21.5,23]],
+"pairs":[
+{"n":1,"score":8.2,"original":8.2,"truth":"Maybe","members":[{"memrecno":100002,"source":"CRM","more":"N","values":["SHALINI KUMAR REDDY","","Z0000147","1971-12-24","F","","shalini.reddy147@example.com","227 MG ROAD","KOCHI","682016"]},{"memrecno":100003,"source":"CARDS","more":"N","values":["SHALINI REDDY","ZZZPR0147Z","","","F","9000000148","shalini.reddy147@example.com","103 MARKET LANE","KOCHI","682016"]}]},
+{"n":2,"score":14.3,"original":14.3,"truth":"Yes","members":[{"memrecno":100004,"source":"CARDS","more":"N","values":["DIVYA PRASAD IYER","ZZZPI0073Z","Z0000073","1998-03-18","F","9000000073","divya.iyer73@example.com","121 MARKET LANE","JAIPUR","302001"]},{"memrecno":100005,"source":"CARDS","more":"N","values":["D P IYER","","Z0000073","1998-03-18","F","9000000073","divya.iyer73@example.com","121 MARKET LANE","JAIPUR","302001"]}]},
+{"n":3,"score":19.2,"original":19.2,"truth":"Yes","members":[{"memrecno":100006,"source":"CRM","more":"N","values":["MOHAN CHANDRA IYER","ZZZPI0013Z","Z0000013","1955-09-03","M","9000000013","mohan.iyer13@example.com","64 GANDHI NAGAR","NAGPUR","440010"]},{"memrecno":100007,"source":"CARDS","more":"N","values":["MOHAN CHANDRA IYER","ZZZPI0013Z","Z0000013","1955-09-03","M","9000000013","mohan.iyer13@example.com","64 GANDHI NAGAR","NAGPUR","440010"]}]},
+{"n":4,"score":16.3,"original":16.3,"truth":"Yes","members":[{"memrecno":100008,"source":"CRM","more":"N","values":["REKHA NATH REDDY","ZZZPR0061Z","Z0000061","1960-02-19","F","9000000061","rekha.reddy61@example.com","236 GANDHI NAGAR","MYSURU","570001"]},{"memrecno":100009,"source":"CARDS","more":"Y","values":["R N REDDY","","Z0000061","1960-02-19","F","9000000061","rekha.reddy61@example.com","236 GANDHI NAGAR","MYSURU","570001"]}]},
+{"n":5,"score":5.6,"original":5.6,"truth":"No","members":[{"memrecno":100010,"source":"CRM","more":"N","values":["SHALINI PRASAD PATEL","ZZZPP0225Z","Z0000225","1969-02-03","F","9000000225","shalini.patel225@example.com","177 MG ROAD","JAIPUR","302001"]},{"memrecno":100011,"source":"CRM","more":"N","values":["ARUN PATEL","ZZZPV0226Z","Z0000226","1985-02-28","M","9000000226","arun.verma226@example.com","169 MG ROAD","SALEM","636001"]}]},
+{"n":6,"score":11.0,"original":11.0,"truth":"Maybe","members":[{"memrecno":100012,"source":"CARDS","more":"N","values":["GANESH CHANDRA DAS","","","1900-01-01","0","9000000125","ganesh.das125@example.com","148 MARKET LANE","JAIPUR","000000"]},{"memrecno":100013,"source":"DEPOSITS","more":"Y","values":["GANESH CHANDRA DAS","","","1900-01-01","0","","ganesh.das125@example.com","166 GANDHI NAGAR","JAIPUR","000000"]}]},
+{"n":7,"score":6.3,"original":6.3,"truth":"No","members":[{"memrecno":100014,"source":"LOANS","more":"N","values":["PRIYA LAL MENON","ZZZPM0203Z","Z0000203","1995-08-16","F","9000000203","priya.menon203@example.com","210 MARKET LANE","PUNE","411001"]},{"memrecno":100015,"source":"CARDS","more":"N","values":["PRIYA LAL MENON","ZZZPN0204Z","","1995-10-05","F","","mohan.nair204@example.com","5 MARKET LANE","PUNE","411001"]}]},
+{"n":8,"score":11.2,"original":11.2,"truth":"Maybe","members":[{"memrecno":100016,"source":"CARDS","more":"N","values":["KAVITA PRASAD DAS","","","1900-01-01","0","9000000127","kavita.das127@example.com","147 LAKE VIEW ROAD","SALEM","000000"]},{"memrecno":100017,"source":"LOANS","more":"Y","values":["KAVITA PRASAD DAS","","","1900-01-01","0","","kavita.das127@example.com","23 STATION ROAD","SALEM","000000"]}]},
+{"n":9,"score":11.9,"original":11.9,"truth":"Maybe","members":[{"memrecno":100018,"source":"CARDS","more":"N","values":["ARUN KUMAR REDDY","","","1900-01-01","0","9000000113","arun.reddy113@example.com","72 GANDHI NAGAR","PUNE","000000"]},{"memrecno":100019,"source":"LOANS","more":"N","values":["ARUN KUMAR REDDY","","","1900-01-01","0","","arun.reddy113@example.com","153 MG ROAD","PUNE","000000"]}]},
+{"n":10,"score":20.9,"original":20.9,"truth":"Yes","members":[{"memrecno":100020,"source":"LOANS","more":"N","values":["MOHAN KUMAR PATEL","ZZZPP0019Z","Z0000019","1992-02-14","M","9000000019","mohan.patel19@example.com","203 STATION ROAD","MYSURU","570001"]},{"memrecno":100021,"source":"LOANS","more":"N","values":["MOHAN KUMAR PATEL","ZZZPP0019Z","Z0000019","1992-02-14","M","9000000019","mohan.patel19@example.com","203 STATION ROAD","MYSURU","570001"]}]},
+{"n":11,"score":9.2,"original":9.2,"truth":"Maybe","members":[{"memrecno":100022,"source":"DEPOSITS","more":"N","values":["NAVEEN PRASAD MENON","","","1900-01-01","0","9000000121","naveen.menon121@example.com","160 TEMPLE STREET","SALEM","000000"]},{"memrecno":100023,"source":"DEPOSITS","more":"N","values":["NAVEEN PRASAD MENON","","","1900-01-01","0","","naveen.menon121@example.com","118 STATION ROAD","SALEM","000000"]}]},
+{"n":12,"score":14.1,"original":14.1,"truth":"Yes","members":[{"memrecno":100024,"source":"LOANS","more":"N","values":["SURESH PRASAD VERMA","ZZZPV0089Z","Z0000089","1963-02-21","M","9000000089","suresh.verma89@example.com","85 LAKE VIEW ROAD","MYSURU","570001"]},{"memrecno":100025,"source":"CRM","more":"Y","values":["SURESH VERMA STF","ZZZPV0089Z","Z0000089","1963-02-21","M","9000000089","suresh.verma89@example.com","6 MG ROAD","MYSURU","570001"]}]},
+{"n":13,"score":7.1,"original":7.1,"truth":"Maybe","members":[{"memrecno":100026,"source":"CRM","more":"Y","values":["SUNITA PRASAD MENON","","Z0000135","1969-09-23","F","","sunita.menon135@example.com","207 MG ROAD","SALEM","636001"]},{"memrecno":100027,"source":"CARDS","more":"N","values":["SUNITA MENON","ZZZPM0135Z","","","F","9000000136","sunita.menon135@example.com","197 GANDHI NAGAR","SALEM","636001"]}]},
+{"n":14,"score":19.0,"original":19.0,"truth":"Yes","members":[{"memrecno":100028,"source":"CARDS","more":"N","values":["DIVYA CHANDRA REDDY","ZZZPR0049Z","Z0000049","1993-08-04","F","9000000049","divya.reddy49@example.com","45 GANDHI NAGAR","JAIPUR","302001"]},{"memrecno":100029,"source":"CARDS","more":"N","values":["DIVYA CHANDRA REDDY","ZZZPR0049Z","Z0000049","1993-08-04","F","09000000049","divya.reddy49@example.com","45 GANDHI NAGAR","JAIPUR","302001"]}]},
+{"n":15,"score":16.2,"original":16.2,"truth":"Yes","members":[{"memrecno":100030,"source":"CRM","more":"Y","values":["POOJA PRASAD PATEL","ZZZPP0081Z","Z0000081","1990-04-04","F","9000000081","pooja.patel81@example.com","113 MARKET LANE","KOCHI","682016"]},{"memrecno":100031,"source":"LOANS","more":"N","values":["POOJA PATEL STAFF","ZZZPP0081Z","Z0000081","1990-04-04","F","9000000081","pooja.patel81@example.com","42 LAKE VIEW ROAD","KOCHI","682016"]}]},
+{"n":16,"score":19.0,"original":19.0,"truth":"Yes","members":[{"memrecno":100032,"source":"CRM","more":"Y","values":["KAVITA MOHAN REDDY","ZZZPR0005Z","Z0000005","1990-03-24","F","9000000005","kavita.reddy5@example.com","227 MG ROAD","JAIPUR","302001"]},{"memrecno":100033,"source":"CARDS","more":"Y","values":["KAVITA MOHAN REDDY","ZZZPR0005Z","Z0000005","1990-03-24","F","9000000005","kavita.reddy5@example.com","227 MG ROAD","JAIPUR","302001"]}]},
+{"n":17,"score":11.0,"original":11.0,"truth":"No","members":[{"memrecno":100034,"source":"LOANS","more":"Y","values":["POOJA PRASAD MENON","ZZZPM0159Z","Z0000159","1977-06-15","F","9000000159","pooja.menon159@example.com","2 LAKE VIEW ROAD","KOCHI","682016"]},{"memrecno":100035,"source":"CARDS","more":"N","values":["POOJA MENON HUF","ZZZHM0160Z","","","0","9000000159","pooja.menon159@example.com","2 LAKE VIEW ROAD","KOCHI","682016"]}]},
+{"n":18,"score":7.9,"original":7.9,"truth":"Maybe","members":[{"memrecno":100036,"source":"DEPOSITS","more":"Y","values":["ANITA KUMAR MENON","","Z0000149","1986-02-24","F","","anita.menon149@example.com","21 MG ROAD","JAIPUR","302001"]},{"memrecno":100037,"source":"CRM","more":"N","values":["ANITA MENON","ZZZPM0149Z","","","F","9000000150","anita.menon149@example.com","165 MARKET LANE","JAIPUR","302001"]}]},
+{"n":19,"score":8.8,"original":8.8,"truth":"Maybe","members":[{"memrecno":100038,"source":"DEPOSITS","more":"Y","values":["DEEPAK KUMAR MENON","","","1900-01-01","0","9000000109","deepak.menon109@example.com","157 MARKET LANE","MYSURU","000000"]},{"memrecno":100039,"source":"CRM","more":"N","values":["DEEPAK KUMAR MENON","","","1900-01-01","0","","deepak.menon109@example.com","207 TEMPLE STREET","MYSURU","000000"]}]},
+{"n":20,"score":8.7,"original":8.7,"truth":"No","members":[{"memrecno":100040,"source":"CARDS","more":"N","values":["LATHA CHANDRA IYER","ZZZPI0169Z","Z0000169","1959-09-11","F","9000000169","latha.iyer169@example.com","72 GANDHI NAGAR","KOCHI","682016"]},{"memrecno":100041,"source":"CARDS","more":"N","values":["KIRAN IYER","ZZZPR0170Z","","1997-04-22","M","9000000169","kavita.reddy170@example.com","72 GANDHI NAGAR","KOCHI","682016"]}]},
+{"n":21,"score":8.0,"original":8.0,"truth":"No","members":[{"memrecno":100042,"source":"CARDS","more":"N","values":["GANESH MOHAN SHARMA","ZZZPS0181Z","Z0000181","1956-10-03","M","9000000181","ganesh.sharma181@example.com","140 TEMPLE STREET","NAGPUR","440010"]},{"memrecno":100043,"source":"LOANS","more":"Y","values":["RAJESH SHARMA","ZZZPV0182Z","","1900-01-01","M","9000000181","ganesh.verma182@example.com","140 TEMPLE STREET","NAGPUR","440010"]}]},
+{"n":22,"score":11.0,"original":11.0,"truth":"Maybe","members":[{"memrecno":100044,"source":"CARDS","more":"Y","values":["KIRAN MOHAN NAIR","","Z0000139","1964-01-18","M","","kiran.nair139@example.com","113 GANDHI NAGAR","MYSURU","570001"]},{"memrecno":100045,"source":"CARDS","more":"N","values":["KIRAN NAIR","ZZZPN0139Z","","","M","9000000140","kiran.nair139@example.com","87 GANDHI NAGAR","MYSURU","570001"]}]},
+{"n":23,"score":9.8,"original":9.8,"truth":"Maybe","members":[{"memrecno":100046,"source":"CRM","more":"N","values":["ANIL MOHAN DAS","","Z0000145","1978-09-20","M","","anil.das145@example.com","44 TEMPLE STREET","MYSURU","570001"]},{"memrecno":100047,"source":"CRM","more":"N","values":["ANIL DAS","ZZZPD0145Z","","","M","9000000146","anil.das145@example.com","200 TEMPLE STREET","MYSURU","570001"]}]},
+{"n":24,"score":11.7,"original":11.7,"truth":"No","members":[{"memrecno":100048,"source":"LOANS","more":"N","values":["KAVITA MOHAN DAS","ZZZPD0165Z","Z0000165","1987-07-16","F","9000000165","kavita.das165@example.com","101 STATION ROAD","NAGPUR","440010"]},{"memrecno":100049,"source":"LOANS","more":"N","values":["KAVITA DAS HUF","ZZZHD0166Z","","","0","9000000165","kavita.das165@example.com","101 STATION ROAD","NAGPUR","440010"]}]},
+{"n":25,"score":9.5,"original":9.5,"truth":"Maybe","members":[{"memrecno":100050,"source":"CRM","more":"N","values":["PRIYA KUMAR NAIR","","Z0000153","1995-08-09","F","","priya.nair153@example.com","239 MG ROAD","MYSURU","570001"]},{"memrecno":100051,"source":"CRM","more":"N","values":["PRIYA NAIR","ZZZPN0153Z","","","F","9000000154","priya.nair153@example.com","184 STATION ROAD","MYSURU","570001"]}]},
+{"n":26,"score":3.8,"original":3.8,"truth":"No","members":[{"memrecno":100052,"source":"DEPOSITS","more":"Y","values":["ANIL MOHAN GUPTA","ZZZPG0231Z","Z0000231","1993-02-22","M","9000000231","anil.gupta231@example.com","71 MG ROAD","PUNE","411001"]},{"memrecno":100053,"source":"CARDS","more":"N","values":["DIVYA GUPTA","ZZZPS0232Z","Z0000232","1967-03-03","F","9000000232","divya.sharma232@example.com","34 MG ROAD","KOCHI","682016"]}]},
+{"n":27,"score":14.2,"original":14.2,"truth":"Yes","members":[{"memrecno":100054,"source":"DEPOSITS","more":"N","values":["RAJESH PRASAD VERMA","ZZZPV0083Z","Z0000083","1955-05-26","M","9000000083","rajesh.verma83@example.com","228 TEMPLE STREET","PUNE","411001"]},{"memrecno":100055,"source":"CRM","more":"Y","values":["RAJESH VERMA CODE 1182","ZZZPV0083Z","Z0000083","1955-05-26","M","9000000083","rajesh.verma83@example.com","191 MG ROAD","PUNE","411001"]}]},
+{"n":28,"score":19.4,"original":19.4,"truth":"Yes","members":[{"memrecno":100056,"source":"DEPOSITS","more":"N","values":["ANIL NATH MENON","ZZZPM0021Z","Z0000021","1979-02-24","M","9000000021","anil.menon21@example.com","91 STATION ROAD","NAGPUR","440010"]},{"memrecno":100057,"source":"CRM","more":"N","values":["ANIL NATH MENON","ZZZPM0021Z","Z0000021","1979-02-24","M","9000000021","anil.menon21@example.com","91 STATION ROAD","NAGPUR","440010"]}]},
+{"n":29,"score":4.4,"original":4.4,"truth":"No","members":[{"memrecno":100058,"source":"LOANS","more":"Y","values":["ARUN NATH PATEL","ZZZPP0211Z","Z0000211","1966-11-19","M","9000000211","arun.patel211@example.com","107 GANDHI NAGAR","MYSURU","570001"]},{"memrecno":100059,"source":"LOANS","more":"N","values":["ARUN NATH PATEL","","","1969-06-04","M","","vikram.verma212@example.com","220 TEMPLE STREET","MYSURU","570001"]}]},
+{"n":30,"score":17.1,"original":17.1,"truth":"Yes","members":[{"memrecno":100060,"source":"CRM","more":"N","values":["VIKRAM KUMAR VERMA","ZZZPV0041Z","Z0000041","1998-10-21","M","9000000041","vikram.verma41@example.com","237 MARKET LANE","SALEM","636001"]},{"memrecno":100061,"source":"LOANS","more":"Y","values":["VIKRAM KUMAR VERMA","ZZZPV0041Z","Z0000041","1998-10-21","M","09000000041","vikram.verma41@example.com","237 MARKET LANE","SALEM","636001"]}]},
+{"n":31,"score":8.2,"original":8.2,"truth":"Maybe","members":[{"memrecno":100062,"source":"LOANS","more":"Y","values":["LATHA PRASAD PATEL","","","1900-01-01","0","9000000119","latha.patel119@example.com","219 GANDHI NAGAR","NAGPUR","000000"]},{"memrecno":100063,"source":"DEPOSITS","more":"Y","values":["LATHA PRASAD PATEL","","","1900-01-01","0","","latha.patel119@example.com","33 TEMPLE STREET","NAGPUR","000000"]}]},
+{"n":32,"score":13.7,"original":13.7,"truth":"Yes","members":[{"memrecno":100064,"source":"DEPOSITS","more":"Y","values":["REKHA MOHAN GUPTA","ZZZPG0037Z","Z0000037","1961-09-02","F","9000000037","rekha.gupta37@example.com","167 STATION ROAD","MYSURU","570001"]},{"memrecno":100065,"source":"DEPOSITS","more":"N","values":["REKHA MOHAN GUPTA","ZZZPG0037Z","Z0000037","1961-09-02","F","91-9000000037","rekha.gupta37@example.com","167 STATION RD","MYSURU","570001"]}]},
+{"n":33,"score":8.9,"original":8.9,"truth":"Maybe","members":[{"memrecno":100066,"source":"DEPOSITS","more":"N","values":["GANESH LAL VERMA","","","1900-01-01","0","9000000123","ganesh.verma123@example.com","130 LAKE VIEW ROAD","KOCHI","000000"]},{"memrecno":100067,"source":"CRM","more":"N","values":["GANESH LAL VERMA","","","1900-01-01","0","","ganesh.verma123@example.com","119 MARKET LANE","KOCHI","000000"]}]},
+{"n":34,"score":5.8,"original":5.8,"truth":"No","members":[{"memrecno":100068,"source":"CARDS","more":"N","values":["KIRAN KUMAR DAS","ZZZPD0217Z","Z0000217","1980-07-05","M","9000000217","kiran.das217@example.com","19 STATION ROAD","NAGPUR","440010"]},{"memrecno":100069,"source":"CRM","more":"N","values":["DEEPAK DAS","ZZZPJ0218Z","Z0000218","1976-07-07","M","9000000218","deepak.joshi218@example.com","59 MARKET LANE","MYSURU","570001"]}]},
+{"n":35,"score":15.1,"original":15.1,"truth":"Yes","members":[{"memrecno":100070,"source":"CARDS","more":"N","values":["RAJESH MOHAN REDDY","ZZZPR0051Z","Z0000051","1989-02-28","M","9000000051","rajesh.reddy51@example.com","172 GANDHI NAGAR","SALEM","636001"]},{"memrecno":100071,"source":"CARDS","more":"Y","values":["RAJESH MOHAN REDDY","ZZZPR0051Z","Z0000051","1989-02-28","M","+91 9000000051","rajesh.reddy51@example.com","172 GANDHI NAGAR","SALEM","636001"]}]},
+{"n":36,"score":16.4,"original":16.4,"truth":"Yes","members":[{"memrecno":100072,"source":"CRM","more":"N","values":["SHALINI LAL SHARMA","ZZZPS0011Z","Z0000011","1984-06-08","F","9000000011","shalini.sharma11@example.com","87 TEMPLE STREET","JAIPUR","302001"]},{"memrecno":100073,"source":"DEPOSITS","more":"N","values":["SHALINI LAL SHARMA","ZZZPS0011Z","Z0000011","1984-06-08","F","9000000011","shalini.sharma11@example.com","87 TEMPLE STREET","JAIPUR","302001"]}]},
+{"n":37,"score":19.2,"original":19.2,"truth":"Yes","members":[{"memrecno":100074,"source":"CARDS","more":"Y","values":["POOJA MOHAN JOSHI","ZZZPJ0015Z","Z0000015","1995-06-10","F","9000000015","pooja.joshi15@example.com","176 LAKE VIEW ROAD","MYSURU","570001"]},{"memrecno":100075,"source":"LOANS","more":"N","values":["POOJA MOHAN JOSHI","ZZZPJ0015Z","Z0000015","1995-06-10","F","9000000015","pooja.joshi15@example.com","176 LAKE VIEW ROAD","MYSURU","570001"]}]},
+{"n":38,"score":15.2,"original":15.2,"truth":"Yes","members":[{"memrecno":100076,"source":"CARDS","more":"Y","values":["ANIL NATH REDDY","ZZZPR0023Z","Z0000023","1960-11-12","M","9000000023","anil.reddy23@example.com","37 MARKET LANE","KOCHI","682016"]},{"memrecno":100077,"source":"LOANS","more":"Y","values":["ANIL NATH REDDY","ZZZPR0023Z","Z0000023","1960-11-12","M","9000000023","anil.reddy23@example.com","37 MARKET LANE","KOCHI","682016"]}]},
+{"n":39,"score":12.8,"original":12.8,"truth":"No","members":[{"memrecno":100078,"source":"LOANS","more":"N","values":["SURESH LAL REDDY","ZZZPR0163Z","Z0000163","1977-05-21","M","9000000163","suresh.reddy163@example.com","74 GANDHI NAGAR","SALEM","636001"]},{"memrecno":100079,"source":"LOANS","more":"N","values":["SURESH REDDY HUF","ZZZHR0164Z","","","0","9000000163","suresh.reddy163@example.com","74 GANDHI NAGAR","SALEM","636001"]}]},
+{"n":40,"score":11.2,"original":11.2,"truth":"Yes","members":[{"memrecno":100080,"source":"DEPOSITS","more":"N","values":["RAJESH KUMAR PATEL","ZZZPP0105Z","Z0000105","1983-10-02","M","9000000105","rajesh.patel105@example.com","157 LAKE VIEW ROAD","MYSURU","570001"]},{"memrecno":100081,"source":"CARDS","more":"N","values":["RAJESH KUMAR PATEL","ZZZPP0105Z","Z0000105","1900-01-01","M","9000000105","rajesh.patel105@example.com","27 TEMPLE STREET","KOCHI","682016"]}]},
+{"n":41,"score":9.6,"original":9.6,"truth":"No","members":[{"memrecno":100082,"source":"LOANS","more":"N","values":["MEENA CHANDRA VERMA","ZZZPV0189Z","Z0000189","1967-09-13","F","9000000189","meena.verma189@example.com","208 TEMPLE STREET","PUNE","411001"]},{"memrecno":100083,"source":"CRM","more":"N","values":["REKHA VERMA","ZZZPN0190Z","","1900-01-01","F","9000000189","suresh.nair190@example.com","208 TEMPLE STREET","PUNE","411001"]}]},
+{"n":42,"score":15.0,"original":15.0,"truth":"Yes","members":[{"memrecno":100084,"source":"LOANS","more":"Y","values":["POOJA LAL JOSHI","ZZZPJ0047Z","Z0000047","1972-05-12","F","9000000047","pooja.joshi47@example.com","108 MG ROAD","SALEM","636001"]},{"memrecno":100085,"source":"LOANS","more":"N","values":["POOJA LAL JOSHI","ZZZPJ0047Z","Z0000047","1972-05-12","F","91-9000000047","pooja.joshi47@example.com","108 MG RD","SALEM","636001"]}]},
+{"n":43,"score":12.9,"original":12.9,"truth":"Yes","members":[{"memrecno":100086,"source":"CRM","more":"N","values":["VIKRAM PRASAD GUPTA","ZZZPG0053Z","Z0000053","1995-02-22","M","9000000053","vikram.gupta53@example.com","55 GANDHI NAGAR","KOCHI","682016"]},{"memrecno":100087,"source":"CRM","more":"N","values":["V P GUPTA","ZZZPG0053Z","Z0000053","1995-02-22","M","9000000053","vikram.gupta53@example.com","55 GANDHI NAGAR","KOCHI","000000"]}]},
+{"n":44,"score":3.5,"original":3.5,"truth":"No","members":[{"memrecno":100088,"source":"LOANS","more":"N","values":["PRIYA NATH NAIR","ZZZPN0223Z","Z0000223","1988-05-22","F","9000000223","priya.nair223@example.com","167 MARKET LANE","JAIPUR","302001"]},{"memrecno":100089,"source":"CRM","more":"Y","values":["LATHA NAIR","ZZZPS0224Z","Z0000224","2000-01-18","F","9000000224","latha.sharma224@example.com","144 MG ROAD","JAIPUR","302001"]}]},
+{"n":45,"score":4.4,"original":4.4,"truth":"No","members":[{"memrecno":100090,"source":"LOANS","more":"N","values":["LATHA CHANDRA MENON","ZZZPM0193Z","Z0000193","1967-07-09","F","9000000193","latha.menon193@example.com","98 MARKET LANE","JAIPUR","302001"]},{"memrecno":100091,"source":"CRM","more":"N","values":["LATHA CHANDRA MENON","","","2000-07-05","F","9000000194","arun.menon194@example.com","159 GANDHI NAGAR","JAIPUR","302001"]}]},
+{"n":46,"score":7.9,"original":7.9,"truth":"Maybe","members":[{"memrecno":100092,"source":"CRM","more":"Y","values":["SHALINI LAL PATEL","","Z0000133","1971-10-23","F","","shalini.patel133@example.com","201 GANDHI NAGAR","SALEM","636001"]},{"memrecno":100093,"source":"LOANS","more":"Y","values":["SHALINI PATEL","ZZZPP0133Z","","","F","9000000134","shalini.patel133@example.com","236 MARKET LANE","SALEM","636001"]}]},
+{"n":47,"score":14.6,"original":14.6,"truth":"Yes","members":[{"memrecno":100094,"source":"LOANS","more":"N","values":["VIKRAM NATH VERMA","ZZZPV0043Z","Z0000043","1993-06-03","M","9000000043","vikram.verma43@example.com","204 MARKET LANE","SALEM","636001"]},{"memrecno":100095,"source":"LOANS","more":"N","values":["VIKRAM NATH VERMA","ZZZPV0043Z","Z0000043","1993-06-03","M","+91 9000000043","vikram.verma43@example.com","204 MARKET LANE","SALEM","636001"]}]},
+{"n":48,"score":14.2,"original":14.2,"truth":"No","members":[{"memrecno":100096,"source":"CARDS","more":"N","values":["SURESH NATH MENON","ZZZPM0157Z","Z0000157","1971-10-12","M","9000000157","suresh.menon157@example.com","236 LAKE VIEW ROAD","MYSURU","570001"]},{"memrecno":100097,"source":"DEPOSITS","more":"N","values":["SURESH MENON HUF","ZZZHM0158Z","","","0","9000000157","suresh.menon157@example.com","236 LAKE VIEW ROAD","MYSURU","570001"]}]},
+{"n":49,"score":13.3,"original":13.3,"truth":"Yes","members":[{"memrecno":100098,"source":"DEPOSITS","more":"N","values":["ARUN LAL IYER","ZZZPI0077Z","Z0000077","1960-08-21","M","9000000077","arun.iyer77@example.com","178 GANDHI NAGAR","NAGPUR","440010"]},{"memrecno":100099,"source":"LOANS","more":"N","values":["ARUN IYER CODE 1182","ZZZPI0077Z","Z0000077","1960-08-21","M","9000000077","arun.iyer77@example.com","64 GANDHI NAGAR","NAGPUR","440010"]}]},
+{"n":50,"score":11.0,"original":11.0,"truth":"Yes","members":[{"memrecno":100100,"source":"LOANS","more":"N","values":["REKHA KUMAR SHARMA","ZZZPS0095Z","Z0000095","1985-01-03","F","9000000095","rekha.sharma95@example.com","132 MARKET LANE","PUNE","411001"]},{"memrecno":100101,"source":"CARDS","more":"N","values":["REKHA KUMAR SHARMA","ZZZPS0095Z","Z0000095","1985-01-03","F","9000000095","rekha.sharma95@example.com","161 LAKE VIEW ROAD","KOCHI","682016"]}]},
+{"n":51,"score":10.0,"original":10.0,"truth":"Maybe","members":[{"memrecno":100102,"source":"DEPOSITS","more":"N","values":["NAVEEN LAL NAIR","","Z0000155","1964-10-08","M","","naveen.nair155@example.com","172 TEMPLE STREET","SALEM","636001"]},{"memrecno":100103,"source":"LOANS","more":"N","values":["NAVEEN NAIR","ZZZPN0155Z","","","M","9000000156","naveen.nair155@example.com","27 MG ROAD","SALEM","636001"]}]},
+{"n":52,"score":4.1,"original":4.1,"truth":"No","members":[{"memrecno":100104,"source":"LOANS","more":"N","values":["POOJA NATH DAS","ZZZPD0235Z","Z0000235","1991-08-04","F","9000000235","pooja.das235@example.com","24 STATION ROAD","KOCHI","682016"]},{"memrecno":100105,"source":"DEPOSITS","more":"N","values":["SUNITA DAS","ZZZPD0236Z","Z0000236","1991-03-22","F","9000000236","sunita.das236@example.com","236 MG ROAD","KOCHI","682016"]}]},
+{"n":53,"score":6.2,"original":6.2,"truth":"No","members":[{"memrecno":100106,"source":"CRM","more":"Y","values":["KAVITA LAL VERMA","ZZZPV0209Z","Z0000209","1982-04-06","F","9000000209","kavita.verma209@example.com","128 LAKE VIEW ROAD","NAGPUR","440010"]},{"memrecno":100107,"source":"LOANS","more":"Y","values":["KAVITA LAL VERMA","","","1955-04-02","F","9000000210","kavita.verma210@example.com","65 STATION ROAD","NAGPUR","440010"]}]},
+{"n":54,"score":9.5,"original":9.5,"truth":"Maybe","members":[{"memrecno":100108,"source":"CARDS","more":"Y","values":["POOJA NATH DAS","","","1900-01-01","0","9000000111","pooja.das111@example.com","104 MG ROAD","JAIPUR","000000"]},{"memrecno":100109,"source":"CRM","more":"N","values":["POOJA NATH DAS","","","1900-01-01","0","","pooja.das111@example.com","214 MARKET LANE","JAIPUR","000000"]}]},
+{"n":55,"score":8.7,"original":8.7,"truth":"No","members":[{"memrecno":100110,"source":"CRM","more":"N","values":["ANITA MOHAN SHARMA","ZZZPS0213Z","Z0000213","1976-11-06","F","9000000213","anita.sharma213@example.com","129 STATION ROAD","PUNE","411001"]},{"memrecno":100111,"source":"CRM","more":"N","values":["ANITA MOHAN SHARMA","","","1986-06-04","F","","divya.nair214@example.com","192 MG ROAD","PUNE","411001"]}]},
+{"n":56,"score":10.3,"original":10.3,"truth":"Yes","members":[{"memrecno":100112,"source":"DEPOSITS","more":"N","values":["MEENA PRASAD PATEL","ZZZPP0093Z","Z0000093","1962-02-04","F","9000000093","meena.patel93@example.com","237 GANDHI NAGAR","JAIPUR","302001"]},{"memrecno":100113,"source":"CARDS","more":"Y","values":["MEENA PRASAD PATEL","ZZZPP0093Z","Z0000093","1962-02-04","F","9000000093","meena.patel93@example.com","87 LAKE VIEW ROAD","SALEM","636001"]}]},
+{"n":57,"score":9.9,"original":9.9,"truth":"Maybe","members":[{"memrecno":100114,"source":"CARDS","more":"N","values":["SURESH CHANDRA PATEL","","Z0000143","1959-07-13","M","","suresh.patel143@example.com","183 MARKET LANE","PUNE","411001"]},{"memrecno":100115,"source":"DEPOSITS","more":"N","values":["SURESH PATEL","ZZZPP0143Z","","","M","9000000144","suresh.patel143@example.com","136 LAKE VIEW ROAD","PUNE","411001"]}]},
+{"n":58,"score":8.1,"original":8.1,"truth":"Maybe","members":[{"memrecno":100116,"source":"LOANS","more":"N","values":["SURESH KUMAR GUPTA","","","1900-01-01","0","9000000117","suresh.gupta117@example.com","197 GANDHI NAGAR","PUNE","000000"]},{"memrecno":100117,"source":"LOANS","more":"N","values":["SURESH KUMAR GUPTA","","","1900-01-01","0","","suresh.gupta117@example.com","142 MARKET LANE","PUNE","000000"]}]},
+{"n":59,"score":10.5,"original":10.5,"truth":"Maybe","members":[{"memrecno":100118,"source":"DEPOSITS","more":"N","values":["GANESH PRASAD MENON","","Z0000141","1955-06-19","M","","ganesh.menon141@example.com","56 MG ROAD","JAIPUR","302001"]},{"memrecno":100119,"source":"DEPOSITS","more":"N","values":["GANESH MENON","ZZZPM0141Z","","","M","9000000142","ganesh.menon141@example.com","84 MG ROAD","JAIPUR","302001"]}]},
+{"n":60,"score":7.4,"original":7.4,"truth":"No","members":[{"memrecno":100120,"source":"DEPOSITS","more":"N","values":["SUNITA LAL IYER","ZZZPI0185Z","Z0000185","2001-10-06","F","9000000185","sunita.iyer185@example.com","19 GANDHI NAGAR","SALEM","636001"]},{"memrecno":100121,"source":"LOANS","more":"Y","values":["RAJESH IYER","ZZZPS0186Z","","1900-01-01","M","9000000185","rajesh.sharma186@example.com","19 GANDHI NAGAR","SALEM","636001"]}]},
+{"n":61,"score":8.4,"original":8.4,"truth":"No","members":[{"memrecno":100122,"source":"CARDS","more":"Y","values":["KAVITA PRASAD SHARMA","ZZZPS0175Z","Z0000175","1969-08-28","F","9000000175","kavita.sharma175@example.com","194 STATION ROAD","NAGPUR","440010"]},{"memrecno":100123,"source":"CARDS","more":"Y","values":["ARUN SHARMA","ZZZPR0176Z","","1995-01-19","M","9000000175","mohan.reddy176@example.com","194 STATION ROAD","NAGPUR","440010"]}]},
+{"n":62,"score":11.9,"original":11.9,"truth":"Yes","members":[{"memrecno":100124,"source":"CRM","more":"N","values":["ANITA NATH REDDY","ZZZPR0103Z","Z0000103","1984-07-23","F","9000000103","anita.reddy103@example.com","17 MARKET LANE","SALEM","636001"]},{"memrecno":100125,"source":"CARDS","more":"N","values":["ANITA NATH REDDY","ZZZPR0103Z","Z0000103","1984-07-23","F","9000000103","anita.reddy103@example.com","9 STATION ROAD","PUNE","411001"]}]},
+{"n":63,"score":6.8,"original":6.8,"truth":"No","members":[{"memrecno":100126,"source":"LOANS","more":"N","values":["MOHAN CHANDRA NAIR","ZZZPN0191Z","Z0000191","1965-12-23","M","9000000191","mohan.nair191@example.com","135 MG ROAD","SALEM","636001"]},{"memrecno":100127,"source":"CRM","more":"N","values":["GANESH NAIR","ZZZPG0192Z","","1900-01-01","M","9000000191","arun.gupta192@example.com","135 MG ROAD","SALEM","636001"]}]},
+{"n":64,"score":16.2,"original":16.2,"truth":"Yes","members":[{"memrecno":100128,"source":"DEPOSITS","more":"Y","values":["ANIL PRASAD NAIR","ZZZPN0007Z","Z0000007","1978-12-14","M","9000000007","anil.nair7@example.com","173 TEMPLE STREET","KOCHI","682016"]},{"memrecno":100129,"source":"CRM","more":"Y","values":["ANIL PRASAD NAIR","ZZZPN0007Z","Z0000007","1978-12-14","M","9000000007","anil.nair7@example.com","173 TEMPLE STREET","KOCHI","682016"]}]},
+{"n":65,"score":10.7,"original":10.7,"truth":"Maybe","members":[{"memrecno":100130,"source":"LOANS","more":"N","values":["REKHA CHANDRA REDDY","","","1900-01-01","0","9000000115","rekha.reddy115@example.com","221 MARKET LANE","MYSURU","000000"]},{"memrecno":100131,"source":"LOANS","more":"N","values":["REKHA CHANDRA REDDY","","","1900-01-01","0","","rekha.reddy115@example.com","77 MARKET LANE","MYSURU","000000"]}]},
+{"n":66,"score":14.7,"original":14.7,"truth":"Yes","members":[{"memrecno":100132,"source":"CRM","more":"Y","values":["DIVYA CHANDRA REDDY","ZZZPR0071Z","Z0000071","1995-06-23","F","9000000071","divya.reddy71@example.com","177 LAKE VIEW ROAD","PUNE","411001"]},{"memrecno":100133,"source":"LOANS","more":"N","values":["D C REDDY","","Z0000071","1995-06-23","F","9000000071","divya.reddy71@example.com","177 LAKE VIEW ROAD","PUNE","411001"]}]},
+{"n":67,"score":4.1,"original":4.1,"truth":"No","members":[{"memrecno":100134,"source":"DEPOSITS","more":"N","values":["SUNITA LAL SHARMA","ZZZPS0229Z","Z0000229","1999-02-08","F","9000000229","sunita.sharma229@example.com","45 LAKE VIEW ROAD","MYSURU","570001"]},{"memrecno":100135,"source":"CARDS","more":"Y","values":["PRIYA SHARMA","ZZZPG0230Z","Z0000230","1960-01-11","F","9000000230","priya.gupta230@example.com","1 STATION ROAD","KOCHI","682016"]}]},
+{"n":68,"score":18.2,"original":18.2,"truth":"Yes","members":[{"memrecno":100136,"source":"CARDS","more":"N","values":["LATHA NATH PATEL","ZZZPP0033Z","Z0000033","1966-03-27","F","9000000033","latha.patel33@example.com","53 TEMPLE STREET","MYSURU","570001"]},{"memrecno":100137,"source":"LOANS","more":"Y","values":["LATHA NATH PATEL","ZZZPP0033Z","Z0000033","1966-03-27","F","+91 9000000033","latha.patel33@example.com","53 TEMPLE STREET","MYSURU","570001"]}]},
+{"n":69,"score":15.7,"original":15.7,"truth":"Yes","members":[{"memrecno":100138,"source":"LOANS","more":"N","values":["DIVYA PRASAD SHARMA","ZZZPS0003Z","Z0000003","1967-02-18","F","9000000003","divya.sharma3@example.com","176 TEMPLE STREET","JAIPUR","302001"]},{"memrecno":100139,"source":"DEPOSITS","more":"N","values":["DIVYA PRASAD SHARMA","ZZZPS0003Z","Z0000003","1967-02-18","F","9000000003","divya.sharma3@example.com","176 TEMPLE STREET","JAIPUR","302001"]}]},
+{"n":70,"score":13.1,"original":13.1,"truth":"Yes","members":[{"memrecno":100140,"source":"CARDS","more":"N","values":["ARUN MOHAN DAS","ZZZPD0055Z","Z0000055","1976-06-14","M","9000000055","arun.das55@example.com","79 STATION ROAD","SALEM","636001"]},{"memrecno":100141,"source":"CRM","more":"Y","values":["A M DAS","ZZZPD0055Z","Z0000055","1976-06-14","M","9000000055","arun.das55@example.com","79 STATION ROAD","SALEM","000000"]}]},
+{"n":71,"score":14.7,"original":14.7,"truth":"Yes","members":[{"memrecno":100142,"source":"CARDS","more":"Y","values":["PRIYA NATH IYER","ZZZPI0091Z","Z0000091","2000-10-28","F","9000000091","priya.iyer91@example.com","3 MARKET LANE","NAGPUR","440010"]},{"memrecno":100143,"source":"CARDS","more":"Y","values":["PRIYA IYER STF","ZZZPI0091Z","Z0000091","2000-10-28","F","9000000091","priya.iyer91@example.com","37 MG ROAD","NAGPUR","440010"]}]},
+{"n":72,"score":13.6,"original":13.6,"truth":"No","members":[{"memrecno":100144,"source":"DEPOSITS","more":"Y","values":["ARUN PRASAD NAIR","ZZZPN0167Z","Z0000167","1987-02-22","M","9000000167","arun.nair167@example.com","146 TEMPLE STREET","KOCHI","682016"]},{"memrecno":100145,"source":"CRM","more":"N","values":["ARUN NAIR HUF","ZZZHN0168Z","","","0","9000000167","arun.nair167@example.com","146 TEMPLE STREET","KOCHI","682016"]}]},
+{"n":73,"score":19.3,"original":19.3,"truth":"Yes","members":[{"memrecno":100146,"source":"CARDS","more":"N","values":["LATHA CHANDRA NAIR","ZZZPN0031Z","Z0000031","1995-10-11","F","9000000031","latha.nair31@example.com","100 GANDHI NAGAR","MYSURU","570001"]},{"memrecno":100147,"source":"CRM","more":"N","values":["LATHA CHANDRA NAIR","ZZZPN0031Z","Z0000031","1995-10-11","F","9000000031","latha.nair31@example.com","100 GANDHI NAGAR","MYSURU","570001"]}]},
+{"n":74,"score":14.1,"original":14.1,"truth":"Yes","members":[{"memrecno":100148,"source":"LOANS","more":"Y","values":["MOHAN LAL REDDY","ZZZPR0059Z","Z0000059","1963-04-26","M","9000000059","mohan.reddy59@example.com","217 GANDHI NAGAR","NAGPUR","440010"]},{"memrecno":100149,"source":"DEPOSITS","more":"N","values":["M L REDDY","ZZZPR0059Z","Z0000059","1963-04-26","M","9000000059","mohan.reddy59@example.com","217 GANDHI NAGAR","NAGPUR","440010"]}]},
+{"n":75,"score":7.5,"original":7.5,"truth":"No","members":[{"memrecno":100150,"source":"LOANS","more":"N","values":["RAJESH MOHAN NAIR","ZZZPN0195Z","Z0000195","1976-09-23","M","9000000195","rajesh.nair195@example.com","177 MG ROAD","KOCHI","682016"]},{"memrecno":100151,"source":"CRM","more":"N","values":["RAJESH MOHAN NAIR","","","1961-06-12","M","","shalini.sharma196@example.com","130 TEMPLE STREET","KOCHI","682016"]}]},
+{"n":76,"score":5.7,"original":5.7,"truth":"No","members":[{"memrecno":100152,"source":"CRM","more":"N","values":["MOHAN KUMAR DAS","ZZZPD0219Z","Z0000219","1997-07-07","M","9000000219","mohan.das219@example.com","160 STATION ROAD","KOCHI","682016"]},{"memrecno":100153,"source":"LOANS","more":"N","values":["SUNITA DAS","ZZZPD0220Z","Z0000220","2000-12-08","F","9000000220","sunita.das220@example.com","219 TEMPLE STREET","JAIPUR","302001"]}]},
+{"n":77,"score":9.0,"original":9.0,"truth":"No","members":[{"memrecno":100154,"source":"LOANS","more":"N","values":["MEENA NATH MENON","ZZZPM0173Z","Z0000173","1979-12-05","F","9000000173","meena.menon173@example.com","48 MARKET LANE","NAGPUR","440010"]},{"memrecno":100155,"source":"CRM","more":"Y","values":["SURESH MENON","ZZZPG0174Z","","1900-01-01","M","9000000173","deepak.gupta174@example.com","48 MARKET LANE","NAGPUR","440010"]}]},
+{"n":78,"score":16.9,"original":16.9,"truth":"Yes","members":[{"memrecno":100156,"source":"CARDS","more":"N","values":["REKHA NATH IYER","ZZZPI0025Z","Z0000025","1997-10-12","F","9000000025","rekha.iyer25@example.com","117 STATION ROAD","PUNE","411001"]},{"memrecno":100157,"source":"LOANS","more":"N","values":["REKHA NATH IYER","ZZZPI0025Z","Z0000025","1997-10-12","F","9000000025","rekha.iyer25@example.com","117 STATION ROAD","PUNE","411001"]}]},
+{"n":79,"score":17.9,"original":17.9,"truth":"Yes","members":[{"memrecno":100158,"source":"DEPOSITS","more":"N","values":["RAJESH PRASAD JOSHI","ZZZPJ0039Z","Z0000039","1999-02-28","M","9000000039","rajesh.joshi39@example.com","175 LAKE VIEW ROAD","KOCHI","682016"]},{"memrecno":100159,"source":"CRM","more":"N","values":["RAJESH PRASAD JOSHI","ZZZPJ0039Z","Z0000039","1999-02-28","M","+91 9000000039","rajesh.joshi39@example.com","175 LAKE VIEW RD","KOCHI","682016"]}]},
+{"n":80,"score":13.8,"original":13.8,"truth":"No","members":[{"memrecno":100160,"source":"DEPOSITS","more":"N","values":["ARUN PRASAD DAS","ZZZPD0161Z","Z0000161","1966-12-12","M","9000000161","arun.das161@example.com","80 MARKET LANE","SALEM","636001"]},{"memrecno":100161,"source":"LOANS","more":"N","values":["ARUN DAS HUF","ZZZHD0162Z","","","0","9000000161","arun.das161@example.com","80 MARKET LANE","SALEM","636001"]}]},
+{"n":81,"score":11.0,"original":11.0,"truth":"No","members":[{"memrecno":100162,"source":"DEPOSITS","more":"N","values":["NAVEEN LAL JOSHI","ZZZPJ0177Z","Z0000177","1989-12-28","M","9000000177","naveen.joshi177@example.com","97 STATION ROAD","PUNE","411001"]},{"memrecno":100163,"source":"DEPOSITS","more":"Y","values":["SHALINI JOSHI","ZZZPR0178Z","","1900-01-01","F","9000000177","anita.reddy178@example.com","97 STATION ROAD","PUNE","411001"]}]},
+{"n":82,"score":9.3,"original":9.3,"truth":"No","members":[{"memrecno":100164,"source":"LOANS","more":"Y","values":["MOHAN NATH VERMA","ZZZPV0201Z","Z0000201","1978-02-08","M","9000000201","mohan.verma201@example.com","239 GANDHI NAGAR","PUNE","411001"]},{"memrecno":100165,"source":"CRM","more":"Y","values":["MOHAN NATH VERMA","ZZZPD0202Z","","1967-04-08","M","9000000202","mohan.das202@example.com","70 MG ROAD","PUNE","411001"]}]},
+{"n":83,"score":7.4,"original":7.4,"truth":"No","members":[{"memrecno":100166,"source":"CARDS","more":"N","values":["GANESH LAL DAS","ZZZPD0183Z","Z0000183","1980-07-05","M","9000000183","ganesh.das183@example.com","230 TEMPLE STREET","KOCHI","682016"]},{"memrecno":100167,"source":"LOANS","more":"Y","values":["KIRAN DAS","ZZZPN0184Z","","1900-01-01","M","9000000183","latha.nair184@example.com","230 TEMPLE STREET","KOCHI","682016"]}]},
+{"n":84,"score":18.6,"original":18.6,"truth":"Yes","members":[{"memrecno":100168,"source":"LOANS","more":"N","values":["MEENA LAL NAIR","ZZZPN0017Z","Z0000017","1971-01-23","F","9000000017","meena.nair17@example.com","1 MARKET LANE","JAIPUR","302001"]},{"memrecno":100169,"source":"DEPOSITS","more":"N","values":["MEENA LAL NAIR","ZZZPN0017Z","Z0000017","1971-01-23","F","9000000017","meena.nair17@example.com","1 MARKET LANE","JAIPUR","302001"]}]},
+{"n":85,"score":14.5,"original":14.5,"truth":"Yes","members":[{"memrecno":100170,"source":"CRM","more":"N","values":["NAVEEN NATH PATEL","ZZZPP0087Z","Z0000087","1959-02-07","M","9000000087","naveen.patel87@example.com","156 LAKE VIEW ROAD","SALEM","636001"]},{"memrecno":100171,"source":"DEPOSITS","more":"Y","values":["NAVEEN PATEL STF","ZZZPP0087Z","Z0000087","1959-02-07","M","9000000087","naveen.patel87@example.com","1 STATION ROAD","SALEM","636001"]}]},
+{"n":86,"score":3.3,"original":3.3,"truth":"No","members":[{"memrecno":100172,"source":"CARDS","more":"N","values":["REKHA CHANDRA MENON","ZZZPM0227Z","Z0000227","1978-06-14","F","9000000227","rekha.menon227@example.com","89 STATION ROAD","JAIPUR","302001"]},{"memrecno":100173,"source":"DEPOSITS","more":"N","values":["ARUN MENON","ZZZPI0228Z","Z0000228","1972-03-14","M","9000000228","arun.iyer228@example.com","219 TEMPLE STREET","MYSURU","570001"]}]},
+{"n":87,"score":9.7,"original":9.7,"truth":"Maybe","members":[{"memrecno":100174,"source":"LOANS","more":"N","values":["RAJESH NATH REDDY","","Z0000137","1967-09-02","M","","rajesh.reddy137@example.com","87 MARKET LANE","JAIPUR","302001"]},{"memrecno":100175,"source":"CARDS","more":"N","values":["RAJESH REDDY","ZZZPR0137Z","","","M","9000000138","rajesh.reddy137@example.com","127 MG ROAD","JAIPUR","302001"]}]},
+{"n":88,"score":11.7,"original":11.7,"truth":"No","members":[{"memrecno":100176,"source":"CARDS","more":"N","values":["ANITA KUMAR IYER","ZZZPI0179Z","Z0000179","1959-12-15","F","9000000179","anita.iyer179@example.com","119 LAKE VIEW ROAD","JAIPUR","302001"]},{"memrecno":100177,"source":"CRM","more":"N","values":["RAJESH IYER","ZZZPG0180Z","","1900-01-01","M","9000000179","shalini.gupta180@example.com","119 LAKE VIEW ROAD","JAIPUR","302001"]}]},
+{"n":89,"score":12.9,"original":12.9,"truth":"Yes","members":[{"memrecno":100178,"source":"DEPOSITS","more":"N","values":["ARUN MOHAN VERMA","ZZZPV0075Z","Z0000075","1996-07-08","M","9000000075","arun.verma75@example.com","44 GANDHI NAGAR","MYSURU","570001"]},{"memrecno":100179,"source":"CARDS","more":"N","values":["A M VERMA","ZZZPV0075Z","Z0000075","1996-07-08","M","9000000075","arun.verma75@example.com","44 GANDHI NAGAR","MYSURU","570001"]}]},
+{"n":90,"score":11.2,"original":11.2,"truth":"Maybe","members":[{"memrecno":100180,"source":"DEPOSITS","more":"Y","values":["KIRAN LAL JOSHI","","","1900-01-01","0","9000000129","kiran.joshi129@example.com","178 LAKE VIEW ROAD","KOCHI","000000"]},{"memrecno":100181,"source":"DEPOSITS","more":"N","values":["KIRAN LAL JOSHI","","","1900-01-01","0","","kiran.joshi129@example.com","151 GANDHI NAGAR","KOCHI","000000"]}]},
+{"n":91,"score":8.5,"original":8.5,"truth":"No","members":[{"memrecno":100182,"source":"LOANS","more":"Y","values":["LATHA MOHAN DAS","ZZZPD0205Z","Z0000205","1989-08-14","F","9000000205","latha.das205@example.com","238 MG ROAD","MYSURU","570001"]},{"memrecno":100183,"source":"DEPOSITS","more":"Y","values":["LATHA MOHAN DAS","ZZZPM0206Z","","1971-02-05","F","9000000206","pooja.menon206@example.com","205 GANDHI NAGAR","MYSURU","570001"]}]},
+{"n":92,"score":6.7,"original":6.7,"truth":"No","members":[{"memrecno":100184,"source":"CRM","more":"Y","values":["PRIYA LAL IYER","ZZZPI0233Z","Z0000233","1978-01-08","F","9000000233","priya.iyer233@example.com","69 TEMPLE STREET","KOCHI","682016"]},{"memrecno":100185,"source":"DEPOSITS","more":"N","values":["LATHA IYER","ZZZPN0234Z","Z0000234","1985-10-26","F","9000000234","latha.nair234@example.com","102 STATION ROAD","JAIPUR","302001"]}]},
+{"n":93,"score":16.9,"original":16.9,"truth":"Yes","members":[{"memrecno":100186,"source":"CARDS","more":"Y","values":["LATHA LAL REDDY","ZZZPR0045Z","Z0000045","1975-06-21","F","9000000045","latha.reddy45@example.com","98 LAKE VIEW ROAD","MYSURU","570001"]},{"memrecno":100187,"source":"LOANS","more":"N","values":["LATHA LAL REDDY","ZZZPR0045Z","Z0000045","1975-06-21","F","09000000045","latha.reddy45@example.com","98 LAKE VIEW RD","MYSURU","570001"]}]},
+{"n":94,"score":13.4,"original":13.4,"truth":"Yes","members":[{"memrecno":100188,"source":"DEPOSITS","more":"N","values":["ARUN CHANDRA IYER","ZZZPI0099Z","Z0000099","1969-08-10","M","9000000099","arun.iyer99@example.com","135 GANDHI NAGAR","SALEM","636001"]},{"memrecno":100189,"source":"DEPOSITS","more":"N","values":["ARUN CHANDRA IYER","ZZZPI0099Z","Z0000099","1900-01-01","M","9000000099","arun.iyer99@example.com","127 GANDHI NAGAR","NAGPUR","440010"]}]},
+{"n":95,"score":6.7,"original":6.7,"truth":"No","members":[{"memrecno":100190,"source":"LOANS","more":"N","values":["VIKRAM KUMAR IYER","ZZZPI0221Z","Z0000221","2000-08-18","M","9000000221","vikram.iyer221@example.com","140 MG ROAD","KOCHI","682016"]},{"memrecno":100191,"source":"CARDS","more":"N","values":["MEENA IYER","ZZZPD0222Z","Z0000222","1973-01-09","F","9000000222","meena.das222@example.com","27 LAKE VIEW ROAD","PUNE","411001"]}]},
+{"n":96,"score":13.8,"original":13.8,"truth":"Yes","members":[{"memrecno":100192,"source":"DEPOSITS","more":"Y","values":["PRIYA PRASAD SHARMA","ZZZPS0057Z","Z0000057","1962-09-11","F","9000000057","priya.sharma57@example.com","63 STATION ROAD","MYSURU","570001"]},{"memrecno":100193,"source":"LOANS","more":"N","values":["P P SHARMA","ZZZPS0057Z","Z0000057","1962-09-11","F","9000000057","priya.sharma57@example.com","63 STATION ROAD","MYSURU","570001"]}]},
+{"n":97,"score":18.5,"original":18.5,"truth":"Yes","members":[{"memrecno":100194,"source":"CRM","more":"Y","values":["MEENA LAL SHARMA","ZZZPS0035Z","Z0000035","1974-01-02","F","9000000035","meena.sharma35@example.com","208 STATION ROAD","JAIPUR","302001"]},{"memrecno":100195,"source":"LOANS","more":"Y","values":["MEENA LAL SHARMA","ZZZPS0035Z","Z0000035","1974-01-02","F","91-9000000035","meena.sharma35@example.com","208 STATION RD","JAIPUR","302001"]}]},
+{"n":98,"score":7.3,"original":7.3,"truth":"Maybe","members":[{"memrecno":100196,"source":"DEPOSITS","more":"Y","values":["SURESH NATH IYER","","Z0000151","1976-08-27","M","","suresh.iyer151@example.com","231 LAKE VIEW ROAD","MYSURU","570001"]},{"memrecno":100197,"source":"DEPOSITS","more":"Y","values":["SURESH IYER","ZZZPI0151Z","","","M","9000000152","suresh.iyer151@example.com","29 STATION ROAD","MYSURU","570001"]}]},
+{"n":99,"score":8.6,"original":8.6,"truth":"No","members":[{"memrecno":100198,"source":"DEPOSITS","more":"Y","values":["MEENA NATH VERMA","ZZZPV0197Z","Z0000197","1959-10-20","F","9000000197","meena.verma197@example.com","222 LAKE VIEW ROAD","SALEM","636001"]},{"memrecno":100199,"source":"CRM","more":"Y","values":["MEENA NATH VERMA","","","2001-07-19","F","9000000198","meena.iyer198@example.com","228 MG ROAD","SALEM","636001"]}]},
+{"n":100,"score":4.3,"original":4.3,"truth":"No","members":[{"memrecno":100200,"source":"CRM","more":"N","values":["SHALINI MOHAN REDDY","ZZZPR0239Z","Z0000239","1970-01-05","F","9000000239","shalini.reddy239@example.com","205 LAKE VIEW ROAD","MYSURU","570001"]},{"memrecno":100201,"source":"CRM","more":"N","values":["SURESH REDDY","ZZZPP0240Z","Z0000240","1960-01-18","M","9000000240","suresh.patel240@example.com","83 MARKET LANE","SALEM","636001"]}]},
+{"n":101,"score":13.8,"original":13.8,"truth":"Yes","members":[{"memrecno":100202,"source":"CARDS","more":"Y","values":["KIRAN LAL PATEL","ZZZPP0101Z","Z0000101","1966-11-13","M","9000000101","kiran.patel101@example.com","232 GANDHI NAGAR","NAGPUR","440010"]},{"memrecno":100203,"source":"DEPOSITS","more":"Y","values":["KIRAN LAL PATEL","ZZZPP0101Z","Z0000101","1900-01-01","M","9000000101","kiran.patel101@example.com","202 GANDHI NAGAR","PUNE","411001"]}]},
+{"n":102,"score":16.5,"original":16.5,"truth":"Yes","members":[{"memrecno":100204,"source":"DEPOSITS","more":"N","values":["KAVITA MOHAN NAIR","ZZZPN0079Z","Z0000079","1991-11-02","F","9000000079","kavita.nair79@example.com","110 GANDHI NAGAR","JAIPUR","302001"]},{"memrecno":100205,"source":"LOANS","more":"N","values":["KAVITA NAIR CODE 1182","ZZZPN0079Z","Z0000079","1991-11-02","F","9000000079","kavita.nair79@example.com","173 MG ROAD","JAIPUR","302001"]}]},
+{"n":103,"score":5.7,"original":5.7,"truth":"No","members":[{"memrecno":100206,"source":"DEPOSITS","more":"N","values":["REKHA KUMAR REDDY","ZZZPR0215Z","Z0000215","2001-08-27","F","9000000215","rekha.reddy215@example.com","191 STATION ROAD","NAGPUR","440010"]},{"memrecno":100207,"source":"CARDS","more":"Y","values":["REKHA KUMAR REDDY","ZZZPM0216Z","","1963-05-24","F","","naveen.menon216@example.com","53 TEMPLE STREET","NAGPUR","440010"]}]},
+{"n":104,"score":21.4,"original":21.4,"truth":"Yes","members":[{"memrecno":100208,"source":"DEPOSITS","more":"N","values":["POOJA LAL REDDY","ZZZPR0001Z","Z0000001","1979-01-13","F","9000000001","pooja.reddy1@example.com","124 TEMPLE STREET","NAGPUR","440010"]},{"memrecno":100209,"source":"CARDS","more":"Y","values":["POOJA LAL REDDY","ZZZPR0001Z","Z0000001","1979-01-13","F","9000000001","pooja.reddy1@example.com","124 TEMPLE STREET","NAGPUR","440010"]}]},
+{"n":105,"score":13.3,"original":13.3,"truth":"Yes","members":[{"memrecno":100210,"source":"CRM","more":"Y","values":["RAJESH CHANDRA PATEL","ZZZPP0067Z","Z0000067","1968-03-02","M","9000000067","rajesh.patel67@example.com","239 GANDHI NAGAR","MYSURU","570001"]},{"memrecno":100211,"source":"CARDS","more":"N","values":["R C PATEL","ZZZPP0067Z","Z0000067","1968-03-02","M","9000000067","rajesh.patel67@example.com","239 GANDHI NAGAR","MYSURU","000000"]}]},
+{"n":106,"score":15.9,"original":15.9,"truth":"Yes","members":[{"memrecno":100212,"source":"CARDS","more":"N","values":["PRIYA KUMAR MENON","ZZZPM0029Z","Z0000029","1998-05-13","F","9000000029","priya.menon29@example.com","196 MARKET LANE","JAIPUR","302001"]},{"memrecno":100213,"source":"CARDS","more":"Y","values":["PRIYA KUMAR MENON","ZZZPM0029Z","Z0000029","1998-05-13","F","9000000029","priya.menon29@example.com","196 MARKET LANE","JAIPUR","302001"]}]},
+{"n":107,"score":10.6,"original":10.6,"truth":"No","members":[{"memrecno":100214,"source":"DEPOSITS","more":"Y","values":["RAJESH LAL JOSHI","ZZZPJ0171Z","Z0000171","1988-10-10","M","9000000171","rajesh.joshi171@example.com","154 MARKET LANE","SALEM","636001"]},{"memrecno":100215,"source":"DEPOSITS","more":"N","values":["KIRAN JOSHI","ZZZPI0172Z","","1958-09-27","M","9000000171","meena.iyer172@example.com","154 MARKET LANE","SALEM","636001"]}]},
+{"n":108,"score":16.5,"original":16.5,"truth":"Yes","members":[{"memrecno":100216,"source":"CRM","more":"N","values":["GANESH CHANDRA NAIR","ZZZPN0063Z","Z0000063","1974-07-10","M","9000000063","ganesh.nair63@example.com","205 GANDHI NAGAR","NAGPUR","440010"]},{"memrecno":100217,"source":"CRM","more":"Y","values":["G C NAIR","ZZZPN0063Z","Z0000063","1974-07-10","M","9000000063","ganesh.nair63@example.com","205 GANDHI NAGAR","NAGPUR","440010"]}]},
+{"n":109,"score":16.2,"original":16.2,"truth":"Yes","members":[{"memrecno":100218,"source":"CRM","more":"N","values":["DEEPAK PRASAD SHARMA","ZZZPS0069Z","Z0000069","1970-09-23","M","9000000069","deepak.sharma69@example.com","201 MARKET LANE","KOCHI","682016"]},{"memrecno":100219,"source":"LOANS","more":"N","values":["D P SHARMA","","Z0000069","1970-09-23","M","9000000069","deepak.sharma69@example.com","201 MARKET LANE","KOCHI","000000"]}]},
+{"n":110,"score":10.8,"original":10.8,"truth":"Maybe","members":[{"memrecno":100220,"source":"CARDS","more":"Y","values":["SUNITA PRASAD JOSHI","","","1900-01-01","0","9000000131","sunita.joshi131@example.com","9 GANDHI NAGAR","PUNE","000000"]},{"memrecno":100221,"source":"DEPOSITS","more":"N","values":["SUNITA PRASAD JOSHI","","","1900-01-01","0","","sunita.joshi131@example.com","238 STATION ROAD","PUNE","000000"]}]},
+{"n":111,"score":12.3,"original":12.3,"truth":"Yes","members":[{"memrecno":100222,"source":"LOANS","more":"Y","values":["REKHA LAL VERMA","ZZZPV0097Z","Z0000097","1985-11-15","F","9000000097","rekha.verma97@example.com","200 GANDHI NAGAR","PUNE","411001"]},{"memrecno":100223,"source":"LOANS","more":"Y","values":["REKHA LAL VERMA","ZZZPV0097Z","Z0000097","1985-11-15","F","9000000097","rekha.verma97@example.com","122 LAKE VIEW ROAD","MYSURU","570001"]}]},
+{"n":112,"score":18.4,"original":18.4,"truth":"Yes","members":[{"memrecno":100224,"source":"DEPOSITS","more":"Y","values":["SURESH MOHAN REDDY","ZZZPR0027Z","Z0000027","1987-08-14","M","9000000027","suresh.reddy27@example.com","156 GANDHI NAGAR","NAGPUR","440010"]},{"memrecno":100225,"source":"DEPOSITS","more":"Y","values":["SURESH MOHAN REDDY","ZZZPR0027Z","Z0000027","1987-08-14","M","9000000027","suresh.reddy27@example.com","156 GANDHI NAGAR","NAGPUR","440010"]}]},
+{"n":113,"score":7.5,"original":7.5,"truth":"No","members":[{"memrecno":100226,"source":"CARDS","more":"N","values":["KAVITA MOHAN DAS","ZZZPD0207Z","Z0000207","1970-11-14","F","9000000207","kavita.das207@example.com","233 TEMPLE STREET","SALEM","636001"]},{"memrecno":100227,"source":"LOANS","more":"N","values":["KAVITA MOHAN DAS","","","1960-02-03","F","9000000208","anil.nair208@example.com","130 TEMPLE STREET","SALEM","636001"]}]},
+{"n":114,"score":6.1,"original":6.1,"truth":"No","members":[{"memrecno":100228,"source":"DEPOSITS","more":"N","values":["KIRAN MOHAN NAIR","ZZZPN0237Z","Z0000237","1990-09-14","M","9000000237","kiran.nair237@example.com","137 STATION ROAD","NAGPUR","440010"]},{"memrecno":100229,"source":"CARDS","more":"N","values":["SURESH NAIR","ZZZPN0238Z","Z0000238","1974-05-08","M","9000000238","suresh.nair238@example.com","167 MARKET LANE","PUNE","411001"]}]},
+{"n":115,"score":16.0,"original":16.0,"truth":"Yes","members":[{"memrecno":100230,"source":"DEPOSITS","more":"Y","values":["KAVITA KUMAR DAS","ZZZPD0065Z","Z0000065","1963-09-19","F","9000000065","kavita.das65@example.com","43 STATION ROAD","NAGPUR","440010"]},{"memrecno":100231,"source":"CARDS","more":"Y","values":["K K DAS","","Z0000065","1963-09-19","F","9000000065","kavita.das65@example.com","43 STATION ROAD","NAGPUR","000000"]}]},
+{"n":116,"score":10.5,"original":10.5,"truth":"No","members":[{"memrecno":100232,"source":"CRM","more":"N","values":["ANIL MOHAN NAIR","ZZZPN0187Z","Z0000187","1971-04-07","M","9000000187","anil.nair187@example.com","184 MG ROAD","NAGPUR","440010"]},{"memrecno":100233,"source":"DEPOSITS","more":"Y","values":["ANITA NAIR","ZZZPP0188Z","","1900-01-01","F","9000000187","rekha.patel188@example.com","184 MG ROAD","NAGPUR","440010"]}]},
+{"n":117,"score":13.1,"original":13.1,"truth":"Yes","members":[{"memrecno":100234,"source":"CRM","more":"Y","values":["KIRAN CHANDRA NAIR","ZZZPN0085Z","Z0000085","1961-02-12","M","9000000085","kiran.nair85@example.com","71 STATION ROAD","KOCHI","682016"]},{"memrecno":100235,"source":"CARDS","more":"N","values":["KIRAN NAIR STAFF","ZZZPN0085Z","Z0000085","1961-02-12","M","9000000085","kiran.nair85@example.com","103 MG ROAD","KOCHI","682016"]}]},
+{"n":118,"score":17.8,"original":17.8,"truth":"Yes","members":[{"memrecno":100236,"source":"LOANS","more":"Y","values":["LATHA KUMAR MENON","ZZZPM0009Z","Z0000009","1969-11-15","F","9000000009","latha.menon9@example.com","12 LAKE VIEW ROAD","PUNE","411001"]},{"memrecno":100237,"source":"DEPOSITS","more":"N","values":["LATHA KUMAR MENON","ZZZPM0009Z","Z0000009","1969-11-15","F","9000000009","latha.menon9@example.com","12 LAKE VIEW ROAD","PUNE","411001"]}]},
+{"n":119,"score":13.1,"original":13.1,"truth":"Yes","members":[{"memrecno":100238,"source":"DEPOSITS","more":"N","values":["LATHA PRASAD REDDY","ZZZPR0107Z","Z0000107","1961-03-08","F","9000000107","latha.reddy107@example.com","186 LAKE VIEW ROAD","NAGPUR","440010"]},{"memrecno":100239,"source":"CARDS","more":"Y","values":["LATHA PRASAD REDDY","ZZZPR0107Z","Z0000107","1900-01-01","F","9000000107","latha.reddy107@example.com","147 STATION ROAD","JAIPUR","302001"]}]},
+{"n":120,"score":8.1,"original":8.1,"truth":"No","members":[{"memrecno":100240,"source":"CRM","more":"Y","values":["POOJA NATH VERMA","ZZZPV0199Z","Z0000199","1978-04-06","F","9000000199","pooja.verma199@example.com","49 LAKE VIEW ROAD","NAGPUR","440010"]},{"memrecno":100241,"source":"LOANS","more":"N","values":["POOJA NATH VERMA","ZZZPI0200Z","","1978-11-19","F","9000000200","ganesh.iyer200@example.com","183 MARKET LANE","NAGPUR","440010"]}]}]}</script>
+<script>
+"use strict";
+/* Rule values: named constants, as planned for pair-rules.js. */
+var SAME_CODES = { yes: "Yes", no: "No", maybe: "Maybe" };   // read: any case, trimmed; blank = undecided
+var WRITE_ROWS = "both";                                       // or "first" - to confirm
+var PLACEHOLDERS = {
+  dob: ["1900-01-01", "1901-01-01", "9999-12-31"], postal: ["000000", "999999", "111111"],
+  gender: ["0", "U", "UNKNOWN", "NA"], phone: ["0000000000", "9999999999", "1234567890"],
+  any: ["NA", "N/A", "NULL", "NONE", "UNKNOWN", "-", "."]
+};
+var NAME_TAGS = ["STAFF", "STF", "HUF", "CODE"];               // CODE also takes the number after it
+var NAME_TITLES = ["MR", "MRS", "MS", "DR", "SHRI", "SMT", "KUM", "M/S"];
+var ROLE_WORDS = [                                             // first match wins, on SEGMENT|field
+  ["name", /NAME/], ["pan", /\bPAN\b|PANNO/], ["passport", /PASSPORT/], ["dob", /DOB|BIRTH/],
+  ["gender", /GENDER|SEX/], ["phone", /PHONE|MOBILE|PHNUMBER/], ["email", /EMAIL/],
+  ["postal", /POSTAL|ZIP|PINCODE/], ["address", /ADDRESS\d|ADDRLINE/], ["place", /CITY|DISTRICT|STATE/]
+];
+var VALID = { pan: /^[A-Z]{5}[0-9]{4}[A-Z]$/, passport: /^[A-Z][0-9]{7}$/, phone: /^[6-9][0-9]{9}$/ };
+var THRESHOLD_RULE = { autolinkYes: 95, clericalNo: 95, minimum: 10 };
+
+function roleOf(column) {
+  var c = column.toUpperCase();
+  for (var i = 0; i < ROLE_WORDS.length; i++) if (ROLE_WORDS[i][1].test(c)) return ROLE_WORDS[i][0];
+  return "other";
+}
+function clean(v) { return String(v == null ? "" : v).trim().replace(/\s+/g, " ").toUpperCase(); }
+function isPlaceholder(role, v) {
+  var c = clean(v);
+  return (PLACEHOLDERS[role] || []).indexOf(role === "phone" ? c.replace(/\D/g, "").slice(-10) : c) >= 0 || PLACEHOLDERS.any.indexOf(c) >= 0;
+}
+function nameParts(v) {
+  var words = clean(v).replace(/[^A-Z0-9\/ ]/g, " ").split(/\s+/).filter(Boolean), tags = [], out = [];
+  for (var i = 0; i < words.length; i++) {
+    if (NAME_TAGS.indexOf(words[i]) >= 0) {
+      var tag = words[i];
+      if (tag === "CODE" && /^\d+$/.test(words[i + 1] || "")) tag += " " + words[++i];
+      tags.push(tag);
+    } else if (NAME_TITLES.indexOf(words[i]) < 0) out.push(words[i]);
+  }
+  return { words: out, tags: tags };
+}
+function oneSlip(a, b) {
+  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  var i = 0, j = 0, slips = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++slips > 1) return false;
+    if (a.length >= b.length) i++;
+    if (b.length >= a.length) j++;
+  }
+  return slips + (a.length - i) + (b.length - j) <= 1;
+}
+function wordFits(a, b) { return a === b || (a.length === 1 && b[0] === a) || (b.length === 1 && a[0] === b) || oneSlip(a, b); }
+function compareNames(x, y) {
+  var a = nameParts(x), b = nameParts(y), tags = a.tags.concat(b.tags);
+  var huf = (a.tags.indexOf("HUF") >= 0) !== (b.tags.indexOf("HUF") >= 0);
+  var tagNote = tags.length ? tags.join(", ") + " left out" : "";
+  if (!a.words.length || !b.words.length) return { state: "none", note: "no name words", huf: huf, fits: false };
+  if (a.words.join(" ") === b.words.join(" "))
+    return { state: tags.length ? "similar" : "exact", note: tagNote, huf: huf, fits: true };
+  var small = a.words.length <= b.words.length ? a.words : b.words, big = small === a.words ? b.words : a.words, left = big.slice(), hit = 0;
+  small.forEach(function (w) {
+    for (var i = 0; i < left.length; i++) if (wordFits(w, left[i])) { left.splice(i, 1); hit++; return; }
+  });
+  if (hit === small.length && small.length > 1) {
+    var initials = small.concat(big).some(function (w) { return w.length === 1; });
+    var note = initials ? "initials match" : left.length ? "one name is shorter" : a.words.slice().sort().join() === b.words.slice().sort().join() ? "word order differs" : "spelling differs";
+    return { state: "similar", note: [note, tagNote].filter(Boolean).join("; "), huf: huf, fits: true };
+  }
+  var firstDiffers = !wordFits(a.words[0], b.words[0]) && b.words.indexOf(a.words[0]) < 0 && a.words.indexOf(b.words[0]) < 0;
+  return { state: "different", note: firstDiffers ? "different first name" : "different name", huf: huf, fits: false, firstDiffers: firstDiffers };
+}
+function compareValues(role, x, y) {
+  var a = clean(x), b = clean(y);
+  if (!a && !b) return { state: "none", note: "both blank" };
+  if (!a || !b) return { state: "none", note: "only member " + (a ? 1 : 2) + " has it" };
+  var pa = isPlaceholder(role, a), pb = isPlaceholder(role, b);
+  if (pa || pb) return { state: "none", note: pa && pb ? "placeholder" : "placeholder in member " + (pa ? 1 : 2) };
+  if (role === "name") return compareNames(a, b);
+  if (role === "pan" || role === "passport") {
+    var ca = a.replace(/[^A-Z0-9]/g, ""), cb = b.replace(/[^A-Z0-9]/g, "");
+    if (!VALID[role].test(ca) || !VALID[role].test(cb)) return { state: "none", note: "not a valid " + (role === "pan" ? "PAN" : "passport") };
+    return ca === cb ? { state: "exact", note: "" } : { state: "conflict", note: "both valid" };
+  }
+  if (role === "phone") {
+    var da = a.replace(/\D/g, "").slice(-10), db = b.replace(/\D/g, "").slice(-10);
+    if (!VALID.phone.test(da) || !VALID.phone.test(db)) return { state: "none", note: "not a valid mobile" };
+    if (da !== db) return { state: "different", note: "" };
+    return a === b ? { state: "exact", note: "" } : { state: "similar", note: "same last 10 digits" };
+  }
+  if (a === b) return { state: "exact", note: "" };
+  if (role === "dob") {
+    var p = a.split("-"), q = b.split("-");
+    if (p.length === 3 && q.length === 3 && p[0] === q[0] && p[1] === q[2] && p[2] === q[1]) return { state: "similar", note: "day and month swapped" };
+    return { state: "conflict", note: "" };
+  }
+  if (role === "gender") return { state: "conflict", note: "" };
+  if (role === "email") return { state: "different", note: "" };
+  var wa = a.replace(/[^A-Z0-9 ]/g, " ").split(/\s+/), wb = b.replace(/[^A-Z0-9 ]/g, " ").split(/\s+/);
+  var shared = wa.filter(function (w) { return wb.indexOf(w) >= 0; }).length;
+  if (shared && shared / Math.max(wa.length, wb.length) >= 0.6) return { state: "similar", note: shared + " words shared" };
+  return { state: "different", note: "" };
+}
+function comparePair(columns, pair) {
+  return columns.map(function (c, i) {
+    var role = roleOf(c), r = compareValues(role, pair.members[0].values[i], pair.members[1].values[i]);
+    return { column: c, role: role, state: r.state, note: r.note, huf: r.huf, fits: r.fits, firstDiffers: r.firstDiffers };
+  });
+}
+/* First rule that applies decides. Reasons are in plain words and hold no values. */
+function suggest(rows) {
+  var get = function (role) { return rows.find(function (r) { return r.role === role; }) || { state: "none" }; };
+  var name = get("name"), pan = get("pan"), pass = get("passport"), dob = get("dob"), gender = get("gender"), phone = get("phone"), email = get("email");
+  var same = function (r) { return r.state === "exact" || r.state === "similar"; }, bad = function (r) { return r.state === "conflict"; };
+  var id = same(pan) || same(pass), idText = same(pan) ? "Same PAN" : "Same passport";
+  if (name.huf) return { s: "No", c: bad(pan) ? "High" : "Medium", why: ["HUF on one side only: a family account, not the person", bad(pan) && "different PANs"] };
+  if (bad(pan)) return { s: "No", c: same(dob) && name.fits && same(phone) ? "Low" : "High", why: ["Different valid PANs", bad(dob) && "different birth dates", name.firstDiffers && "different first names"] };
+  if (bad(dob)) return id ? { s: "Maybe", c: "Low", why: [idText + ", but different birth dates"] }
+    : { s: "No", c: same(phone) && name.fits ? "Medium" : "High", why: ["Different birth dates, both real", name.firstDiffers && "different first names", same(phone) && "although the mobile is the same"] };
+  if (name.firstDiffers) return id ? { s: "Maybe", c: "Low", why: [idText + ", but different first names"] }
+    : { s: "No", c: bad(gender) || bad(pass) ? "High" : "Medium", why: ["Different first names", same(phone) && "same mobile: likely one family", bad(gender) && "different gender"] };
+  if (bad(pass) && !same(pan) && !same(dob)) return { s: "No", c: "Medium", why: ["Different valid passports"] };
+  if ((id || same(phone)) && name.fits) {
+    if (bad(gender)) return { s: "Maybe", c: "Low", why: [(id ? idText : "Same mobile") + ", but different gender"] };
+    return { s: "Yes", c: id || same(dob) ? "High" : "Medium", why: [id ? idText : "Same mobile", id && same(phone) && "same mobile", same(dob) && "same birth date", name.state === "exact" ? "same name" : "similar name (" + name.note + ")"] };
+  }
+  if (id) return { s: "Maybe", c: "Low", why: [idText + ", but the names do not fit"] };
+  return { s: "Maybe", c: name.fits ? "Medium" : "Low", why: ["No PAN, passport or mobile to compare", name.fits && (name.state === "exact" ? "same name" : "similar name"), same(dob) && "same birth date", same(email) && "same email"] };
+}
+/* items: {score, decision}. Undecided pairs are left out. */
+function thresholds(items, counts, rule) {
+  var done = items.filter(function (p) { return p.decision; }), out = { reviewed: done.length, undecided: items.length - done.length, total: 0 };
+  var band = function (score) { var b = counts[0][0]; counts.forEach(function (c) { if (c[0] <= score + 1e-9) b = c[0]; }); return b; };
+  var part = function (list, want) { return list.filter(function (p) { return p.decision === want; }).length; };
+  var pct = function (n, d) { return d ? 100 * n / d : 0; };
+  var weighted = function (list, want) {
+    var g = {}, up = 0, down = 0;
+    list.forEach(function (p) { var b = band(p.score); (g[b] = g[b] || []).push(p); });
+    counts.forEach(function (c) { var l = g[c[0]]; if (l) { up += c[1] * part(l, want) / l.length; down += c[1]; } });
+    return pct(up, down);
+  };
+  var info = function (t, list, want, near) { return { at: t, n: list.length, hit: part(list, want), pct: pct(part(list, want), list.length), weighted: weighted(list, want), near: { n: near.length, hit: part(near, want) } }; };
+  counts.forEach(function (c) { out.total += c[1]; });
+  var steps = counts.map(function (c) { return c[0]; });
+  steps.some(function (t) {
+    var l = done.filter(function (p) { return p.score >= t; });
+    if (l.length >= rule.minimum && pct(part(l, "Yes"), l.length) >= rule.autolinkYes) { out.autolink = info(t, l, "Yes", l.filter(function (p) { return p.score < t + 1; })); return true; }
+  });
+  steps.slice().reverse().some(function (t) {
+    var l = done.filter(function (p) { return p.score < t; });
+    if (l.length >= rule.minimum && pct(part(l, "No"), l.length) >= rule.clericalNo) { out.clerical = info(t, l, "No", l.filter(function (p) { return p.score >= t - 1; })); return true; }
+  });
+  out.overlap = !!(out.autolink && out.clerical && out.clerical.at > out.autolink.at);
+  if (out.autolink) out.popLink = counts.reduce(function (s, c) { return s + (c[0] >= out.autolink.at ? c[1] : 0); }, 0);
+  if (out.clerical) out.popNone = counts.reduce(function (s, c) { return s + (c[0] < out.clerical.at ? c[1] : 0); }, 0);
+  return out;
+}
+var $ = function (id) { return document.getElementById(id); };
+var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+var num = function (n) { return Number(n).toLocaleString("en-IN"); };
+var q = new URLSearchParams(location.search), D = JSON.parse($("data").textContent);
+var CONF = { High: 3, Medium: 2, Low: 1 }, DEC = ["Yes", "No", "Maybe"], DOT = { Yes: "d-yes", No: "d-no", Maybe: "d-maybe" };
+var STATE = { exact: ["\u2713", "Exact match"], similar: ["\u2248", "Similar"], conflict: ["\u2715", "Conflict"], none: ["\u2013", "Not evidence"], different: ["\u2260", "Different"] };
+var ROWS_DISAGREE = 7;   // mock-up only: this pair's two rows hold different values in the file
+var pairs, undoStack = [], at = 0, tab = "review", filter = { status: "All", from: "", to: "", conflict: false };
+var layout = ["memrecno", "Source", "Has more data?"].concat(D.columns).map(function (c) { return { c: c, on: true }; });
+
+function load(decided) {
+  pairs = D.pairs.map(function (p) {
+    var rows = comparePair(D.columns, p), human = p.truth;
+    if (p.n % 4 === 0 && p.score >= 8 && p.score < 13.5) human = p.truth === "Maybe" ? "No" : "Maybe";   // mock-up only: show some disagreement
+    var d = decided === "all" || p.n <= Number(decided) ? human : null;
+    if (p.n === ROWS_DISAGREE) d = null;
+    return { p: p, rows: rows, sug: suggest(rows), decision: d, saved: d, from: d ? "file" : "", conflict: rows.some(function (r) { return r.state === "conflict"; }) };
+  });
+  undoStack = []; at = 0;
+}
+function decide(list, value, from) {
+  undoStack.push(list.map(function (x) { return [x, x.decision, x.from]; }));
+  list.forEach(function (x) { var v = typeof value === "function" ? value(x) : value; x.decision = v; x.from = v ? from : ""; });
+}
+function shown() {
+  return pairs.filter(function (x) {
+    return (filter.status === "All" || (x.decision || "Undecided") === filter.status) &&
+      (filter.from === "" || x.p.score >= +filter.from) && (filter.to === "" || x.p.score <= +filter.to) && (!filter.conflict || x.conflict);
+  });
+}
+function count(d) { return pairs.filter(function (x) { return x.decision === d; }).length; }
+function changed() { return pairs.filter(function (x) { return x.decision !== x.saved; }).length; }
+
+function drawHead() {
+  var c = { Yes: count("Yes"), No: count("No"), Maybe: count("Maybe") }, done = c.Yes + c.No + c.Maybe, n = changed();
+  $("fileMeta").textContent = num(pairs.length) + " pairs \u00b7 scores 3.0 to 21.5 \u00b7 " + num(D.total_members) + " members in total";
+  $("dirty").textContent = n ? n + " unsaved change" + (n === 1 ? "" : "s") : "All changes saved";
+  $("dirty").classList.toggle("pr-dirty", n > 0);
+  $("save").disabled = !n; $("undo").disabled = !undoStack.length;
+  $("bar").innerHTML = ["Yes", "Maybe", "No"].filter(function (d) { return c[d]; }).map(function (d) { return '<i class="' + DOT[d] + '" style="flex:' + c[d] + '"></i>'; }).join("") + '<i style="flex:' + (pairs.length - done) + '"></i>';
+  $("bar").setAttribute("aria-label", done + " of " + pairs.length + " pairs decided");
+  $("counts").innerHTML = "<strong>" + done + " of " + pairs.length + " decided (" + Math.round(100 * done / pairs.length) + "%)</strong>" +
+    ["Yes", "Maybe", "No"].map(function (d) { return '<span><i class="dot ' + DOT[d] + '"></i>' + d + " " + c[d] + "</span>"; }).join("") + '<span><i class="dot"></i>Undecided ' + (pairs.length - done) + "</span>";
+  var x = pairs[ROWS_DISAGREE - 1]; $("rowsNotice").hidden = !!x.decision;
+  $("rowsNoticeText").textContent = "Pair " + ROWS_DISAGREE + ' has "Yes" on one row and "No" on the other. It counts as undecided, and stays as it is in the file until you decide it.';
+}
+function pretty(c) {
+  var f = c.split("|"); if (f.length < 2) return { t: c, s: "" };
+  var names = { "PERNAME|onmFirst": "Name", "PAN|idNumber": "PAN", "PASSPORT|idNumber": "Passport", "DOB|dateVal": "Birth date", "GENDER|attrVal": "Gender", "PERPHONE|phNumber": "Phone", "PEREMAIL|emailAddr": "Email", "PERADDRESS|address1": "Address", "PERADDRESS|city": "City", "PERADDRESS|postalcode": "Postal code" };
+  return { t: names[c] || f[1], s: c };
+}
+function drawPair() {
+  var list = shown(), box = $("pairArea");
+  if (!list.length) { box.innerHTML = '<div class="empty">No pairs match these filters. <button class="button button-secondary button-small" type="button" data-act="clear">Clear filters</button></div>'; return; }
+  at = Math.max(0, Math.min(at, list.length - 1));
+  var x = list[at], p = x.p, filtered = list.length !== pairs.length;
+  var cell = function (v) { return v === "" ? '<div class="pr-val blank" role="cell">(blank)</div>' : '<div class="pr-val" role="cell">' + esc(v) + "</div>"; };
+  var rows = layout.filter(function (l) { return l.on; }).map(function (l) {
+    var i = D.columns.indexOf(l.c), t = pretty(l.c), head = '<div class="pr-label" role="rowheader">' + esc(t.t) + (t.s ? "<small>" + esc(t.s) + "</small>" : "") + "</div>";
+    if (i < 0) { var k = { memrecno: "memrecno", Source: "source", "Has more data?": "more" }[l.c]; return '<div class="pr-row" role="row">' + head + cell(p.members[0][k]) + cell(p.members[1][k]) + '<div class="pr-cmp" role="cell"></div></div>'; }
+    var r = x.rows[i], s = STATE[r.state];
+    return '<div class="pr-row st-' + r.state + '" role="row">' + head + cell(p.members[0].values[i]) + cell(p.members[1].values[i]) + '<div class="pr-cmp" role="cell"><b data-icon="' + s[0] + '">' + s[1] + "</b>" + (r.note ? "<small>" + esc(r.note) + "</small>" : "") + "</div></div>";
+  }).join("");
+  var d = x.decision;
+  box.innerHTML = '<div class="pr-pairbar"><h2>Pair ' + p.n + " of " + pairs.length + '</h2><span class="facts">Score ' + p.score.toFixed(1) + (filtered ? " \u00b7 " + (at + 1) + " of " + list.length + " shown" : "") + '</span><span class="pill" aria-label="Match status">' + (d ? '<i class="dot ' + DOT[d] + '"></i>' : "") + (d || "Undecided") + (d && x.decision !== x.saved ? " (not saved)" : "") + "</span>" +
+    '<div class="nav"><label class="inline helper-text">Go to pair <input type="number" id="jump" min="1" max="' + pairs.length + '" style="width:64px;min-height:28px;padding:0 6px;border:1px solid var(--input-border);border-radius:var(--radius);background:var(--surface);color:var(--text)"></label><button class="button button-secondary button-small" type="button" data-act="prev"' + (at ? "" : " disabled") + '>&larr; Previous</button><button class="button button-secondary button-small" type="button" data-act="next"' + (at < list.length - 1 ? "" : " disabled") + ">Next &rarr;</button></div></div>" +
+    '<div class="pr-grid" role="table" aria-label="Pair ' + p.n + ', member 1 and member 2"><div class="pr-row head" role="row"><div role="columnheader">Label</div><div role="columnheader">Member 1</div><div role="columnheader">Member 2</div><div role="columnheader">Comparison</div></div>' + rows + "</div>" +
+    ($("showSuggest").checked ? '<div class="pr-suggest"><span class="pill"><i class="dot ' + DOT[x.sug.s] + '"></i>Suggested: ' + x.sug.s + "</span><span>" + x.sug.c + " confidence. " + esc(x.sug.why.filter(Boolean).join("; ")) + '.</span><button class="button button-secondary button-small" type="button" data-act="accept">Accept</button></div>' : "") +
+    '<div class="pr-decide">' + [["Yes", "Y"], ["No", "N"], ["Maybe", "M"]].map(function (o) { return '<button class="button button-secondary choice" type="button" data-decide="' + o[0] + '" aria-pressed="' + (d === o[0]) + '"><i class="dot ' + DOT[o[0]] + '"></i>' + o[0] + " <kbd>" + o[1] + "</kbd></button>"; }).join("") +
+    '<button class="button button-secondary button-small" type="button" data-decide=""' + (d ? "" : " disabled") + '>Clear</button><span class="grow"></span><label><input type="checkbox" id="auto"' + (auto ? " checked" : "") + "> Go to the next pair after deciding</label></div>";
+}
+var auto = true;
+function setDecision(v, from) {
+  var list = shown(), x = list[at]; if (!x) return;
+  if (x.decision !== v) decide([x], v, from || "reviewer");
+  $("live").textContent = "Pair " + x.p.n + ": " + (v || "Undecided");
+  var still = shown().indexOf(x) >= 0;           // a filtered list may drop the pair just decided
+  if (v && auto && still) at++;
+  draw();
+}
+function drawAssist() {
+  var want = $("sugFilter").value, order = { Yes: 0, No: 1, Maybe: 2 };
+  var list = pairs.filter(function (x) { return !x.decision && (!want || x.sug.s === want); }).sort(function (a, b) { return CONF[b.sug.c] - CONF[a.sug.c] || order[a.sug.s] - order[b.sug.s] || b.p.score - a.p.score; });
+  $("sugRows").innerHTML = list.slice(0, 25).map(function (x) {
+    return '<tr><td><button class="button button-secondary button-small" type="button" data-open="' + x.p.n + '">Pair ' + x.p.n + '</button></td><td><span class="pill"><i class="dot ' + DOT[x.sug.s] + '"></i>' + x.sug.s + "</span></td><td>" + x.sug.c + '</td><td class="num">' + x.p.score.toFixed(1) + '</td><td class="why">' + esc(x.sug.why.filter(Boolean).join("; ")) + '</td><td class="act"><button class="button button-secondary button-small" type="button" data-acc="' + x.p.n + '">Accept ' + x.sug.s + '</button> <select data-over="' + x.p.n + '" aria-label="Decide pair ' + x.p.n + ' differently"><option value="">Other...</option>' + DEC.filter(function (d) { return d !== x.sug.s; }).map(function (d) { return "<option>" + d + "</option>"; }).join("") + "</select></td></tr>";
+  }).join("") || '<tr><td colspan="6" class="why">No undecided pairs' + (want ? " with this suggestion" : "") + ".</td></tr>";
+  $("sugMore").textContent = list.length > 25 ? "First 25 of " + list.length + " shown, most confident first." : "";
+  var n = bulk().length; $("bulkGo").textContent = "Accept " + n + " pair" + (n === 1 ? "" : "s"); $("bulkGo").disabled = !n;
+}
+function bulk() { return pairs.filter(function (x) { return !x.decision && x.sug.s === $("bulkWhat").value && CONF[x.sug.c] >= CONF[$("bulkConf").value]; }); }
+
+function drawThresholds() {
+  var rule = { autolinkYes: +$("ruleYes").value || 95, clericalNo: +$("ruleNo").value || 95, minimum: +$("ruleMin").value || 1 };
+  var items = pairs.map(function (x) { return { score: x.p.score, decision: x.decision }; }), t = thresholds(items, D.score_counts, rule), pct = function (v) { return (Math.floor(v * 10) / 10) + "%"; };
+  var tile = function (k, v, f) { return '<div class="tile"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="f">' + f + "</div></div>"; };
+  var a = t.autolink, c = t.clerical, none = "No score meets the rule yet";
+  $("tiles").innerHTML = tile("Clerical review from", c ? c.at.toFixed(1) : "\u2013", c ? c.hit + " of " + c.n + " reviewed pairs below it are No (" + pct(c.pct) + "; " + pct(c.weighted) + " weighted by Score Counts)." : none + ": no score has " + rule.minimum + " reviewed pairs below it with " + rule.clericalNo + "% No.") +
+    tile("Autolink from", a ? a.at.toFixed(1) : "\u2013", a ? a.hit + " of " + a.n + " reviewed pairs at or above it are Yes (" + pct(a.pct) + "; " + pct(a.weighted) + " weighted). From " + a.at.toFixed(1) + " to under " + (a.at + 1).toFixed(1) + ": " + a.near.hit + " of " + a.near.n + "." : none + ": no score has " + rule.minimum + " reviewed pairs at or above it with " + rule.autolinkYes + "% Yes.") +
+    (a && c && !t.overlap ? tile("Pairs left for clerical review", num(t.total - t.popLink - t.popNone), "of " + num(t.total) + " in Score Counts. " + num(t.popLink) + " would autolink and " + num(t.popNone) + " fall below review.") : tile("Pairs left for clerical review", "\u2013", t.overlap ? "The two thresholds cross. Raise the percentages or review more pairs near them." : "Needs both thresholds."));
+  var sug = pairs.filter(function (x) { return x.from === "suggestion"; }).length;
+  $("thrNote").textContent = "Based on " + t.reviewed + " reviewed pairs; " + t.undecided + " undecided left out." + (sug ? " " + sug + " decisions are accepted suggestions: they show what the rules think, not what a reviewer saw." : "");
+  // Chart: one column per whole score
+  var lo = 3, hi = 22, bands = []; for (var s = lo; s < hi; s++) { var l = pairs.filter(function (x) { return x.p.score >= s && x.p.score < s + 1; }), k = function (d) { return l.filter(function (x) { return x.decision === d; }).length; }; bands.push({ s: s, Yes: k("Yes"), Maybe: k("Maybe"), No: k("No"), u: k(null), pop: D.score_counts.reduce(function (z, r) { return z + (r[0] >= s && r[0] < s + 1 ? r[1] : 0); }, 0) }); }
+  var narrow = $("chart").clientWidth < 520, W = narrow ? 340 : 860, H = narrow ? 230 : 260, L = 28, B = 34, T = 34, max = Math.max(5, Math.max.apply(null, bands.map(function (b) { return b.Yes + b.Maybe + b.No; }))), top = Math.ceil(max / 5) * 5;
+  var step = (W - L - 6) / bands.length, y = function (v) { return T + (H - T - B) * (1 - v / top); }, X = function (v) { return L + (v - lo) * step; }, bw = Math.min(24, step - 4), g = "";
+  for (var v = 0; v <= top; v += 5) g += '<line x1="' + L + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--border)"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + v + "</text>";
+  bands.forEach(function (b, i) {
+    var x0 = X(b.s) + (step - bw) / 2, base = 0, last = ["No", "Maybe", "Yes"].filter(function (d) { return b[d]; }).pop();
+    ["No", "Maybe", "Yes"].forEach(function (d) {
+      if (!b[d]) return; var y1 = y(base), y2 = y(base + b[d]), gap = base ? 2 : 0, h = y1 - y2 - gap, r = d === last ? Math.min(4, h) : 0; base += b[d];
+      g += '<path fill="var(--d-' + d.toLowerCase() + ')" d="M' + x0 + " " + (y2 + h) + "V" + (y2 + r) + "Q" + x0 + " " + y2 + " " + (x0 + r) + " " + y2 + "H" + (x0 + bw - r) + "Q" + (x0 + bw) + " " + y2 + " " + (x0 + bw) + " " + (y2 + r) + "V" + (y2 + h) + 'Z"/>';
+    });
+    if (!narrow || i % 3 === 0) g += '<text x="' + (X(b.s) + step / 2) + '" y="' + (H - B + 16) + '" text-anchor="middle">' + b.s + "</text>";
+  });
+  g += '<text x="' + (L + (W - L) / 2) + '" y="' + (H - 3) + '" text-anchor="middle">Score (each column is one point wide)</text>';
+  [[c, "Clerical", "end"], [a, "Autolink", "start"]].forEach(function (r) { if (r[0]) g += '<line x1="' + X(r[0].at) + '" x2="' + X(r[0].at) + '" y1="' + (T - 12) + '" y2="' + (H - B) + '" stroke="var(--text-2)" stroke-width="1.5" stroke-dasharray="6 4"/><text class="ref" x="' + (X(r[0].at) + (r[2] === "end" ? -5 : 5)) + '" y="' + (T - 16) + '" text-anchor="' + (r[2] === "end" && X(r[0].at) > 90 ? "end" : "start") + '">' + r[1] + " " + r[0].at.toFixed(1) + "</text>"; });
+  bands.forEach(function (b, i) { g += '<rect class="hit" tabindex="0" data-band="' + i + '" x="' + X(b.s) + '" y="' + T + '" width="' + step + '" height="' + (H - T - B) + '" aria-label="Score ' + b.s + " to " + (b.s + 1) + ": Yes " + b.Yes + ", Maybe " + b.Maybe + ", No " + b.No + '"/>'; });
+  $("chart").innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="group" aria-label="Reviewed pairs by score">' + g + '</svg><div class="tip" hidden></div>';
+  var tip = $("chart").querySelector(".tip");
+  $("chart").querySelectorAll(".hit").forEach(function (h) {
+    var on = function () { var b = bands[h.dataset.band], box = $("chart").getBoundingClientRect(), r = h.getBoundingClientRect(); tip.textContent = "Score " + b.s + " to under " + (b.s + 1) + "\nYes " + b.Yes + " \u00b7 Maybe " + b.Maybe + " \u00b7 No " + b.No + "\nUndecided " + b.u + "\nIn Score Counts " + num(b.pop); tip.hidden = false; tip.style.left = Math.min(Math.max(0, r.left - box.left + r.width + 6), box.width - tip.offsetWidth) + "px"; tip.style.top = "30px"; }, off = function () { tip.hidden = true; };
+    h.addEventListener("mouseenter", on); h.addEventListener("focus", on); h.addEventListener("mouseleave", off); h.addEventListener("blur", off);
+  });
+  $("bandRows").innerHTML = bands.map(function (b) { return "<tr><td>" + b.s + " to under " + (b.s + 1) + '</td><td class="num">' + b.Yes + '</td><td class="num">' + b.Maybe + '</td><td class="num">' + b.No + '</td><td class="num">' + b.u + '</td><td class="num">' + num(b.pop) + "</td></tr>"; }).join("");
+}
+function drawAccuracy() {
+  var done = pairs.filter(function (x) { return x.decision && x.from !== "suggestion"; }), ok = function (l) { return l.filter(function (x) { return x.sug.s === x.decision; }).length; };
+  var tile = function (k, l) { return '<div class="tile"><div class="k">' + k + '</div><div class="v">' + (l.length ? Math.floor(100 * ok(l) / l.length) + "%" : "\u2013") + '</div><div class="f">' + ok(l) + " of " + l.length + " decided pairs agree</div></div>"; };
+  var by = function (c) { return done.filter(function (x) { return x.sug.c === c; }); };
+  $("accTiles").innerHTML = tile("All suggestions", done) + tile("High confidence", by("High")) + tile("Medium and Low confidence", by("Medium").concat(by("Low")));
+  $("accRows").innerHTML = ["Yes", "Maybe", "No"].map(function (s) { return '<tr><td><i class="dot ' + DOT[s] + '"></i>' + s + "</td>" + ["Yes", "Maybe", "No"].map(function (d) { return '<td class="num' + (s === d ? " same" : "") + '">' + done.filter(function (x) { return x.sug.s === s && x.decision === d; }).length + "</td>"; }).join("") + "</tr>"; }).join("");
+}
+function draw() {
+  drawHead();
+  document.querySelectorAll("[role=tab]").forEach(function (b) { var on = b.dataset.tab === tab; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
+  document.querySelectorAll("[data-view]").forEach(function (v) { v.hidden = v.dataset.view !== tab; });
+  if (tab === "review") drawPair(); if (tab === "assisted") drawAssist(); if (tab === "thresholds") drawThresholds(); if (tab === "accuracy") drawAccuracy();
+}
+function dialog(title, body, buttons) {
+  var d = $("dlg"); d.innerHTML = '<h2 id="dlgTitle">' + title + "</h2>" + body + '<div class="dlg-actions">' + buttons.map(function (b, i) { return '<button type="button" class="button ' + (b[2] ? "button-primary" : "button-secondary") + '" data-b="' + i + '">' + b[0] + "</button>"; }).join("") + "</div>";
+  d.onclick = function (e) { var b = e.target.closest("[data-b]"); if (!b) return; d.close(); var f = buttons[b.dataset.b][1]; if (f) f(); };
+  if (!d.open) d.showModal();
+}
+function save() {
+  var n = changed(); if (!n) return;
+  dialog("Save to pair_review_batch_b.xls?", "<p>" + n + " pair" + (n === 1 ? "" : "s") + " changed: " + 2 * n + " cells in the Same? column, on both rows of each pair.</p><p>Everything else in the file stays as it is. The new file is read back and compared before it replaces the old one.</p><p class=\"helper-text\">Mock-up: no file is written.</p>",
+    [["Cancel"], ["Download a copy", done], ["Save", done, true]]);
+  function done() { pairs.forEach(function (x) { x.saved = x.decision; }); draw(); $("live").textContent = "Saved"; }
+}
+function labelsDialog() {
+  var body = function () { return '<p>Tick the labels to show. Drag to reorder, or use the arrow buttons.</p><ul class="label-list">' + layout.map(function (l, i) { return '<li draggable="true" data-i="' + i + '"><span class="grip" aria-hidden="true">&#8942;&#8942;</span><label><input type="checkbox" data-show="' + i + '"' + (l.on ? " checked" : "") + ">" + esc(l.c) + '</label><button class="button button-secondary button-small" type="button" data-move="' + i + ',-1" aria-label="Move ' + esc(l.c) + ' up"' + (i ? "" : " disabled") + '>&uarr;</button><button class="button button-secondary button-small" type="button" data-move="' + i + ',1" aria-label="Move ' + esc(l.c) + ' down"' + (i < layout.length - 1 ? "" : " disabled") + ">&darr;</button></li>"; }).join("") + '</ul><p class="helper-text">Remembered in this browser: column names and their order only, never values.</p>'; };
+  var open = function (focus) {
+    dialog("Configure labels", body(), [["Show all, file order", function () { layout = ["memrecno", "Source", "Has more data?"].concat(D.columns).map(function (c) { return { c: c, on: true }; }); draw(); }], ["Done", null, true]]);
+    if (focus) { var b = $("dlg").querySelector('[data-move="' + focus + '"]'); if (b && b.disabled) b = b.parentNode.querySelector("[data-move]:not(:disabled)"); if (b) b.focus(); }
+    var from = null;
+    $("dlg").querySelectorAll("li[data-i]").forEach(function (li) {
+      li.ondragstart = function (e) { from = +li.dataset.i; e.dataTransfer.effectAllowed = "move"; };
+      li.ondragover = function (e) { e.preventDefault(); li.classList.add("over"); };
+      li.ondragleave = function () { li.classList.remove("over"); };
+      li.ondrop = function (e) { e.preventDefault(); if (from !== null) { layout.splice(+li.dataset.i, 0, layout.splice(from, 1)[0]); draw(); open(); } };
+    });
+  };
+  $("dlg").onchange = function (e) { var i = e.target.dataset.show; if (i !== undefined) { layout[i].on = e.target.checked; draw(); } };
+  $("dlg").oninput = null;
+  open();
+  $("dlg").addEventListener("click", move);
+  $("dlg").addEventListener("close", function () { $("dlg").removeEventListener("click", move); $("dlg").onchange = null; }, { once: true });
+  function move(e) { var b = e.target.closest("[data-move]"); if (!b) return; var m = b.dataset.move.split(","), i = +m[0], j = i + +m[1]; layout.splice(j, 0, layout.splice(i, 1)[0]); draw(); open(j + "," + m[1]); }
+}
+function reportDialog(title, what) { dialog(title, "<p>" + what + "</p><p>It is a separate file (.xlsx or .csv). The MDM file never gets extra columns or sheets.</p><p class=\"helper-text\">Mock-up: no file is written.</p>", [["Cancel"], ["CSV"], ["Excel", null, true]]); }
+function goTo(n) {
+  var x = pairs[n - 1]; if (!x) { $("live").textContent = "There is no pair " + n; return; }
+  if (shown().indexOf(x) < 0) { filter = { status: "All", from: "", to: "", conflict: false }; syncFilter(); }
+  at = shown().indexOf(x); tab = "review"; draw();
+}
+function syncFilter() {
+  $("statusFilter").innerHTML = ["All", "Undecided", "Yes", "No", "Maybe"].map(function (s) { return '<label><input type="radio" name="st" value="' + s + '"' + (filter.status === s ? " checked" : "") + "><span>" + s + "</span></label>"; }).join("");
+  $("from").value = filter.from; $("to").value = filter.to; $("onlyConflict").checked = filter.conflict;
+}
+function openFile(decided) { load(decided); $("openView").hidden = true; $("fileView").hidden = false; $("exampleSelect").value = decided; syncFilter(); draw(); }
+
+document.addEventListener("click", function (e) {
+  var b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.tab) { tab = b.dataset.tab; draw(); }
+  if (b.dataset.decide !== undefined) setDecision(b.dataset.decide || null);
+  if (b.dataset.act === "prev") { at--; draw(); } if (b.dataset.act === "next") { at++; draw(); }
+  if (b.dataset.act === "accept") setDecision(shown()[at].sug.s, "suggestion");
+  if (b.dataset.act === "clear") { filter = { status: "All", from: "", to: "", conflict: false }; syncFilter(); draw(); }
+  if (b.dataset.open) goTo(+b.dataset.open);
+  if (b.dataset.acc) { var x = pairs[b.dataset.acc - 1]; decide([x], x.sug.s, "suggestion"); draw(); }
+});
+document.addEventListener("change", function (e) {
+  var t = e.target;
+  if (t.name === "st") { filter.status = t.value; at = 0; draw(); }
+  if (t.id === "from" || t.id === "to") { filter[t.id] = t.value; at = 0; draw(); }
+  if (t.id === "onlyConflict") { filter.conflict = t.checked; at = 0; draw(); }
+  if (t.id === "showSuggest") draw(); if (t.id === "auto") auto = t.checked;
+  if (t.id === "jump" && t.value) goTo(+t.value);
+  if (t.dataset.over && t.value) { decide([pairs[t.dataset.over - 1]], t.value, "reviewer"); draw(); }
+  if (["sugFilter", "bulkWhat", "bulkConf"].indexOf(t.id) >= 0) drawAssist();
+  if (["ruleYes", "ruleNo", "ruleMin"].indexOf(t.id) >= 0) drawThresholds();
+  if (t.id === "exampleSelect") openFile(t.value);
+});
+document.addEventListener("keydown", function (e) {
+  if ($("fileView").hidden) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (!$("dlg").open) save(); return; }
+  if (e.target.getAttribute && e.target.getAttribute("role") === "tab" && /^Arrow(Left|Right)$/.test(e.key)) {
+    var tabs = [].slice.call(document.querySelectorAll("[role=tab]")), n = tabs[(tabs.indexOf(e.target) + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]; tab = n.dataset.tab; draw(); n.focus(); return;
+  }
+  var typing = e.target.closest && e.target.closest("select, textarea, input:not([type=checkbox])");
+  if (tab !== "review" || $("dlg").open || typing || !$("keysOn").checked || e.ctrlKey || e.metaKey || e.altKey) return;
+  var k = e.key.toLowerCase(), v = { y: "Yes", n: "No", m: "Maybe", u: null };
+  if (k in v) { e.preventDefault(); setDecision(v[k]); }
+  if (k === "arrowleft") { at--; draw(); } if (k === "arrowright") { at++; draw(); }
+});
+$("save").onclick = save;
+$("undo").onclick = function () { var u = undoStack.pop(); u.forEach(function (r) { r[0].decision = r[1]; r[0].from = r[2]; }); if (u.length === 1 && tab === "review") goTo(u[0][0].p.n); else draw(); };
+$("labels").onclick = labelsDialog;
+$("rowsNoticeGo").onclick = function () { goTo(ROWS_DISAGREE); };
+$("closeFile").onclick = function () { var n = changed(), shut = function () { $("fileView").hidden = true; $("openView").hidden = false; }; if (!n) return shut(); dialog(n + " unsaved change" + (n === 1 ? "" : "s"), "<p>If you close the file now, these decisions are lost.</p>", [["Close without saving", shut], ["Keep reviewing"], ["Save", save, true]]); };
+$("bulkGo").onclick = function () { var l = bulk(), w = $("bulkWhat").value; dialog("Accept " + l.length + ' suggestions as "' + w + '"?', "<p>These " + l.length + " undecided pairs will be marked " + w + ". You have not looked at them one by one. You can undo this in one step, and nothing is in the file until you save.</p>", [["Cancel"], ["Accept " + l.length, function () { decide(l, w, "suggestion"); draw(); }, true]]); };
+$("reviewReport").onclick = function () { reportDialog("Export review report", "One line per pair: pair number, score, suggestion, confidence, reasons, final decision, and whether it came from the file, a reviewer or an accepted suggestion. No names, IDs or contact values."); };
+$("thrReport").onclick = function () { reportDialog("Export threshold report", "The rule and its percentages, both thresholds with their counts, and the table of Yes, Maybe and No by score. No member data."); };
+$("dropzone").onclick = function () { openFile("0"); };
+$("dropzone").onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openFile("0"); } };
+$("theme").onclick = function () { theme(document.documentElement.dataset.theme !== "dark"); };
+function theme(dark) { document.documentElement.dataset.theme = dark ? "dark" : "light"; $("theme").textContent = dark ? "Light mode" : "Dark mode"; }
+
+$("ruleYes").value = THRESHOLD_RULE.autolinkYes; $("ruleNo").value = THRESHOLD_RULE.clericalNo; $("ruleMin").value = THRESHOLD_RULE.minimum;
+theme(q.get("theme") === "dark"); $("showSuggest").checked = q.get("suggest") === "1";
+if (q.get("view") === "open") $("openView").hidden = false;
+else { tab = q.get("view") || "review"; openFile(q.get("decided") || "40"); if (tab === "review") goTo(+(q.get("pair") || 41)); }
+window.addEventListener("resize", function () { if (tab === "thresholds" && !$("fileView").hidden) drawThresholds(); });
+</script>
+</body>
+</html>
