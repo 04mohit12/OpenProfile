@@ -25,6 +25,7 @@ from typing import Any
 import polars as pl
 
 from backend.app.core import checks as C
+from backend.app.core import row_checks as R
 from backend.app.core import profiler as P
 
 DRILL_VALUE_LIMIT = 20
@@ -267,14 +268,16 @@ def _fill(series: pl.Series, column: dict[str, Any], today: date, items: dict[st
 
 
 def rows_for(df: pl.DataFrame, column: dict[str, Any], target: dict[str, Any],
-             today: date | None = None, limit: int = ROWS_LIMIT) -> dict[str, Any]:
+             today: date | None = None, limit: int = ROWS_LIMIT,
+             partner: dict[str, Any] | None = None) -> dict[str, Any]:
     """Show rows: the rows of df behind one target of one column.
 
     target: {"item": id} for a drill-down item, "null" (no value) or
     "blank" (only spaces); {"items": [ids]} for the rows of several items
     together (a combined count, each row once); or {"value": text, "basis": "trimmed"|"stored"}
-    for the rows with one value. Result: {"column", "columns" (the drilled
-    column first, then the others in file order), "rows": [{"row", "values",
+    for the rows with one value. A check on two columns ("before:<column>",
+    "odd_for:<column>") also needs that column's profile (partner). Result: {"column", "columns" (the drilled
+    column first, then the partner, then the others in file order), "rows": [{"row", "values",
     "cut" (indexes of cells cut at DRILL_VALUE_MAX_CHARS, only if any)}],
     "limit", "more" (more rows than listed)}.
     """
@@ -286,7 +289,10 @@ def rows_for(df: pl.DataFrame, column: dict[str, Any], target: dict[str, Any],
     trimmed = stored.str.strip_chars()
     item, value = target.get("item"), target.get("value")
     wanted = list(target.get("items") or ([item] if item else []))
-    if value is not None:
+    pair = value is None and bool(item) and item.startswith((R.BEFORE, R.ODD_FOR))
+    if pair:
+        condition = pl.lit(R.flagged_rows(text, column, item, partner))
+    elif value is not None:
         if target.get("basis") == "trimmed":
             condition = trimmed == value
         elif target.get("basis") == "stored":
@@ -306,7 +312,8 @@ def rows_for(df: pl.DataFrame, column: dict[str, Any], target: dict[str, Any],
     else:
         raise ValueError("Give an item or a value.")
 
-    order = [name] + [c for c in df.columns if c != name]
+    first = [name, partner["name"]] if pair else [name]
+    order = first + [c for c in df.columns if c not in first]
     found = (
         text.with_row_index("__openprofile_row__", offset=1)
         .filter(condition.fill_null(False))

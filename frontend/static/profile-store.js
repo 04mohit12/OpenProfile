@@ -20,7 +20,7 @@
   const PROFILE_FIELDS = [
     "total_rows", "total_columns", "distinct_row_count", "duplicate_row_count", "duplicate_row_percentage",
     "key_analysis", "relationships", "columns", "delimiter", "delimiter_character", "profiled_in_browser",
-    "duplicate_check",
+    "duplicate_check", "row_checks",
   ];
 
   // The duplicate check keeps only counts and column names (never a value,

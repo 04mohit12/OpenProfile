@@ -36,6 +36,10 @@ QUANTITIES = [str(5 + i % 40) for i in range(200)]
     ("quantity", QUANTITIES + ["-1", "-2"], 2, True),           # nothing near zero but the negatives
     ("reading", [str(i - 60) for i in range(200)], 60, False),  # negatives are common
     ("reading", [str(-i - 1) for i in range(200)], 200, False),
+    ("renewals", ["0"] * 150 + ["1", "2", "3"] * 20 + ["-1", "-2"], 2, True),    # mostly zero
+    ("renewals", ["0"] * 150 + ["1", "2"] * 4 + ["-1", "-2"], 2, False),         # as many just above zero
+    ("renewals", ["0"] * 150 + ["-1", "-2"], 2, False),                          # nothing above zero
+    ("STAND_CHG", QUANTITIES + ["-12", "-7", "-30"], 3, True),                   # a charge, not a change
 ])
 def test_unusual_negative_numbers(name, values, count, unusual):
     df, column = profile(name, values)
@@ -90,6 +94,7 @@ PHONES = [str(9800000000 + 7919 * i) for i in range(200)]
     ("branch_code", [str(10000 + i % 9) for i in range(190)] + ["22222"] * 20, 0, 8),   # a real, busy code
     ("branch_code", [str(10000 + i) for i in range(190)] + ["00000"], 1, 8),
     ("mobile", PHONES, 0, 8),
+    ("mobile", PHONES + ["1234567890", "+91 12345 67890", "9812345678"], 2, 8),   # counted up
     ("amount", [str(100 + i) for i in range(200)] + ["99999999"], 0, None),  # a number, not a code
 ])
 def test_dummy_numbers(name, values, count, digits):
@@ -150,7 +155,8 @@ def test_decisions_match_the_browser():
 @needs_node
 def test_dummy_number_patterns_match_the_browser():
     texts = ["9999999999", "0000", "00000", "11111", "1111111", "11111111", "+91 9999999999", "+919999999999",
-             "999-999-9999", "(000) 000-0000", "12222222222", "A99999", "9999999998", "", " ", "0-0-0-0-0"]
+             "999-999-9999", "(000) 000-0000", "12222222222", "A99999", "9999999998", "", " ", "0-0-0-0-0",
+             "1234567", "12345678", "123456789", "1234567890", "12345678901", "+44 1234 567890", "0123456789"]
     theirs = run_js("return input.map((t) => [new RegExp(rules.DUMMY_LONG_PATTERN).test(t),"
                     " new RegExp(rules.DUMMY_SHORT_PATTERN).test(t)]);", texts)
     s = pl.Series(texts, dtype=pl.String)

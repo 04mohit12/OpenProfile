@@ -10,7 +10,9 @@ compared.
 Show rows is compared too: for every item, null and blank, both engines list
 the rows (browser showRows, Python rows_for); for the first two listed values
 of each item, with a limit of 3 rows, so "more" and the first rows in file
-order are checked; and for two items together (a combined count). Each Show rows reads the file again with a fresh engine,
+order are checked; for two items together (a combined count); and for the
+checks on two columns (row_checks: before:<column>, odd_for:<column>).
+--pairs checks only those last ones, which is quick. Each Show rows reads the file again with a fresh engine,
 so the curated file takes about 7 minutes (hence --timeout 1200).
 
 All values is compared with a Polars oracle written here (Excel has no All
@@ -28,6 +30,7 @@ Usage (from the repo root, venv active):
     python tools/compare_drilldown.py FILE.csv --multipass
     python tools/compare_drilldown.py --changed
     python tools/compare_drilldown.py --many
+    python tools/compare_drilldown.py FILE.csv --pairs
 
 --addresses also checks a generated file with line breaks inside quoted
 addresses (tools/make_drilldown_fixture.py), with CRLF and with LF line
@@ -64,6 +67,7 @@ DRILL_PAGE = """<!DOCTYPE html>
 <script src="/static/lab/profile-rules.js"></script></head>
 <body><script type="module">
 const changedText = __CHANGED__;
+const pairsOnly = __PAIRS_ONLY__;
 const R = window.OpenProfileRules;
 function rowTargets(drilled) {
   const targets = [{ item: "null" }, { item: "blank" }];
@@ -76,6 +80,11 @@ function rowTargets(drilled) {
       .forEach((v) => targets.push({ value: v.value, basis, limit: 3 }));
   }
   return targets;
+}
+function pairTargets(profile, name) {
+  const { date_order: dates, one_value_per: names } = profile.row_checks;
+  return [...dates.filter((d) => d.later === name).map((d) => ({ item: R.BEFORE + d.earlier })),
+    ...names.filter((d) => d.name === name).map((d) => ({ item: R.ODD_FOR + d.code }))];
 }
 const post = (body) => fetch("/result", { method: "POST", body: JSON.stringify(body) });
 try {
@@ -90,18 +99,20 @@ try {
   const profile = await engine.profileFile(file, "auto", () => {}, options);
   const target = changedText === null ? file : new File([changedText], params.get("name"));
   const drills = {};
-  for (const column of profile.columns) {
+  for (const column of pairsOnly ? [] : profile.columns) {
     drills[column.name] = await drill.drillColumn(target, "auto", column, () => {}, { today: "__TODAY__" });
   }
   // Show rows for every item, null and blank, and a few values (see rowTargets in Python).
   const rows = [];
   for (const column of profile.columns) {
     const targets = changedText === null
-      ? rowTargets(drills[column.name])
+      ? [...(pairsOnly ? [] : rowTargets(drills[column.name])), ...pairTargets(profile, column.name)]
       : [{ item: "null" }, { value: "Pune", basis: "trimmed" }];
     for (const t of targets) {
       const options = { totalRows: profile.total_rows, today: "__TODAY__" };
       if (t.limit) options.limit = t.limit;
+      const other = R.partnerColumn(t.item);
+      if (other !== null) options.partner = profile.columns.find((c) => c.name === other);
       try {
         const got = await drill.showRows(target, "auto", column, t, () => {}, options);
         delete got.seconds;
@@ -113,7 +124,7 @@ try {
   }
   // All values: one session per column, closed after (see VALUE_QUERIES).
   const values = [];
-  for (const column of profile.columns) {
+  for (const column of pairsOnly ? [] : profile.columns) {
     let handle;
     try {
       handle = await drill.openValues(target, "auto", column, () => {}, { totalRows: profile.total_rows });
@@ -157,11 +168,11 @@ VALUE_QUERIES = [
 DRILL_PAGE = DRILL_PAGE.replace("__QUERIES__", json.dumps(VALUE_QUERIES))
 
 
-def drill_page(changed_text: str | None = None) -> str:
+def drill_page(changed_text: str | None = None, pairs_only: bool = False) -> str:
     """The harness page; changed_text, if given, is the file drilled after
     profiling csv_path (embedded in the page, so the server is unchanged)."""
     literal = "null" if changed_text is None else json.dumps(changed_text).replace("</", "<\\/")
-    return DRILL_PAGE.replace("__CHANGED__", literal)
+    return DRILL_PAGE.replace("__PAIRS_ONLY__", json.dumps(pairs_only)).replace("__CHANGED__", literal)
 
 
 def row_targets(drilled: dict) -> list[dict]:
@@ -180,14 +191,22 @@ def row_targets(drilled: dict) -> list[dict]:
     return targets
 
 
+def pair_targets(profile: dict, name: str) -> list[dict]:
+    """As pairTargets in the page."""
+    checks = profile["row_checks"]
+    return ([{"item": "before:" + d["earlier"]} for d in checks["date_order"] if d["later"] == name]
+            + [{"item": "odd_for:" + d["code"]} for d in checks["one_value_per"] if d["name"] == name])
+
+
 def target_key(column: str, target: dict) -> str:
     return json.dumps([column, target], sort_keys=True)
 
 
-def python_rows(csv_path: Path, drills: dict) -> dict:
+def python_rows(csv_path: Path, drills: dict, pairs_only: bool = False) -> dict:
     import polars as pl
 
     from backend.app.core.drilldown import ROWS_LIMIT, rows_for
+    from backend.app.core.row_checks import partner_column
     from backend.app.services.file_profiler import profile_csv
 
     profile = profile_csv(str(csv_path))
@@ -197,8 +216,9 @@ def python_rows(csv_path: Path, drills: dict) -> dict:
     columns = {c["name"]: c for c in profile["columns"]}
     result = {}
     for name in df.columns:
-        for target in row_targets(drills[name]):
-            got = rows_for(df, columns[name], target, today=today, limit=target.get("limit", ROWS_LIMIT))
+        for target in ([] if pairs_only else row_targets(drills[name])) + pair_targets(profile, name):
+            got = rows_for(df, columns[name], target, today=today, limit=target.get("limit", ROWS_LIMIT),
+                           partner=columns.get(partner_column(target.get("item"))))
             result[target_key(name, target)] = json.loads(json.dumps(got))
     return result
 
@@ -261,7 +281,7 @@ def oracle_groups(series, other, keys: list, basis: str) -> list:
     return out
 
 
-def compare_values(csv_path: Path, br_list: list, show_values: bool) -> tuple[list[str], int]:
+def compare_values(csv_path: Path, br_list: list, show_values: bool, pairs_only: bool = False) -> tuple[list[str], int]:
     import polars as pl
 
     from backend.app.services.file_profiler import profile_csv
@@ -289,7 +309,7 @@ def compare_values(csv_path: Path, br_list: list, show_values: bool) -> tuple[li
                 problems.append(f"{label}: {', '.join(fields)} differ" + (f": {want!r}\n    != {got!r}" if show_values else ""))
             else:
                 problems.append(f"{label}: groups differ" + (f": {want!r}\n    != {got!r}" if show_values else ""))
-    expected = len(df.columns) * (len(VALUE_QUERIES) + 4)
+    expected = 0 if pairs_only else len(df.columns) * (len(VALUE_QUERIES) + 4)
     if len(br_list) != expected:
         problems.append(f"values: {len(br_list)} results, expected {expected}")
     return problems, len(br_list)
@@ -361,9 +381,9 @@ def compare(py: dict, br: dict, show_values: bool) -> list[str]:
 
 def run(csv_path: Path, args, label: str, drill_path: Path | None = None) -> int:
     try:
-        py = python_drills(csv_path, drill_path)
+        py = {} if args.pairs else python_drills(csv_path, drill_path)
         browser = CE.find_browser(args.browser)
-        page = drill_page(drill_path.read_bytes().decode("utf-8") if drill_path else None)
+        page = drill_page(drill_path.read_bytes().decode("utf-8") if drill_path else None, args.pairs)
         result = CE.browser_profile(csv_path, browser, args.engine, args.timeout, args.multipass, page=page)
     except Exception as error:  # noqa: BLE001 - reported, exit code 2
         print(f"{label}: FAILED - {error}")
@@ -373,9 +393,9 @@ def run(csv_path: Path, args, label: str, drill_path: Path | None = None) -> int
         drill.pop("seconds", None)
     problems = compare(py, br, args.show_values)
     if drill_path is None:
-        py_rows = python_rows(csv_path, py)
+        py_rows = python_rows(csv_path, py, args.pairs)
         problems += compare_rows(py_rows, result["rows"], args.show_values)
-        value_problems, value_checks = compare_values(csv_path, result["values"], args.show_values)
+        value_problems, value_checks = compare_values(csv_path, result["values"], args.show_values, args.pairs)
         problems += value_problems
         checked = f", rows for {len(py_rows)} targets, all values for {value_checks} queries"
     else:
@@ -452,6 +472,7 @@ def main() -> int:
     parser.add_argument("--addresses", action="store_true", help="also check the generated address files")
     parser.add_argument("--changed", action="store_true", help="also drill a changed copy with the old profile")
     parser.add_argument("--many", action="store_true", help="also check more matching rows than the row limit")
+    parser.add_argument("--pairs", action="store_true", help="only Show rows of the checks on two columns")
     parser.add_argument("--multipass", nargs="?", const=CE.SMALL_MULTIPASS_BUDGET, default=None)
     parser.add_argument("--show-values", action="store_true", help="synthetic files only")
     parser.add_argument("--browser")
@@ -461,6 +482,8 @@ def main() -> int:
     args = parser.parse_args()
     if not args.files and not args.addresses and not args.changed and not args.many:
         parser.error("give CSV files, --addresses, --changed or --many")
+    if args.pairs and args.changed:
+        parser.error("--pairs does not go with --changed")
 
     worst = 0
     for path in args.files:

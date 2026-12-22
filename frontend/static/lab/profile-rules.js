@@ -753,7 +753,7 @@
   const NEGATIVE_CODE_MIN_ROWS = 3;
   const NEGATIVE_CODE_PERCENTAGE = 90;
   const NEGATIVE_USUAL_WORDS = [
-    "balance", "bal", "change", "chg", "adjustment", "adjust", "adj", "net", "profit", "loss", "pnl", "pl",
+    "balance", "bal", "change", "adjustment", "adjust", "adj", "net", "profit", "loss", "pnl", "pl",
     "margin", "variance", "var", "difference", "diff", "delta", "deviation", "growth", "return", "returns",
     "temperature", "temp", "latitude", "lat", "longitude", "lon", "lng", "long", "elevation", "altitude",
     "offset", "score", "movement", "drift", "correction", "gain", "surplus", "deficit", "position",
@@ -772,7 +772,8 @@
   const DUMMY_SHORT_DIGITS = 5;
   const repeatedDigit = (digit, times) => `${digit}([ ().-]*${digit}){${times}}`;
   const DUMMY_LONG_PATTERN = "^(\\+[0-9]{1,3})?[ ().-]*(" + [..."0123456789"].map((d) => repeatedDigit(d,
-    `${(d === "0" ? DUMMY_SHORT_DIGITS : DUMMY_LONG_DIGITS) - 1},`)).join("|") + ")[ ().-]*$";
+    `${(d === "0" ? DUMMY_SHORT_DIGITS : DUMMY_LONG_DIGITS) - 1},`)).join("|")
+    + "|(0[ ().-]*)?" + [..."12345678"].join("[ ().-]*") + "([ ().-]*9([ ().-]*0)?)?" + ")[ ().-]*$";
   const DUMMY_SHORT_PATTERN = "^[ ().-]*(" + [..."123456789"].map((d) => repeatedDigit(d,
     `${DUMMY_SHORT_DIGITS - 1},${DUMMY_LONG_DIGITS - 2}`)).join("|") + ")[ ().-]*$";
 
@@ -781,7 +782,7 @@
   }
 
   function negativeUnusual(columnName, valid, negative, justBelow, justAbove, codeRows, median) {
-    if (!negative || valid < NEGATIVE_MIN_ROWS || median <= 0) return false;
+    if (!negative || valid < NEGATIVE_MIN_ROWS || median < 0 || (median === 0 && !justAbove)) return false;
     if (negative * 100 > valid * NEGATIVE_MAX_PERCENTAGE || negativesAreUsual(columnName)) return false;
     const isCode = codeRows >= NEGATIVE_CODE_MIN_ROWS && codeRows * 100 >= negative * NEGATIVE_CODE_PERCENTAGE;
     const smooth = justAbove > 0 && justBelow * 100 >= justAbove * NEGATIVE_SMOOTH_PERCENTAGE;
@@ -834,6 +835,183 @@
         || ["Phone Number", "Postal Code"].includes(column.inferred_type));
   }
 
+  // ---------------------------------------------------------------- row checks
+  // Mirrors backend/app/core/row_checks.py (the reasons for each rule are
+  // there): dates in the wrong order, and codes with an unusual name.
+  const ORDER_MAX_COLUMNS = 12;
+  const ORDER_MIN_ROWS = 20;
+  const ORDER_MAX_PERCENTAGE = 8;
+  const ORDER_CHANCE_FACTOR = 4;
+  const ORDER_RARE_PER_1000 = 5;
+  const ORDER_OVERLAP_MIN_ROWS = 3;
+  const ORDER_OVERLAP_FEW_PERCENTAGE = 15;
+  const ORDER_OVERLAP_PERCENTAGE = 5;
+  const ORDER_OVERLAP_FACTOR = 4;
+  const ORDER_PLAN_WORDS = ["planned", "plan", "expected", "exp", "due", "estimated", "est", "eta", "target", "scheduled",
+    "schedule", "promised", "promise", "forecast", "committed", "requested", "required"];
+  const ORDER_OUTCOME_WORDS = ["actual", "delivered", "delivery", "paid", "payment", "received", "receipt", "completed",
+    "completion", "closed", "closing", "finished", "end", "returned", "shipped", "settled", "resolved"];
+  const ODD_MIN_ROWS = 30;
+  const ODD_MAX_CODES = 2000;
+  const ODD_MIN_CODE_ROWS = 5;
+  const ODD_USUAL_PERCENTAGE = 80;
+  const ODD_MAX_PERCENTAGE = 5;
+  const ODD_EVIDENCE_FACTOR = 10;
+  const ODD_SAMPLE_SLACK = 2;
+  const ROW_CHECK_LIMIT = 20;
+  const BEFORE = "before:";     // Show rows items: before:<earlier column>
+  const ODD_FOR = "odd_for:";   // odd_for:<code column>
+
+  // The other column named by a Show rows item, or null.
+  function partnerColumn(item) {
+    const kind = [BEFORE, ODD_FOR].find((k) => item && item.startsWith(k));
+    return kind ? item.slice(kind.length) : null;
+  }
+
+  function mayComeEarly(earlier, later) {
+    const first = nameTokens(earlier), second = nameTokens(later);
+    const has = (tokens, words) => tokens.some((token) => words.includes(token));
+    if (has(first, ORDER_PLAN_WORDS)) return !has(second, ORDER_PLAN_WORDS);
+    return has(second, ORDER_PLAN_WORDS) && has(first, ORDER_OUTCOME_WORDS);
+  }
+
+  // Maps day -> rows; a BigInt (it can pass 2^53).
+  function chanceReversed(earlier, later) {
+    const byDay = (map) => [...map].sort((x, y) => x[0] - y[0]);
+    const days = byDay(later);
+    let pairs = 0n, before = 0, at = 0;
+    for (const [day, rows] of byDay(earlier)) {
+      while (at < days.length && days[at][0] < day) { before += days[at][1]; at += 1; }
+      pairs += BigInt(rows) * BigInt(before);
+    }
+    return pairs;
+  }
+
+  function dateOrderUnusual(rows, reverse, chance, earlierRows, laterRows) {
+    if (rows < ORDER_MIN_ROWS || !reverse || reverse * 100 > rows * ORDER_MAX_PERCENTAGE) return false;
+    return reverse * 1000 <= rows * ORDER_RARE_PER_1000
+      || chance * BigInt(rows) >= BigInt(ORDER_CHANCE_FACTOR) * BigInt(reverse) * BigInt(earlierRows) * BigInt(laterRows);
+  }
+
+  const datesOverlap = (justBefore, justAfter) => justBefore * 100 > justAfter
+    * (justBefore >= ORDER_OVERLAP_MIN_ROWS ? ORDER_OVERLAP_PERCENTAGE : ORDER_OVERLAP_FEW_PERCENTAGE)
+    && justBefore < justAfter * ORDER_OVERLAP_FACTOR;
+
+  const PAIR_KIND_WORDS = ["code", "cd", "id", "no", "num", "number", "key", "ref", "name", "nm", "desc", "description",
+    "type", "of", "the"];
+  function sameThing(code, name) {
+    const words = nameTokens(name);
+    return nameTokens(code).some((word) => words.includes(word) && !PAIR_KIND_WORDS.includes(word));
+  }
+
+  const PAIR_NAME_WORDS = ["name", "nm", "desc", "description"];
+  function checksItsCode(code, name) {
+    const isName = (column) => nameTokens(column).some((word) => PAIR_NAME_WORDS.includes(word));
+    return isName(code) && !isName(name) && sameThing(code, name);
+  }
+
+  const oddUnusual = (c) => c.rows >= ODD_MIN_ROWS && c.odd > 0
+    && c.other * 100 <= c.rows * ODD_MAX_PERCENTAGE
+    && c.other * ODD_EVIDENCE_FACTOR <= c.rows - c.top;
+
+  const oddPossible = (c) => c.rows >= ODD_MIN_ROWS
+    && c.other * 100 <= c.rows * ODD_MAX_PERCENTAGE * ODD_SAMPLE_SLACK
+    && c.other * ODD_EVIDENCE_FACTOR <= (c.rows - c.top) * ODD_SAMPLE_SLACK;
+
+  const canBePaired = (column, rowCount) => canBeDeterminant(column, rowCount)
+    && !["Date", "Datetime"].includes(column.inferred_type);
+
+  function canBeCode(column, rowCount) {
+    const filled = rowCount - column.null_count - column.blank_count;
+    const values = column.trimmed_distinct_count || 0;
+    return canBePaired(column, rowCount) && values <= ODD_MAX_CODES && values * ODD_MIN_CODE_ROWS <= filled;
+  }
+
+  const mayBeName = (code, name, rowCount) =>
+    (name.trimmed_distinct_count - code.trimmed_distinct_count) * 100 <= rowCount * ODD_MAX_PERCENTAGE
+    && !isTendency(code, name) && !isTendency(name, code);
+
+  // a, b: small whole numbers standing for the values, null when missing.
+  function pairCounts(a, b, weights = null) {
+    let width = 0;
+    for (const y of b) if (y !== null && y >= width) width = y + 1;
+    const pairs = new Map(), names = new Map(), codes = new Map();
+    let rows = 0, other = 0, odd = 0, top = 0;
+    for (let i = 0; i < a.length; i += 1) {
+      const x = a[i], y = b[i];
+      if (x === null || y === null) continue;
+      const w = weights ? weights[i] : 1;
+      const key = x * width + y;
+      const n = (pairs.get(key) || 0) + w, m = (names.get(y) || 0) + w;
+      pairs.set(key, n);
+      names.set(y, m);
+      const code = codes.get(x);
+      if (!code) codes.set(x, { total: w, usual: n });
+      else { code.total += w; if (n > code.usual) code.usual = n; }
+      if (m > top) top = m;
+      rows += w;
+    }
+    for (const { total, usual } of codes.values()) {
+      other += total - usual;
+      if (total >= ODD_MIN_CODE_ROWS && usual * 100 >= total * ODD_USUAL_PERCENTAGE) odd += total - usual;
+    }
+    return { rows, other, odd, top };
+  }
+
+  // columns: the profiled columns; dated: names of the date columns compared;
+  // pairRows(): per pair [first, second] the rows with both, with the second
+  // earlier and with the first earlier; perDay(name): Map day -> rows.
+  // aroundZero(earlier, later): [rows just before, rows just after] (datesOverlap).
+  async function findDateOrder(dated, pairRows, perDay, aroundZero) {
+    const pairs = [];
+    dated.forEach((second, j) => dated.slice(0, j).forEach((first) => pairs.push([first, second])));
+    const counts = pairs.length ? await pairRows(pairs) : [];
+    const days = new Map(), found = [];
+    for (const [i, [first, second]] of pairs.entries()) {
+      const { rows, less, more } = counts[i];
+      const [earlier, later, reverse] = less >= more ? [first, second, more] : [second, first, less];
+      if (!reverse || reverse * 100 > rows * ORDER_MAX_PERCENTAGE || mayComeEarly(earlier, later)) continue;
+      for (const name of [earlier, later]) if (!days.has(name)) days.set(name, await perDay(name));
+      const x = days.get(earlier), y = days.get(later);
+      const total = (map) => [...map.values()].reduce((sum, n) => sum + n, 0);
+      if (dateOrderUnusual(rows, reverse, chanceReversed(x, y), total(x), total(y))
+        && !datesOverlap(...await aroundZero(earlier, later))) {
+        found.push({ earlier, later, rows: reverse, checked_rows: rows });
+      }
+    }
+    return found.slice(0, ROW_CHECK_LIMIT);
+  }
+
+  // searched: columns searched for relationships (no copies). sample(names):
+  // { values: Map name -> numbers of the first distinct rows, weights,
+  // everything }; allRows(code, name): the pair's counts on every row.
+  async function findOddNames({ columns, searched, rowCount, sample, allRows }) {
+    const byName = new Map(columns.map((c) => [c.name, c]));
+    const paired = searched.filter((n) => canBePaired(byName.get(n), rowCount));
+    const rank = (n) => (isIdentifierLike(byName.get(n)) ? 0 : 1);
+    const codes = paired.filter((n) => canBeCode(byName.get(n), rowCount)).sort((x, y) => rank(x) - rank(y));
+    if (!codes.length || paired.length < 2) return [];
+    const { values, weights, everything } = await sample(paired);
+    const found = [], named = new Set();
+    // the code and the name of the same thing first
+    for (const same of [true, false]) {
+      const pairs = codes.flatMap((c) => paired.filter((n) => n !== c && sameThing(c, n) === same).map((n) => [c, n]));
+      for (const [code, name] of pairs) {
+        if (named.has(code) || named.has(name) || checksItsCode(code, name) || !mayBeName(byName.get(code), byName.get(name), rowCount)) continue;
+        let counts = pairCounts(values.get(code), values.get(name), weights);
+        if (!everything) {
+          if (!oddPossible(counts)) continue;
+          counts = await allRows(code, name);
+        }
+        if (oddUnusual(counts)) {
+          found.push({ code, name, rows: counts.odd, checked_rows: counts.rows });
+          named.add(name);
+        }
+      }
+    }
+    return found.slice(0, ROW_CHECK_LIMIT);
+  }
+
   // ---------------------------------------------------------------- drill-down
   // Mirrors backend/app/core/drilldown.py: at most DRILL_VALUE_LIMIT values per
   // item, each cut at DRILL_VALUE_MAX_CHARS characters (code points); Show
@@ -881,6 +1059,11 @@
     FORMAT_POSTAL_WORDS, FORMAT_EXCLUDED_TYPES, isPostalColumn, collapseDigits, usualFormat, unusualFormat,
     DUMMY_SHORT_MIN_ROWS, DUMMY_SHORT_FACTOR, DUMMY_LONG_DIGITS, DUMMY_SHORT_DIGITS, DUMMY_LONG_PATTERN,
     DUMMY_SHORT_PATTERN, repeatedDigits, canHaveDummyNumbers,
+    ORDER_MAX_COLUMNS, ORDER_MIN_ROWS, ORDER_MAX_PERCENTAGE, ORDER_CHANCE_FACTOR, ORDER_RARE_PER_1000, ORDER_PLAN_WORDS,
+    ORDER_OUTCOME_WORDS, ODD_MIN_ROWS, ODD_MAX_CODES, ODD_MIN_CODE_ROWS, ODD_USUAL_PERCENTAGE, ODD_MAX_PERCENTAGE,
+    ODD_EVIDENCE_FACTOR, ODD_SAMPLE_SLACK, ROW_CHECK_LIMIT, BEFORE, ODD_FOR, partnerColumn, mayComeEarly, chanceReversed,
+    ORDER_OVERLAP_PERCENTAGE, ORDER_OVERLAP_FACTOR, ORDER_OVERLAP_MIN_ROWS, ORDER_OVERLAP_FEW_PERCENTAGE, PAIR_KIND_WORDS, PAIR_NAME_WORDS, datesOverlap, sameThing, checksItsCode,
+    dateOrderUnusual, oddUnusual, oddPossible, pairCounts, findDateOrder, findOddNames,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfileRules = api;

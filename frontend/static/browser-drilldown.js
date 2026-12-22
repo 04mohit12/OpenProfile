@@ -258,7 +258,7 @@ const dayOf = (options) => (options.today
   ? R.daysFromCivil(...options.today.split("-").map(Number))
   : S.localToday());
 
-const DROPPED = ["g", "ut", "um", "nums", "dk", "ht", "hs"];
+const DROPPED = ["g", "ut", "um", "nums", "dk", "ht", "hs", "ow"];
 const notInFile = () => new Error("This column is not in the file: open the file that was profiled.");
 
 // file and delimiter as profiled; column = the column's profile entry.
@@ -295,6 +295,9 @@ async function drillColumn(file, delimiter, column, onStatus = () => {}, options
 // count is refused); options.limit (default R.DRILL_ROWS_LIMIT); today.
 // Result: { column, columns (drilled first), rows: [{ row, values, cut? }],
 // limit, more, seconds }.
+// A check on two columns ("before:<column>", "odd_for:<column>",
+// row_checks.py) also needs that column's profile (options.partner), which
+// is shown second.
 async function showRows(file, delimiter, column, target, onStatus = () => {}, options = {}) {
   const started = performance.now();
   const limit = options.limit === undefined ? R.DRILL_ROWS_LIMIT : options.limit;
@@ -306,17 +309,46 @@ async function showRows(file, delimiter, column, target, onStatus = () => {}, op
     throw new Error("basis must be 'trimmed' or 'stored'.");
   }
   if ((value === undefined || value === null) && !wanted.length) throw new Error("Give an item or a value.");
+  const other = value === undefined || value === null ? R.partnerColumn(item) : null;
+  const partner = other === null ? null : options.partner;
+  if (other !== null && (!partner || partner.name !== other)) throw new Error(`Column '${other}' was not found.`);
+  const dates = partner !== null && item.startsWith(R.BEFORE);
+  if (dates && !(S.isDated(column) && S.isDated(partner))) throw new Error("Both columns must be dates.");
   onStatus("Starting the engine...");
   await restartEngine();
   return withCsv(file, delimiter, async ({ conn, columns, readCsv }) => {
-    if (!columns.includes(column.name)) throw notInFile();
+    if (!columns.includes(column.name) || (partner && !columns.includes(partner.name))) throw notInFile();
     const at = columns.indexOf(column.name);
-    const order = [at, ...columns.map((_, i) => i).filter((i) => i !== at)];
+    const beside = partner ? columns.indexOf(partner.name) : -1;
+    const order = [at, ...(partner ? [beside] : []), ...columns.map((_, i) => i).filter((i) => i !== at && i !== beside)];
     const x = `c${at}`;
     const trimmed = `trim(${x}, ${S.WS})`;
     let condition = null;
     let strict = null;
-    if (value !== undefined && value !== null) {
+    if (partner) {
+      onStatus("Finding the values...");
+      const second = `trim(c${beside}, ${S.WS})`;
+      if (dates) {
+        await S.defineMacros(conn);
+        await S.defineRowDate(conn, "op_row_earlier", partner);
+        await S.defineRowDate(conn, "op_row_later", column);
+        const withTime = [partner, column].map((c) => c.inferred_type === "Datetime");
+        const [earlier, later] = [`op_row_earlier(${second})`, `op_row_later(${trimmed})`].map((date, i) =>
+          (withTime[i] && !withTime[1 - i] ? S.dayOfMoment(date) : date));
+        condition = `coalesce(${later} < ${earlier}, false)`;
+      } else {
+        // ow: the pairs that are not the code's usual one.
+        const text = (name) => `trim(${S.sqlIdent(name)}, ${S.WS})`;
+        const kept = (x) => `${x} <> '' AND NOT ${S.isPlaceholderSql(x)}`;
+        strict = await readStrictFirst(conn, (mode) => conn.query(`CREATE OR REPLACE TEMP TABLE ow AS
+          WITH p AS (SELECT ${text(partner.name)} AS a, ${text(column.name)} AS b, count(*) AS n
+              FROM ${readCsv(columns, mode)} GROUP BY ALL),
+            k AS (SELECT * FROM p WHERE ${kept("a")} AND ${kept("b")}),
+            c AS (SELECT a, sum(n) AS total, max(n) AS usual FROM k GROUP BY a)
+          SELECT k.a, k.b FROM k JOIN c ON c.a = k.a WHERE k.n < c.usual AND ${S.clearUsualSql("total", "usual")}`));
+        condition = `(${second}, ${trimmed}) IN (SELECT (a, b) FROM ow)`;
+      }
+    } else if (value !== undefined && value !== null) {
       condition = target.basis === "trimmed" ? `${trimmed} = ${S.sqlString(value)}` : `${x} = ${S.sqlString(value)}`;
     } else if (item === "null") {
       condition = `${x} IS NULL`;
@@ -349,7 +381,11 @@ async function showRows(file, delimiter, column, target, onStatus = () => {}, op
         POSITIONAL JOIN (SELECT true AS p, ${named} FROM ${readCsv(columns, mode)}) data
         WHERE (${condition}) OR f.r IS NULL OR data.p IS NULL LIMIT ${limit + 1}`;
       if (strict === null) {
-        strict = await readStrictFirst(conn, async (mode) => { records = await rowsOf(conn, query(mode)); });
+        strict = await readStrictFirst(conn, async (mode) => { records = await rowsOf(conn, query(mode)); })
+          .catch((error) => {
+            // A value that is no longer a date cannot be read as one.
+            throw dates && /conversion error/i.test(String(error.message || error)) ? new Error(FILE_CHANGED) : error;
+          });
       } else {
         records = await rowsOf(conn, query(strict));
       }

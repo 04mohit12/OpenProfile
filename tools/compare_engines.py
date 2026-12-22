@@ -256,10 +256,10 @@ def partial_problems(outcome: dict, result: dict) -> list[str]:
     problems = []
     if partial.get("partial") is not True:
         problems.append("not marked partial")
-    if partial.get("key_analysis") is not None or partial.get("relationships") is not None:
+    if any(partial.get(key) is not None for key in ("key_analysis", "relationships", "row_checks")):
         problems.append("has keys or relationships")
     for key, value in partial.items():
-        if key in ("partial", "key_analysis", "relationships"):
+        if key in ("partial", "key_analysis", "relationships", "row_checks"):
             continue
         if key not in result:
             problems.append(f"{key} is not in the final result")
@@ -330,6 +330,8 @@ def compare(main, browser, path: tuple, out: list, counter: list) -> None:
 MASK = "***"
 PROFILER_SOURCES = [
     REPO / "backend" / "app" / "core" / "profiler.py",
+    REPO / "backend" / "app" / "core" / "checks.py",
+    REPO / "backend" / "app" / "core" / "row_checks.py",
     REPO / "backend" / "app" / "services" / "file_profiler.py",
 ]
 

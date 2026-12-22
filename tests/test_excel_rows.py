@@ -7,6 +7,7 @@ data only (the curated drill-down file).
 """
 from __future__ import annotations
 
+import io
 from datetime import date
 
 import polars as pl
@@ -60,6 +61,27 @@ def test_item_rows_equal_the_csv_and_the_workbook_is_deleted(storage, workbook, 
     assert rows == expected(column, {"item": item})
     assert rows["rows"], "the synthetic file has rows for every item tested"
     assert list(storage.iterdir()) == []
+
+
+PAIRED = pl.DataFrame({
+    "start_date": [f"2024-01-{d:02d}" for d in range(1, 29)] * 2,
+    "end_date": [f"2024-02-{d:02d}" for d in range(1, 29)] + ["2023-12-31"] + [f"2024-02-{d:02d}" for d in range(2, 29)],
+    "city_code": ["C1", "C2", "C3", "C4"] * 14,
+    "city": ["Pune", "Delhi", "Mumbai", "Agra"] * 13 + ["Pune", "Delhi", "Mumbai", "Pune"],
+})
+
+
+@pytest.mark.parametrize("column,item,row,shown", [
+    ("end_date", "before:start_date", 29, ["2023-12-31", "2024-01-01", "C1", "Pune"]),
+    ("city", "odd_for:city_code", 56, ["Pune", "C4", "2024-01-28", "2024-02-28"]),
+])
+def test_rows_of_a_check_on_two_columns(storage, column, item, row, shown):
+    book = io.BytesIO()
+    PAIRED.to_pandas().to_excel(book, sheet_name="Data", index=False)
+    response = send(book.getvalue(), column=column, item=item)
+    assert response.status_code == 200, response.text
+    assert response.json()["rows"]["rows"] == [{"row": row, "values": shown}]
+    assert send(book.getvalue(), column=column, item="before:no_such_column").status_code == 400
 
 
 def test_several_items_are_sent_once(storage, workbook):

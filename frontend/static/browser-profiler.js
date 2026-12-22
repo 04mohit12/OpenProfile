@@ -466,7 +466,7 @@ async function numericStatistics(conn, inferredType, name) {
 // Mirrors the negative numbers part of checks.column_checks().
 async function negativeNumbers(conn, name, valid, smallest, median) {
   if (smallest >= 0) return { negative_count: 0, negative_unusual: false };
-  const near = `abs(d) * 100 <= ${R.NEGATIVE_NEAR_PERCENTAGE * median}`;
+  const near = median ? `abs(d) * 100 <= ${R.NEGATIVE_NEAR_PERCENTAGE * median}` : "true";
   const row = (await conn.query(`SELECT sum(n) FILTER (WHERE d < 0) AS negative,
       coalesce(sum(n) FILTER (WHERE d < 0 AND ${near}), 0) AS below,
       coalesce(sum(n) FILTER (WHERE d > 0 AND ${near}), 0) AS above,
@@ -998,8 +998,11 @@ async function keyAnalysis(conn, profiled, totalRows, distinctRows, rows, budget
 const REL_BATCH = 30;   // dependents counted per query
 const PLACEHOLDER_LIST_MAX = 1000;   // placeholders written into a query as a list
 
+// Returns { relationships, rowChecks }.
 async function relationships(conn, profiled, totalRows, distinctRows, rows, budget) {
-  if (totalRows < 2 || profiled.length < 2 || distinctRows < 2) return null;
+  if (totalRows < 2 || profiled.length < 2 || distinctRows < 2) {
+    return { relationships: null, rowChecks: { date_order: [], one_value_per: [] } };
+  }
   const considered = profiled.filter(R.canBeDependent).map((c) => c.name).slice(0, R.REL_MAX_COLUMNS);
   const index = new Map(considered.map((name, i) => [name, i]));
   const byName = new Map(profiled.map((c) => [c.name, c]));
@@ -1027,10 +1030,17 @@ async function relationships(conn, profiled, totalRows, distinctRows, rows, budg
   // a hash) keeps its text instead, so every count is exact.
   // A missing value stays NULL (DuckDB's hash(NULL) is a number, which would
   // count as one more value and send the column to text for nothing).
+  // For the row checks: w, the rows of the file this row stands for, and
+  // d0, d1, ...: the date columns (rowCheckDates).
+  const dated = await rowCheckDates(conn, profiled);
+  const weight = totalRows === distinctRows ? "1::BIGINT" : "coalesce(rw.n, 1)::BIGINT";
+  const dates = dated.map((c, i) => `, op_row_date_${i}(${trimmedOf(c.name)}) AS d${i}`).join("");
+  const repeated = totalRows === distinctRows ? ""
+    : ` LEFT JOIN (SELECT first_row, n FROM dr WHERE n > 1) rw ON rw.first_row = data.${ROW}`;
   const hashOrNull = (x) => `CASE WHEN (${x}) IS NULL THEN NULL ELSE hash(${x}) END`;
   const build = async (textFor) => conn.query(`CREATE OR REPLACE TEMP TABLE rc AS
-    SELECT data.${ROW} AS r${considered.map((name, i) => `, ${textFor.has(i) ? textOf(name) : hashOrNull(textOf(name))} AS h${i}`).join("")}
-    FROM ${rows.distinct()}`);
+    SELECT data.${ROW} AS r${considered.map((name, i) => `, ${textFor.has(i) ? textOf(name) : hashOrNull(textOf(name))} AS h${i}`).join("")}${dates}, ${weight} AS w
+    FROM ${rows.distinct()}${repeated}`);
   await build(new Set());
   const hashed = await countDistinct(conn, "rc", considered.map((_, i) => ({ value: `h${i}` })), distinctRows, budget);
   const textFor = new Set(considered.map((_, i) => i)
@@ -1131,10 +1141,100 @@ async function relationships(conn, profiled, totalRows, distinctRows, rows, budg
     return out;
   }
 
-  return R.findRelationships({
+  const found = await R.findRelationships({
     columns: profiled, rowCount: totalRows, rowsChecked: distinctRows, stages, stageCounts, copyCounts, squares, examples,
     placeholderRows: async (names) => names.map((name) => placeholderStats.get(index.get(name))?.n ?? 0),
   });
+
+  // Row checks (row_checks.py), on rc: every count is in rows of the file.
+  const number = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, Number(value ?? 0)]));
+  const one = async (sql) => number((await conn.query(sql)).toArray()[0].toJSON());
+  const at = new Map(dated.map((c, i) => [c.name, i]));
+  const withTime = (name) => byName.get(name).inferred_type === "Datetime";
+  const dayOf = (name) => (withTime(name) ? dayOfMoment(`d${at.get(name)}`) : `d${at.get(name)}`);
+  const pairRows = async (pairs) => {
+    const both = pairs.map(([a, b]) => (withTime(a) && withTime(b)
+      ? [`d${at.get(a)}`, `d${at.get(b)}`] : [dayOf(a), dayOf(b)]));
+    const row = await one(`SELECT ${both.map(([a, b], i) => `
+      (sum(w) FILTER (WHERE ${a} IS NOT NULL AND ${b} IS NOT NULL))::BIGINT AS rows${i},
+      (sum(w) FILTER (WHERE ${a} < ${b}))::BIGINT AS less${i},
+      (sum(w) FILTER (WHERE ${b} < ${a}))::BIGINT AS more${i}`).join(", ")} FROM rc`);
+    return pairs.map((_, i) => ({ rows: row[`rows${i}`], less: row[`less${i}`], more: row[`more${i}`] }));
+  };
+  const perDay = async (name) => new Map((await conn.query(`SELECT ${dayOf(name)} AS day, sum(w)::BIGINT AS n
+    FROM rc WHERE d${at.get(name)} IS NOT NULL GROUP BY 1`)).toArray()
+    .map((r) => r.toJSON()).map((r) => [Number(r.day), Number(r.n)]));
+  // Mirrors gaps_around_zero(): gaps in days, or microseconds with times.
+  const aroundZero = async (earlier, later) => {
+    const [a, b] = withTime(earlier) && withTime(later) ? [`d${at.get(earlier)}`, `d${at.get(later)}`] : [dayOf(earlier), dayOf(later)];
+    const row = await one(`WITH g AS (SELECT ${b} - ${a} AS gap, sum(w) AS n FROM rc
+        WHERE ${a} IS NOT NULL AND ${b} IS NOT NULL GROUP BY 1),
+      m AS (SELECT min(-gap) AS middle FROM (SELECT gap, sum(n) OVER (ORDER BY gap DESC) AS upto, sum(n) OVER () AS total
+        FROM g WHERE gap < 0) WHERE upto * 2 >= total)
+      SELECT coalesce(sum(n) FILTER (WHERE gap < 0 AND -gap <= middle), 0)::BIGINT AS before,
+        coalesce(sum(n) FILTER (WHERE gap > 0 AND gap <= middle), 0)::BIGINT AS after FROM g, m`);
+    return [Number(row.before), Number(row.after)];
+  };
+  // The first distinct rows, each value as a small number per column.
+  const sample = async (names) => {
+    const table = await conn.query(`SELECT w, ${names.map((name) => `h${index.get(name)}`).join(", ")}
+      FROM rc${cutoffs.length ? ` WHERE r <= ${cutoffs[0]}` : ""}`);
+    const values = new Map(names.map((name, c) => {
+      const vector = table.getChildAt(c + 1), numbers = new Map(), out = new Array(table.numRows);
+      for (let i = 0; i < out.length; i += 1) {
+        const value = vector.get(i);
+        if (value === null) { out[i] = null; continue; }
+        let number = numbers.get(value);
+        if (number === undefined) numbers.set(value, number = numbers.size);
+        out[i] = number;
+      }
+      return [name, out];
+    }));
+    return { values, weights: Array.from(table.getChildAt(0), Number), everything: !cutoffs.length };
+  };
+  const allRows = (code, name) => one(`WITH p AS (SELECT h${index.get(code)} AS a, h${index.get(name)} AS b, sum(w) AS n
+      FROM rc WHERE h${index.get(code)} IS NOT NULL AND h${index.get(name)} IS NOT NULL GROUP BY ALL),
+    c AS (SELECT sum(n) AS total, max(n) AS usual FROM p GROUP BY a)
+    SELECT sum(total)::BIGINT AS rows, sum(total - usual)::BIGINT AS other,
+      (sum(total - usual) FILTER (WHERE ${clearUsualSql("total", "usual")}))::BIGINT AS odd,
+      (SELECT max(m) FROM (SELECT sum(n) AS m FROM p GROUP BY b))::BIGINT AS top FROM c`);
+  const copied = new Set(found.copies.map((c) => c.column));
+  const rowChecks = {
+    date_order: await R.findDateOrder(dated.map((c) => c.name), pairRows, perDay, aroundZero),
+    one_value_per: await R.findOddNames({ columns: profiled, searched: considered.filter((n) => !copied.has(n)),
+      rowCount: totalRows, sample, allRows }),
+  };
+  return { relationships: found, rowChecks };
+}
+
+// The code's usual name is clear (row_checks.py): enough rows, most with it.
+const clearUsualSql = (total, usual) => `${total} >= ${R.ODD_MIN_CODE_ROWS}
+  AND ${usual} * 100 >= ${total} * ${R.ODD_USUAL_PERCENTAGE}`;
+
+// The day of a moment (microseconds since 1970), rounded down before 1970 too.
+const dayOfMoment = (x) => `((${x} + 69120000000000000) // 86400000000 - 800000)`;
+
+const TEMPORAL_FORMATS = new Map([...R.DATE_FORMATS, ...R.DATETIME_FORMATS, R.COMPACT_DATE_FORMAT]
+  .map((format) => [R.describeDateFormat(format), format]));
+const isDated = (column) => ["Date", "Datetime"].includes(column.inferred_type) && TEMPORAL_FORMATS.has(column.date_format);
+
+// A macro (name) for a trimmed value of a date column: its day since 1970,
+// or its moment in microseconds for a Datetime; NULL when missing or dummy.
+// Needs defineMacros().
+async function defineRowDate(conn, name, column) {
+  const sql = temporalPartsSql(TEMPORAL_FORMATS.get(column.date_format));
+  const day = `(${sql.days} + (${sql.secs}) // 86400)`;
+  const value = column.inferred_type === "Datetime" ? `((${sql.days} * 86400 + ${sql.secs}) * 1000000 + ${sql.micros})` : day;
+  await conn.query(`CREATE OR REPLACE TEMP MACRO ${name}(t) AS CASE WHEN t IS NULL OR t = '' THEN NULL
+    WHEN ${day} < ${DUMMY_DAYS[0]} OR ${day} IN (${DUMMY_DAYS.join(", ")}) THEN NULL ELSE ${value} END`);
+}
+
+// The date columns to compare, with a macro op_row_date_<i> for each.
+async function rowCheckDates(conn, profiled) {
+  const dated = profiled.filter(isDated).slice(0, R.ORDER_MAX_COLUMNS);
+  if (dated.length < 2) return [];
+  for (const [i, column] of dated.entries()) await defineRowDate(conn, `op_row_date_${i}`, column);
+  return dated;
 }
 
 // options.multipass: profile a large file in several passes (see
@@ -1291,15 +1391,15 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
         SELECT rowid AS r, h IN (SELECT h FROM dh WHERE n > 1) AS d FROM rh ORDER BY r`);
       await conn.query(`CREATE OR REPLACE TEMP TABLE dv AS SELECT f.r AS ${ROW}, data.*
         FROM (SELECT r, d FROM rk) f POSITIONAL JOIN ${src} data WHERE f.d`);
-      await conn.query(`CREATE OR REPLACE TEMP TABLE dr AS SELECT first_row FROM dh WHERE n = 1
-        UNION ALL SELECT min(${ROW}) FROM dv GROUP BY ${all}`);
+      await conn.query(`CREATE OR REPLACE TEMP TABLE dr AS SELECT first_row, n FROM dh WHERE n = 1
+        UNION ALL SELECT min(${ROW}), count(*) FROM dv GROUP BY ${all}`);
       await conn.query("DROP TABLE dh");
       await conn.query("DROP TABLE dv");
       // rk.k: the row is the first of its distinct row (rowSources.distinct).
       await conn.query(`CREATE OR REPLACE TEMP TABLE rk AS
         SELECT rowid AS r, rowid IN (SELECT first_row FROM dr) AS k FROM rh ORDER BY r`);
     } else {
-      await conn.query(`CREATE OR REPLACE TEMP TABLE dr AS SELECT min(rowid) AS first_row FROM data GROUP BY ${all}`);
+      await conn.query(`CREATE OR REPLACE TEMP TABLE dr AS SELECT min(rowid) AS first_row, count(*) AS n FROM data GROUP BY ${all}`);
     }
     const distinctRows = Number((await conn.query("SELECT count(*) AS n FROM dr")).toArray()[0].toJSON().n);
 
@@ -1434,6 +1534,7 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
         partial: true,
         key_analysis: null,
         relationships: null,
+        row_checks: null,
         columns: structuredClone(profiledColumns),
       });
     }
@@ -1446,7 +1547,7 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
     const keysDone = performance.now();
     pass = passes;
     report("Looking for column relationships\u2026", { step: "rows", done: columns.length, total: columns.length });
-    const relationshipResult = await relationships(conn, profiledColumns, Number(stats.total_rows), distinctRows, rows, budget);
+    const { relationships: relationshipResult, rowChecks } = await relationships(conn, profiledColumns, Number(stats.total_rows), distinctRows, rows, budget);
     const relationshipsDone = performance.now();
     const result = {
       engine: `duckdb-wasm ${VERSION}`,
@@ -1471,6 +1572,7 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
       key_analysis: keyResult,
       seconds_relationships: (relationshipsDone - keysDone) / 1000,
       relationships: relationshipResult,
+      row_checks: rowChecks,
       columns: profiledColumns,
     };
     await conn.query("DROP VIEW IF EXISTS u");
@@ -1489,7 +1591,7 @@ async function profileOnce(file, chosenDelimiter, onStatus, options) {
 const profileSql = Object.freeze({
   R, sqlString, sqlIdent, keepLeadingBom, WS, WS_CLASS, PHONE_STRIP, PHONE_SHAPE, EMAIL_SHAPE,
   otherFormatSql, isStandInSql, repeatedDigitSql, DECIMAL_VALUE, MASK_SQL, PLACEHOLDER_VALUES, DUMMY_DAYS, localToday,
-  defineMacros, inferType, temporalPartsSql,
+  defineMacros, inferType, temporalPartsSql, isDated, defineRowDate, dayOfMoment, clearUsualSql, isPlaceholderSql,
 });
 
 export { VERSION, startEngine, restartEngine, engineReady, cancel, profile as profileFile, withCsv, openSession, profileSql };

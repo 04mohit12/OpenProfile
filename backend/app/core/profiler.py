@@ -1530,10 +1530,11 @@ def is_tendency(a: dict[str, Any], b: dict[str, Any]) -> bool:
 
 
 def calculate_relationships(
-    df: pl.DataFrame, columns: list[dict[str, Any]]
+    df: pl.DataFrame, columns: list[dict[str, Any]], searched_on: list[Any] | None = None
 ) -> dict[str, Any] | None:
     """Rules are checked on distinct rows: exact duplicate rows add no
-    evidence (they are reported as duplicate rows)."""
+    evidence (they are reported as duplicate rows). searched_on: a list that
+    gets the distinct rows, their values and the columns searched."""
     if df.height < 2 or df.width < 2:
         return None
     row_count = df.height
@@ -1596,6 +1597,8 @@ def calculate_relationships(
     copied = {c["column"] for c in copies}
     searched = [n for n in considered if n not in copied]
     determinants = [n for n in searched if can_be_determinant(by_name[n], row_count)]
+    if searched_on is not None:
+        searched_on.append((distinct, values, searched))
 
     codes = values.select([pl.col(n).rank("dense").alias(n) for n in considered])
     frames = [codes.head(size) for size in sizes]
@@ -1767,6 +1770,7 @@ def _relationship_examples(values: pl.DataFrame, a: str, b: str) -> list[dict[st
 def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
     """Generate statistics and data-quality indicators per column."""
     from backend.app.core.checks import column_checks  # they use this module
+    from backend.app.core.row_checks import row_checks
     row_count = df.height
     column_count = df.width
     columns: list[dict[str, Any]] = []
@@ -1949,6 +1953,8 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
     # count as equal). Counted beyond the first copy of each row.
     distinct_row_count = df.n_unique() if row_count and column_count else 0
     duplicate_row_count = row_count - distinct_row_count
+    searched_on: list[Any] = []
+    relationships = calculate_relationships(df, columns, searched_on)
 
     return {
         "total_rows": row_count,
@@ -1959,6 +1965,7 @@ def profile_dataframe(df: pl.DataFrame) -> dict[str, Any]:
             duplicate_row_count / row_count * 100, 2
         ) if row_count else 0.0,
         "key_analysis": calculate_key_analysis(df, columns),
-        "relationships": calculate_relationships(df, columns),
+        "relationships": relationships,
+        "row_checks": row_checks(df, columns, searched_on[0] if searched_on else None),
         "columns": columns,
     }

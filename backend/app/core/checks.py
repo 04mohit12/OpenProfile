@@ -19,7 +19,8 @@ from backend.app.core import profiler as P
 NEGATIVE_MIN_ROWS = 20
 NEGATIVE_MAX_PERCENTAGE = 10
 # "Just below" and "just above" zero: within this percentage of the middle
-# value (median). Smooth: at least NEGATIVE_SMOOTH_PERCENTAGE as many below.
+# value (median); any value when the middle value is zero (a column of mostly
+# zeros). Smooth: at least NEGATIVE_SMOOTH_PERCENTAGE as many below.
 NEGATIVE_NEAR_PERCENTAGE = 10
 NEGATIVE_SMOOTH_PERCENTAGE = 25
 # Codes used for "not known". One of them must repeat and be nearly all negatives.
@@ -27,7 +28,7 @@ NEGATIVE_CODES = (-1, -9, -99, -999, -9999, -99999, -999999)
 NEGATIVE_CODE_MIN_ROWS = 3
 NEGATIVE_CODE_PERCENTAGE = 90
 NEGATIVE_USUAL_WORDS = (
-    "balance", "bal", "change", "chg", "adjustment", "adjust", "adj", "net", "profit", "loss", "pnl", "pl",
+    "balance", "bal", "change", "adjustment", "adjust", "adj", "net", "profit", "loss", "pnl", "pl",
     "margin", "variance", "var", "difference", "diff", "delta", "deviation", "growth", "return", "returns",
     "temperature", "temp", "latitude", "lat", "longitude", "lon", "lng", "long", "elevation", "altitude",
     "offset", "score", "movement", "drift", "correction", "gain", "surplus", "deficit", "position",
@@ -49,7 +50,8 @@ FORMAT_POSTAL_WORDS = ("zip", "zipcode", "pin", "pincode", "postal", "postalcode
 FORMAT_EXCLUDED_TYPES = ("Date", "Datetime", "Boolean", "Empty")
 
 # ---- dummy numbers ----------------------------------------------------------
-# One digit repeated ("9999999999"), in ID, code and contact columns. Eight or
+# One digit repeated ("9999999999") or digits counted up ("1234567890", from
+# eight digits), in ID, code and contact columns. Of one digit, eight or
 # more digits, or five or more zeros, always count. Five to seven of another
 # digit (22222) can be a real code, so they count only when they repeat far
 # more often than an average value of the column.
@@ -66,6 +68,7 @@ def _repeated(digit: str, times: str) -> str:
 DUMMY_LONG_PATTERN = (
     r"^(\+[0-9]{1,3})?[ ().-]*("
     + "|".join(_repeated(d, f"{DUMMY_SHORT_DIGITS - 1 if d == '0' else DUMMY_LONG_DIGITS - 1},") for d in "0123456789")
+    + "|(0[ ().-]*)?" + "[ ().-]*".join("12345678") + "([ ().-]*9([ ().-]*0)?)?"
     + r")[ ().-]*$"
 )
 DUMMY_SHORT_PATTERN = (
@@ -85,9 +88,10 @@ def negatives_are_usual(column_name: str) -> bool:
 def negative_unusual(column_name: str, valid: int, negative: int, just_below: int, just_above: int, code_rows: int,
                      median: float) -> bool:
     """just_below, just_above: rows within NEGATIVE_NEAR_PERCENTAGE% of the
-    median on each side of zero (zero itself in neither); code_rows: rows
+    median on each side of zero (all of them when the median is zero; zero
+    itself in neither); code_rows: rows
     with the most common of NEGATIVE_CODES."""
-    if not negative or valid < NEGATIVE_MIN_ROWS or median <= 0:
+    if not negative or valid < NEGATIVE_MIN_ROWS or median < 0 or (median == 0 and not just_above):
         return False
     if negative * 100 > valid * NEGATIVE_MAX_PERCENTAGE or negatives_are_usual(column_name):
         return False
@@ -218,7 +222,7 @@ def column_checks(values: pl.Series, column: dict[str, Any]) -> dict[str, Any]:
             number = pl.col("d")
             numbers = stripped.select(v.cast(pl.Float64, strict=False).alias("d")).filter(number.is_finite())
             median = float(numbers["d"].median())
-            near = number.abs() * 100 <= NEGATIVE_NEAR_PERCENTAGE * median
+            near = number.abs() * 100 <= NEGATIVE_NEAR_PERCENTAGE * median if median else pl.lit(True)
             row = numbers.select(
                 (number < 0).sum().alias("negative"),
                 (near & (number < 0)).sum().alias("below"),
