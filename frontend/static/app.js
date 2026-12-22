@@ -50,6 +50,8 @@ const state = {
   view: "profiling",        // the module on screen: "profiling" or "pair-review"
 };
 
+let pairReview = null;      // the Pair review screen (pair-review.js), once the page is ready
+
 // Load the server's upload limits so oversized files are refused in the
 // browser, before any data is sent. The server still checks every upload.
 async function loadUploadLimits() {
@@ -553,6 +555,7 @@ function applyPageCopy(view) {
 
 // Show one module. The open profile and its tab stay as they are.
 function navigateTo(view) {
+  if (view !== "pair-review" && pairReview) pairReview.leave();
   state.view = view;
   document.querySelectorAll(".nav-item").forEach((button) => {
     const on = button.dataset.view === view;
@@ -3649,6 +3652,25 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".nav-item").forEach(button => {
     button.addEventListener("click", () => navigateTo(button.dataset.view));
   });
+
+  if (window.OpenProfilePairReview) {
+    let storage = null;
+    try {
+      storage = window.localStorage;
+    } catch {
+      // Blocked storage: the label layout is not remembered.
+    }
+    pairReview = window.OpenProfilePairReview.mount({
+      document,
+      window,
+      root: $("pairReviewView"),
+      reader: window.OpenProfilePairFile,
+      rules: window.OpenProfilePairRules,
+      storage,
+      isActive: () => state.view === "pair-review" && $("loginScreen").classList.contains("hidden"),
+      toggleTheme: () => themeToggle.click(),
+    });
+  }
 
   $("headerUploadButton").addEventListener("click", showUpload);
   $("newFileButton").addEventListener("click", resetWorkspace);
