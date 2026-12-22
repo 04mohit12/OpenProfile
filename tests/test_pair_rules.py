@@ -1,0 +1,305 @@
+"""Pair review, step 2: how two values of a pair are compared.
+
+Every row of section 4 of docs/design-pair-review.md is a case here: the results,
+each placeholder, each kind of word pairing, and each title, tag, relation,
+variant and optional word. Every case also runs with the members swapped.
+All cases go through Node in one call. All names and numbers are made up.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE = ROOT / "frontend" / "static" / "pair-rules.js"
+READER = ROOT / "frontend" / "static" / "pair-file.js"
+FIXTURES = ROOT / "tests" / "fixtures"
+NODE = shutil.which("node")
+pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+
+TITLES = ["MR", "MRS", "MS", "SMT", "SHRI", "SH", "KUMARI", "DR"]
+TAGS = ["STAFF", "STF", "HUF", "CODE"]
+RELATIONS = ["S/O", "D/O", "W/O", "C/O"]
+VARIANTS = [["MOHD", "MD", "MOHAMMAD", "MOHAMMED", "MUHAMMAD"], ["GH", "GHULAM"], ["SK", "SHAIKH", "SHEIKH"],
+            ["BHAT", "BHATT", "BUTT"], ["KR", "KUMAR"]]
+OPTIONAL = ["DEVI", "KUMARI"]
+PLACEHOLDERS = {
+    "dob": ["1900-01-01", "1901-01-01", "9999-12-31"], "postal": ["000000", "999999", "111111"],
+    "gender": ["0", "U", "UNKNOWN", "NA"], "phone": ["0000000000", "9999999999", "1234567890"],
+    "any": ["NA", "N/A", "NULL", "NONE", "UNKNOWN", "-", "."],
+}
+REAL = {"dob": "1988-04-12", "postal": "500001", "gender": "F", "phone": "9876543210", "name": "ASHA RAO",
+        "pan": "ABCDE1234F", "passport": "K1234567", "email": "a@example.com", "address": "12 LAKE ROAD", "place": "PUNE", "other": "X"}
+
+
+def node(body: str, *args):
+    """Runs `body` with R = the rules, F = the reader and args = the arguments."""
+    script = """
+const fs = require("fs"), R = require(process.argv[1]), F = require(process.argv[2]);
+const args = JSON.parse(fs.readFileSync(0, "utf8"));
+process.stdout.write(JSON.stringify((() => { BODY })()));
+""".replace("BODY", body)
+    done = subprocess.run([NODE, "-e", script, str(MODULE), str(READER)], input=json.dumps(args).encode(), capture_output=True, timeout=60)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")[-1500:]
+    return json.loads(done.stdout)
+
+
+# (role, member 1, member 2, result, note or None when the note does not matter)
+CASES = [
+    # exact match
+    ("name", "ASHA RAO", "asha  rao ", "exact", ""),
+    ("name", "RAVI NAIR STAFF", "RAVI NAIR STAFF", "exact", ""),
+    ("name", "RAVI NAIR S/O MOHAN", "RAVI NAIR S/O MOHAN", "exact", ""),
+    ("pan", "ABCDE1234F", "abcde1234f", "exact", ""),
+    ("passport", "K1234567", "K1234567", "exact", ""),
+    ("dob", "1988-04-12", "1988-04-12", "exact", ""),
+    ("gender", "F", "f", "exact", ""),
+    ("phone", "9876543210", "9876543210", "exact", ""),
+    ("phone", 9876543210, "9876543210", "exact", ""),
+    ("postal", "500001", 500001, "exact", ""),
+    ("email", "A@example.com", "a@example.com", "exact", ""),
+    ("address", "12 LAKE ROAD", "12 Lake Road", "exact", ""),
+    ("other", "X", "X", "exact", ""),
+    # similar
+    ("phone", "+91 98765 43210", "9876543210", "similar", "same last 10 digits"),
+    ("phone", "09876543210", "9876543210", "similar", "same last 10 digits"),
+    ("dob", "1988-04-12", "1988-12-04", "similar", "day and month swapped"),
+    ("dob", "1988-04-12", "1988-04-12 00:00:00", "similar", "same date, written differently"),
+    ("dob", "1988-04-12", "12/04/1988", "similar", "same date, written differently"),
+    ("dob", "1988-04-12", "19880412", "similar", "same date, written differently"),
+    ("address", "12 LAKE ROAD NORTH END", "12 LAKE ROAD", "similar", "3 words shared"),        # 3 of 5 = 60%
+    # conflict
+    ("pan", "ABCDE1234F", "ABCDE1235F", "conflict", None),
+    ("passport", "K1234567", "K1234568", "conflict", None),
+    ("dob", "1988-04-12", "1988-04-13", "conflict", None),
+    ("dob", "1988-04-12", "1989-12-04", "conflict", None),
+    ("gender", "M", "F", "conflict", None),
+    # different, not a conflict
+    ("name", "ASHA RAO", "MEENA PILLAI", "different", "different first name"),
+    ("name", "ASHA RAO", "ASHA PILLAI", "different", "different name"),
+    ("phone", "9876543210", "9876543211", "different", None),
+    ("email", "a@example.com", "b@example.com", "different", None),
+    ("address", "12 LAKE ROAD", "98 HILL STREET", "different", None),
+    ("address", "12 LAKE ROAD NORTH", "12 LAKE STREET SOUTH", "different", None),                # 2 of 4 = 50%
+    ("postal", "500001", "500002", "different", None),
+    ("place", "PUNE", "MUMBAI", "different", None),
+    # not evidence
+    ("name", "", "", "none", "both blank"),
+    ("name", "ASHA", None, "none", "only member 1 has it"),
+    ("name", "  ", "ASHA", "none", "only member 2 has it"),
+    ("pan", "ABCDE1234", "ABCDE1234", "none", "not a valid PAN"),
+    ("pan", "ABCDE1234F", "ABCDE12345", "none", "not a valid PAN"),
+    ("passport", "1234567", "K1234567", "none", "not a valid passport"),
+    ("phone", "12345", "12345", "none", "not a valid mobile"),
+    ("phone", "5876543210", "5876543210", "none", "not a valid mobile"),
+    ("dob", "1988-02-31", "1988-02-31", "none", "not a valid date"),
+    ("dob", "SOON", "1988-04-12", "none", "not a valid date"),
+    ("dob", "1900-01-01 00:00:00", "1988-04-12", "none", "placeholder in member 1"),
+    ("dob", "01/01/1900", "1988-04-12", "none", "placeholder in member 1"),
+    ("postal", 0, "500001", "none", "placeholder in member 1"),                                  # 000000 stored as a number
+    ("gender", 0, 0, "none", "placeholder"),
+    ("phone", "+91 9999999999", "9999999999", "none", "placeholder"),
+    ("name", "SMT", "SMT ASHA", "none", "no name words"),
+    ("name", "S/O MOHAN", "S/O RAVI", "none", "no name words"),
+]
+# names: member 1, member 2, result, note
+NAMES = [
+    ("RAVI KUMAR NAIR", "NAIR RAVI KUMAR", "similar", "word order differs"),
+    ("RAVI SURESH", "RAVI SURESHA", "similar", "spelling differs"),
+    ("RAVI SURESH", "RAVI SUREXHA", "different", "different name"),                              # two letters
+    ("RAVI RAJU", "RAVI RAJA", "different", "different name"),                                   # under 5 letters
+    ("R K NAIR", "RAVI KRISHNA NAIR", "similar", "initials match"),
+    ("R NAIR", "RAVI NAIR", "similar", "initials match"),
+    ("R", "RAVI", "different", "different name"),                                                # one initial is too little
+    ("RAVI NAIR", "RAVI KRISHNA NAIR", "similar", "one name is shorter"),
+    ("RAVI", "RAVI NAIR", "different", "different name"),
+    ("MOHD", "MOHAMMED", "similar", "spelling variant"),
+    ("MOHD SURESH K", "MOHAMMED SURESHA KHAN", "similar", "spelling variant, initials match"),
+    ("RAVI NAIR STAFF", "NAIR RAVI", "similar", "word order differs; STAFF left out"),
+    ("RAVI NAIR STAFF", "RAVI NAIR STF", "similar", "STAFF, STF left out"),
+    ("RAVI NAIR CODE 1234", "RAVI NAIR", "similar", "CODE 1234 left out"),
+    ("RAVI NAIR CODE", "RAVI NAIR", "similar", "CODE left out"),
+    ("RAVI NAIR 1234", "RAVI NAIR", "similar", "one name is shorter"),                           # a number alone is a word
+    ("MR. RAVI NAIR", "RAVI NAIR", "exact", ""),
+    ("RAVI NAIR S/O MOHAN", "RAVI NAIR S/O SURESH", "similar", "S/O part left out"),
+    ("RAVI NAIR S/O MOHAN D/O X", "RAVI NAIR", "similar", "S/O part left out"),
+    ("RAVI NAIR S / O MOHAN", "RAVI NAIR", "similar", "S/O part left out"),
+    ("RAVI NAIR S/O. MOHAN", "RAVI NAIR", "similar", "S/O part left out"),
+    ("RAVI NAIR S/OMOHAN", "RAVI NAIR", "similar", "S/O part left out"),                         # no space after it
+    ("RAVI STAFF S/O MOHAN HUF", "RAVI", "similar", "STAFF, S/O part left out"),
+    ("DEVI PRASAD", "PRASAD", "different", None),                                                # a first name, not optional
+    ("ANITA DEVI", "ANITA SHARMA", "different", "different name"),
+    ("ANITA DEVI", "ANITA DEVI SHARMA", "different", "different name"),                           # an optional word is not a second shared name
+    ("ANITA DEVI", "ANITA KUMARI", "similar", "DEVI, KUMARI optional"),
+    ("ANITA DEVI SHARMA", "ANITA SHARMA", "similar", "DEVI optional"),
+    ("ANITA DEVI", "DEVI ANITA", "similar", "word order differs"),
+    ("ANITA DEVI", "SUNITA DEVI", "different", "different first name"),
+    ("KUMARI ANITA", "ANITA", "exact", ""),                                                      # a title at the front
+    ("SMT KUMARI ANITA", "ANITA", "exact", ""),
+    ("KUMARI", "KUMARI", "exact", ""),                                                           # nothing else to go by
+    ("ANITA KUMARI", "ANITA KUMAR", "different", "different name"),                              # not a misspelling
+    ("\u0906\u0936\u093e \u0930\u093e\u0935", "\u0906\u0936\u093e \u0930\u093e\u0935", "exact", ""),
+    ("\u0906\u0936\u093e \u0930\u093e\u0935", "\u0930\u093e\u0935 \u0906\u0936\u093e", "similar", "word order differs"),
+]
+CASES += [("name", *c) for c in NAMES]
+CASES += [("name", f"{t} RAVI NAIR", "RAVI NAIR", "exact", "") for t in TITLES]
+CASES += [("name", f"RAVI NAIR {t}", "RAVI NAIR", "similar", f"{t} left out") for t in TAGS]
+CASES += [("name", f"RAVI NAIR {r} MOHAN LAL", "RAVI NAIR", "similar", f"{r} part left out") for r in RELATIONS]
+CASES += [("name", f"ANITA {w}", "ANITA", "similar", f"{w} optional") for w in OPTIONAL]
+CASES += [("name", f"RAVI {a} NAIR", f"RAVI {b} NAIR", "similar", "spelling variant")
+          for row in VARIANTS for i, a in enumerate(row) for b in row[i + 1:]]
+CASES += [("name", f"RAVI {row[0]} NAIR", f"RAVI {other[0]} NAIR", "different", "different name")
+          for i, row in enumerate(VARIANTS) for other in VARIANTS[i + 1:]]
+for kind, values in PLACEHOLDERS.items():
+    for value in values:
+        for role in (REAL if kind == "any" else [kind]):
+            CASES += [(role, value, REAL[role], "none", "placeholder in member 1"), (role, value, value, "none", "placeholder")]
+IDS = [f"{i}-{c[0]}-{c[1]}-{c[2]}".encode("ascii", "replace").decode() for i, c in enumerate(CASES)]
+
+
+@pytest.fixture(scope="module")
+def results():
+    return node("return args[0].map(([role, x, y]) => [R.compareValues(role, x, y), R.compareValues(role, y, x)]);",
+                [c[:3] for c in CASES])
+
+
+@pytest.mark.parametrize("i", range(len(CASES)), ids=IDS)
+def test_compare(results, i):
+    _, _, _, state, note = CASES[i]
+    got, swapped = results[i]
+    assert got["state"] == swapped["state"] == state
+    if note is not None:
+        assert got["note"] == note
+    numbers = {"member 1": "member 2", "member 2": "member 1"}
+    for old, new in numbers.items():
+        if old in got["note"]:
+            assert swapped["note"] == got["note"].replace(old, new)
+            return
+    words = lambda text: sorted(re.sub(" left out| optional|[;,]", "", text).split())
+    assert words(swapped["note"]) == words(got["note"])          # the words can come in another order
+
+
+def test_the_lists_are_named_constants_with_the_agreed_values():
+    got = node("return [R.NAME_RULES, R.PLACEHOLDERS];")
+    assert got[0] == {"titles": TITLES, "tags": TAGS, "relations": RELATIONS, "variants": VARIANTS, "optional": OPTIONAL}
+    assert got[1] == PLACEHOLDERS
+
+
+def test_the_lists_can_be_edited_in_one_place():
+    got = node("""
+const before = R.compareValues("name", "LAXMI RAO", "LAKSHMI RAO").state;
+R.NAME_RULES.variants.push(["LAXMI", "LAKSHMI"]);
+R.NAME_RULES.titles.push("PROF");
+return [before, R.compareValues("name", "LAXMI RAO", "LAKSHMI RAO").state, R.compareValues("name", "PROF RAVI NAIR", "RAVI NAIR").state];
+""")
+    assert got == ["different", "similar", "exact"]
+
+
+@pytest.mark.parametrize("x, y, huf, fits, first", [
+    ("RAVI NAIR HUF", "RAVI NAIR", True, True, False),
+    ("RAVI NAIR HUF", "RAVI NAIR HUF", False, True, False),
+    ("RAVI NAIR HUF", "NAIR RAVI HUF", False, True, False),
+    ("ASHA RAO", "MEENA RAO", False, False, True),
+    ("ASHA RAO", "ASHA NAIR", False, False, False),
+    ("RAO ASHA", "ASHA NAIR", False, False, False),
+])
+def test_name_facts_used_by_the_suggestions(x, y, huf, fits, first):
+    for a, b in ((x, y), (y, x)):
+        got = node("return R.compareValues('name', args[0], args[1]);", a, b)
+        assert (got["huf"], got["fits"], got["firstDiffers"]) == (huf, fits, first)
+
+
+def test_pairings_say_which_word_went_with_which():
+    got = node("return R.compareValues('name', args[0], args[1]).align;", "MOHD R SURESH DEVI NAIR", "MOHAMMED RAVI SURESHA")
+    assert got == [["MOHD", "MOHAMMED", "variant"], ["R", "RAVI", "initial"], ["SURESH", "SURESHA", "spelling"],
+                   ["DEVI", "", "optional"], ["NAIR", "", "only"]]
+
+
+def test_random_names_give_the_same_result_with_the_members_swapped():
+    got = node("""
+const words = ["R", "K", "RAVI", "KUMAR", "KR", "KUMARI", "DEVI", "MOHD", "MD", "SURESH", "SURESHA", "SURASH", "S", "STAFF", "HUF", "SMT", "S/O", "BHAT", "BUTT"];
+let seed = 7; const next = (n) => (seed = (seed * 48271) % 2147483647) % n;
+const name = () => Array.from({ length: 1 + next(5) }, () => words[next(words.length)]).join(" ");
+const bad = [], states = {};
+for (let i = 0; i < 40000; i++) {
+  const x = name(), y = name(), a = R.compareValues("name", x, y), b = R.compareValues("name", y, x);
+  states[a.state] = (states[a.state] || 0) + 1;
+  const pairs = (r, s) => (r.align || []).map((p) => [p[s], p[1 - s], p[2]].join(">")).sort().join();
+  if (a.state !== b.state || a.fits !== b.fits || a.huf !== b.huf || !!a.firstDiffers !== !!b.firstDiffers || pairs(a, 0) !== pairs(b, 1)) bad.push([x, y]);
+}
+return [bad.slice(0, 5), states];
+""")
+    assert got[0] == []
+    assert set(got[1]) == {"exact", "similar", "different", "none"}
+
+
+@pytest.mark.parametrize("column, role", [
+    ("PERNAME|onmFirst", "name"), ("PAN|idNumber", "pan"), ("PASSPORT|idNumber", "passport"), ("DOB|dateVal", "dob"),
+    ("GENDER|attrVal", "gender"), ("PERPHONE|phNumber", "phone"), ("EMAIL|address", "email"), ("PERADDRESS|postalcode", "postal"),
+    ("PERADDRESS|address1", "address"), ("PERADDRESS|city", "place"), ("PERADDRESS|district", "place"),
+    ("PERADDRESS|subdistrict", "place"), ("PERADDRESS|cityName", "place"), ("SOMETHING|else", "other"), ("COMPANY|idNumber", "other"),
+])
+def test_role_comes_from_the_column_name(column, role):
+    assert node("return R.roleOf(args[0]);", column) == role
+
+
+def test_compare_pair_reads_a_file_from_the_reader():
+    got = node("""
+const file = F.open(new Uint8Array(fs.readFileSync(args[0]))), names = file.attributes.map((a) => a.name);
+return file.pairs.map((p) => R.comparePair(names, p).map((r) => [r.column, r.role, r.state]));
+""", str(FIXTURES / "pair_review_batch_b.xls"))
+    assert len(got) > 50 and {len(rows) for rows in got} == {len(got[0])}
+    assert {r[2] for rows in got for r in rows} == {"exact", "similar", "conflict", "different", "none"}
+
+
+# ---------------------------------------------------------------- difference marks
+
+# role, member 1, member 2, marked text of each side (the marked parts, in order)
+MARKS = [
+    ("pan", "ABCDE1234F", "ABCDE1235F", ["4"], ["5"]),
+    ("dob", "1988-04-12", "1988-04-13", ["2"], ["3"]),
+    ("phone", "+91 9876543210", "9876543210", ["+91 "], []),
+    ("name", "MOHD NAIR", "MOHAMMED NAIR", [], ["AMME"]),
+    ("name", "R NAIR", "RAVI NAIR", [], ["AVI"]),
+    ("name", "RAVI NAIR", "RAVI KRISHNA NAIR", [], ["KRISHNA"]),
+    ("name", "RAVI NAIR S/O MOHAN", "NAIR RAVI", [], []),
+    ("pan", "ABCDE1234F", "ZYXWV9876K", [], []),                   # nothing in common: no marks
+    ("name", "ASHA RAO", "ASHA RAO", [], []),
+    ("dob", "1900-01-01", "1988-04-12", [], []),                   # not evidence: no marks
+    ("pan", None, "ABCDE1234F", [], []),
+]
+
+
+def test_marks_show_what_differs_and_keep_every_character():
+    got = node("return args[0].map(([role, x, y]) => R.differenceMarks(R.compareValues(role, x, y), role, x, y));", [m[:3] for m in MARKS])
+    for (role, x, y, one, two), sides in zip(MARKS, got):
+        for value, wanted, parts in zip((x, y), (one, two), sides):
+            assert "".join(p[0] for p in parts) == ("" if value is None else str(value))
+            assert [p[0] for p in parts if p[1]] == wanted, (role, x, y)
+
+
+def test_marks_never_change_a_value_of_a_file():
+    got = node("""
+let checked = 0;
+for (const name of args) {
+  const file = F.open(new Uint8Array(fs.readFileSync(name))), names = file.attributes.map((a) => a.name);
+  for (const p of file.pairs) R.comparePair(names, p).forEach((r, i) => {
+    const v = p.members.map((m) => (m.values[i] == null ? "" : String(m.values[i])));
+    R.differenceMarks(r, r.role, v[0], v[1]).forEach((parts, k) => { checked++; if (parts.map((q) => q[0]).join("") !== v[k]) throw new Error("changed " + p.number); });
+  });
+}
+return checked;
+""", *[str(FIXTURES / f) for f in ("pair_review_batch_a.xls", "pair_review_batch_b.xls")])
+    assert got > 1000
+
+
+def test_module_is_ascii_and_uses_no_storage_or_network():
+    source = MODULE.read_bytes()
+    assert source.isascii()
+    for word in (b"localStorage", b"sessionStorage", b"indexedDB", b"fetch(", b"XMLHttpRequest", b"sendBeacon", b"console."):
+        assert word not in source

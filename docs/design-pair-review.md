@@ -216,6 +216,15 @@ const NAME_RULES = {           // the one place to edit: add a word or a row
 - These are your lists of 2026-12-23. The earlier rows from general knowledge are gone, so LAXMI and LAKSHMI now count as different first names. **Different first names lead to No** (section 5, rule 6), so a missing row can cause a wrong No suggestion. Add rows as you find them.
 - The list is shown on screen under "How pairs are compared". It is not learned from files.
 
+### Details settled while building step 2
+- **Dates** are read as `YYYY-MM-DD` (also with a time), `YYYYMMDD` and `DD/MM/YYYY`, day before month. The same date in two forms is Similar, "same date, written differently". An impossible date is "not a valid date" and not evidence.
+- **Two different valid birth dates** are a conflict with the note "both valid".
+- **Placeholders** are recognised in these forms too, and a postal code 000000 stored as the number 0 is also a placeholder.
+- **Relation markers** also count when glued to the next word (S/OMOHAN). All text after the marker is left out, so a HUF written there is not seen.
+- **Names in other scripts** are compared letter by letter. They are never dropped.
+- **"Words shared"** applies to address columns only, and counts repeated words.
+- **Column roles:** city, district and state are checked before name, so a column such as "city name" is compared as a place.
+
 ## 5. Suggestions
 The first rule that applies decides. Reasons are plain words and contain no values.
 
@@ -316,6 +325,8 @@ No new library in the app, no backend change. The profiling engines are not touc
 
 ## 10. Build steps
 Each step is one commit, with failing tests first. Before step 1, two small commits: the GitHub Actions trigger and the sidebar.
+
+Built so far: steps 1 and 2.
 
 | Step | Content | Main tests |
 |---|---|---|

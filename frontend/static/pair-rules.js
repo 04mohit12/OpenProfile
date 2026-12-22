@@ -1,0 +1,294 @@
+/*
+ * Pair review: compares the two members of a pair, value by value.
+ *
+ * Results: exact, similar, conflict, different, none (= not evidence).
+ * The rules are section 4 of docs/design-pair-review.md. All word lists and
+ * placeholder values are the constants below; edit them here only.
+ *
+ * Swapping the two members gives the same result. Values are only read.
+ * Runs in the browser and in Node. No storage, no network.
+ */
+(function (root) {
+  "use strict";
+
+  // Values that look filled in but say nothing. Two equal placeholders are still not evidence.
+  const PLACEHOLDERS = {
+    dob: ["1900-01-01", "1901-01-01", "9999-12-31"],
+    postal: ["000000", "999999", "111111"],
+    gender: ["0", "U", "UNKNOWN", "NA"],
+    phone: ["0000000000", "9999999999", "1234567890"],
+    any: ["NA", "N/A", "NULL", "NONE", "UNKNOWN", "-", "."]
+  };
+
+  // The name word lists. Add a word or a row; nothing else has to change.
+  const NAME_RULES = {
+    titles: ["MR", "MRS", "MS", "SMT", "SHRI", "SH", "KUMARI", "DR"],   // left out; KUMARI only at the front of a name
+    tags: ["STAFF", "STF", "HUF", "CODE"],                              // left out and noted; CODE also takes the number after it
+    relations: ["S/O", "D/O", "W/O", "C/O"],                            // left out together with all the text after them
+    variants: [                                                         // each row is one name
+      ["MOHD", "MD", "MOHAMMAD", "MOHAMMED", "MUHAMMAD"],
+      ["GH", "GHULAM"],
+      ["SK", "SHAIKH", "SHEIKH"],
+      ["BHAT", "BHATT", "BUTT"],
+      ["KR", "KUMAR"]
+    ],
+    optional: ["DEVI", "KUMARI"]                                        // may be missing on one side, unless it is the first word
+  };
+
+  // What a column holds, from its SEGMENT|field name. The first match counts.
+  const ROLE_WORDS = [
+    ["place", /CITY|DISTRICT|STATE/], ["name", /NAME/], ["pan", /\bPAN\b|PANNO/], ["passport", /PASSPORT/],
+    ["dob", /DOB|BIRTH/], ["gender", /GENDER|SEX/], ["phone", /PHONE|MOBILE|PHNUMBER/], ["email", /EMAIL/],
+    ["postal", /POSTAL|ZIP|PINCODE/], ["address", /ADDRESS\d|ADDRLINE/]
+  ];
+  const VALID = { pan: /^[A-Z]{5}[0-9]{4}[A-Z]$/, passport: /^[A-Z][0-9]{7}$/, phone: /^[6-9][0-9]{9}$/ };
+  const SPELLING_MIN_LETTERS = 5;     // shorter words must be equal: RAJU and RAJA are two names
+  const ADDRESS_MIN_SHARED = 0.6;     // part of the words that must be the same
+  const MARK_MIN_SHARED = 0.5;        // mark characters only when at least half of them agree
+  const NOT_WORD = /[^\p{L}\p{M}\p{N}]+/u;
+
+  function roleOf(column) {
+    const found = ROLE_WORDS.find((r) => r[1].test(String(column).toUpperCase()));
+    return found ? found[0] : "other";
+  }
+
+  const clean = (v) => String(v == null ? "" : v).trim().replace(/\s+/g, " ").toUpperCase();
+  const wordsOf = (text) => text.split(NOT_WORD).filter(Boolean);
+  const lastTen = (text) => text.replace(/\D/g, "").slice(-10);
+
+  // YYYY-MM-DD, or null when it is not a real date. Day comes before month in 12/04/1988.
+  function isoDate(text) {
+    const t = text.replace(/[ T]\d{1,2}:\d{2}.*$/, "");
+    let m = /^(\d{4})([-\/.]?)(\d{2})\2(\d{2})$/.exec(t), y, mo, d;
+    if (m) [y, mo, d] = [m[1], m[3], m[4]];
+    else if ((m = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/.exec(t))) [y, mo, d] = [m[3], m[2].padStart(2, "0"), m[1].padStart(2, "0")];
+    else return null;
+    const days = [31, +y % 4 === 0 && (+y % 100 !== 0 || +y % 400 === 0) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][+mo - 1];
+    return days && +d >= 1 && +d <= days ? [y, mo, d].join("-") : null;
+  }
+
+  function isPlaceholder(role, text) {
+    let v = text;
+    if (role === "phone") v = lastTen(text);
+    else if (role === "dob") v = isoDate(text) || text;
+    else if (role === "postal" && /^\d+$/.test(text)) v = text.padStart(6, "0");      // 000000 kept as the number 0
+    return (PLACEHOLDERS[role] || []).includes(v) || PLACEHOLDERS.any.includes(text);
+  }
+
+  // ---------------------------------------------------------------- names
+
+  // The words of a name that count, and what was left out.
+  function nameParts(value) {
+    let text = clean(value), cut = -1, relation = "";
+    for (const r of NAME_RULES.relations) {                                          // also S / O and S/O.
+      const at = text.search(new RegExp("(?<![\\p{L}\\p{N}])" + r.split("/").join("\\s*/\\s*"), "u"));
+      if (at >= 0 && (cut < 0 || at < cut)) { cut = at; relation = r; }
+    }
+    if (cut >= 0) text = text.slice(0, cut);
+    const all = wordsOf(text), words = [], tags = [];
+    for (let i = 0; i < all.length; i++) {
+      let w = all[i];
+      if (NAME_RULES.tags.includes(w)) {
+        if (w === "CODE" && /^\d+$/.test(all[i + 1] || "")) w += " " + all[++i];
+        tags.push(w);
+        continue;
+      }
+      // A word in both lists (KUMARI) is a title only in front of the name.
+      const keep = NAME_RULES.optional.includes(w) && (words.length > 0 || i === all.length - 1);
+      if (keep || !NAME_RULES.titles.includes(w)) words.push(w);
+    }
+    if (relation) tags.push(relation + " part");
+    return { words, tags };
+  }
+
+  // One letter changed, added or missing.
+  function oneSlip(a, b) {
+    if (Math.min(a.length, b.length) < SPELLING_MIN_LETTERS || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0, j = 0, slips = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++slips > 1) return false;
+      if (a.length >= b.length) i++;
+      if (b.length >= a.length) j++;
+    }
+    return slips + (a.length - i) + (b.length - j) <= 1;
+  }
+
+  const optionalWord = (w) => NAME_RULES.optional.includes(w);
+  // In DEVI PRASAD, DEVI is the first name and counts.
+  const isOptional = (w, position) => position > 0 && optionalWord(w);
+
+  const WORD_KINDS = [                                                                // strongest first
+    ["same", (a, b) => a === b],
+    ["variant", (a, b) => a !== b && NAME_RULES.variants.some((row) => row.includes(a) && row.includes(b))],
+    ["spelling", (a, b) => !optionalWord(a) && !optionalWord(b) && oneSlip(a, b)],
+    ["initial", (a, b) => a.length !== b.length && (a.length === 1 || b.length === 1) && a[0] === b[0]]
+  ];
+  const wordFits = (a, b) => WORD_KINDS.some((k) => k[1](a, b));
+
+  // Pairs up the words: [word 1, word 2, kind]. A word without a partner has "" on the other side.
+  // Pairs nearest to the front are tried first, and ties are settled without looking at the side.
+  function alignNames(a, b) {
+    const got = a.map(() => null), free = b.map(() => true);
+    for (const [kind, fits] of WORD_KINDS) {
+      const pairs = [];
+      a.forEach((w, i) => b.forEach((v, j) => { if (!got[i] && free[j] && fits(w, v)) pairs.push([i, j]); }));
+      pairs.sort((p, q) => (p[0] + p[1]) - (q[0] + q[1]) || Math.abs(p[0] - p[1]) - Math.abs(q[0] - q[1]) || p[0] - q[0]);
+      for (const [i, j] of pairs) if (!got[i] && free[j]) { got[i] = [a[i], b[j], kind]; free[j] = false; }
+    }
+    if (!got[0] && free[0]) { got[0] = [a[0], b[0], "different"]; free[0] = false; }
+    const alone = (w, i) => (isOptional(w, i) ? "optional" : "only");
+    return got.map((g, i) => g || [a[i], "", alone(a[i], i)])
+      .concat(b.map((w, j) => (free[j] ? ["", w, alone(w, j)] : null)).filter(Boolean));
+  }
+
+  function compareNames(x, y) {
+    const a = nameParts(x), b = nameParts(y), same = x === y;
+    const tags = [...new Set(a.tags.concat(b.tags))];
+    const huf = a.tags.includes("HUF") !== b.tags.includes("HUF");
+    const left = tags.length && !same ? tags.join(", ") + " left out" : "";
+    if (!a.words.length || !b.words.length) return { state: "none", note: "no name words", huf };
+
+    const align = alignNames(a.words, b.words);
+    const has = (kind) => align.some((w) => w[2] === kind);
+    if (a.words.join(" ") === b.words.join(" ")) return { state: left ? "similar" : "exact", note: left, huf, fits: true, align, tags };
+
+    const core = (words) => words.filter((w, i) => !isOptional(w, i)).length;
+    const shorter = Math.min(core(a.words), core(b.words));
+    const hits = align.filter((w) => !["only", "optional", "different"].includes(w[2])).length;
+    const nothingLeft = !has("only") && (has("same") || has("variant"));              // ANITA DEVI and ANITA
+    const enough = hits >= 2 && hits >= shorter && (shorter > 1 || !has("only"));
+    if (!has("different") && (enough || nothingLeft)) {
+      const optional = align.filter((w) => w[2] === "optional").map((w) => w[0] || w[1]);
+      const notes = [has("variant") && "spelling variant", has("initial") && "initials match", has("spelling") && "spelling differs",
+        has("only") && "one name is shorter", optional.length && optional.join(", ") + " optional"].filter(Boolean);
+      return { state: "similar", note: [notes.slice(0, 2).join(", ") || "word order differs", left].filter(Boolean).join("; "), huf, fits: true, align, tags };
+    }
+    const [p, q] = [a.words[0], b.words[0]];
+    const firstDiffers = !wordFits(p, q) && !b.words.includes(p) && !a.words.includes(q);
+    return { state: "different", note: firstDiffers ? "different first name" : "different name", huf, firstDiffers, align, tags };
+  }
+
+  // ---------------------------------------------------------------- any value
+
+  function sharedWords(a, b) {
+    const left = b.slice();
+    return a.filter((w) => { const at = left.indexOf(w); if (at >= 0) left.splice(at, 1); return at >= 0; }).length;
+  }
+
+  function judge(role, a, b) {
+    const is = (state, note) => ({ state, note: note || "" });
+    if (!a && !b) return is("none", "both blank");
+    if (!a || !b) return is("none", "only member " + (a ? 1 : 2) + " has it");
+    const pa = isPlaceholder(role, a), pb = isPlaceholder(role, b);
+    if (pa || pb) return is("none", pa && pb ? "placeholder" : "placeholder in member " + (pa ? 1 : 2));
+    if (role === "name") return compareNames(a, b);
+    if (role === "pan" || role === "passport") {
+      const x = a.replace(/[^A-Z0-9]/g, ""), y = b.replace(/[^A-Z0-9]/g, "");
+      if (!VALID[role].test(x) || !VALID[role].test(y)) return is("none", "not a valid " + (role === "pan" ? "PAN" : "passport"));
+      return x === y ? is("exact") : is("conflict", "both valid");
+    }
+    if (role === "phone") {
+      const x = lastTen(a), y = lastTen(b);
+      if (!VALID.phone.test(x) || !VALID.phone.test(y)) return is("none", "not a valid mobile");
+      if (x !== y) return is("different");
+      return a === b ? is("exact") : is("similar", "same last 10 digits");
+    }
+    if (role === "dob") {
+      const x = isoDate(a), y = isoDate(b);
+      if (!x || !y) return is("none", "not a valid date");
+      if (x === y) return a === b ? is("exact") : is("similar", "same date, written differently");
+      const [p, q] = [x.split("-"), y.split("-")];
+      return p[0] === q[0] && p[1] === q[2] && p[2] === q[1] ? is("similar", "day and month swapped") : is("conflict", "both valid");
+    }
+    if (a === b) return is("exact");
+    if (role === "gender") return is("conflict");
+    if (role === "address") {
+      const x = wordsOf(a), y = wordsOf(b), n = sharedWords(x, y);
+      if (n && n / Math.max(x.length, y.length) >= ADDRESS_MIN_SHARED) return is("similar", n + " words shared");
+    }
+    return is("different");
+  }
+
+  // { state, note } and, for names, huf (on one side only), fits, firstDiffers, align and tags.
+  function compareValues(role, x, y) {
+    return Object.assign({ huf: false, fits: false, firstDiffers: false }, judge(role, clean(x), clean(y)));
+  }
+
+  // One result for each attribute column. `columns` are the names, `pair` comes from the reader.
+  function comparePair(columns, pair) {
+    const [one, two] = pair.members;
+    return columns.map((column, i) => {
+      const role = roleOf(column);
+      return Object.assign({ column, role }, compareValues(role, one.values[i], two.values[i]));
+    });
+  }
+
+  // ---------------------------------------------------------------- difference marks
+
+  const upper = (text) => text.split("").map((c) => c.toUpperCase());
+
+  // Longest common run of characters, in order. Gives the characters to keep unmarked on each side.
+  function commonCharacters(a, b) {
+    const A = upper(a), B = upper(b), n = A.length, m = B.length;
+    const best = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+      best[i][j] = A[i] === B[j] ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
+    const one = [], two = [];
+    for (let i = 0, j = 0; i < n && j < m;) {
+      if (A[i] === B[j]) { one[i++] = true; two[j++] = true; }
+      else if (best[i + 1][j] >= best[i][j + 1]) i++;
+      else j++;
+    }
+    return { one, two, shared: 2 * best[0][0] / (n + m || 1) };
+  }
+
+  // IDs, dates and phones: position by position, counted from the end.
+  function samePlaces(a, b) {
+    const A = upper(a), B = upper(b), off = B.length - A.length, one = [], two = [];
+    let hits = 0;
+    A.forEach((c, i) => { if (c === B[i + off]) { one[i] = two[i + off] = true; hits++; } });
+    return { one, two, shared: hits / Math.max(A.length, B.length, 1) };
+  }
+
+  // [[text, marked], ...]; joined together it is always the value itself.
+  function parts(text, keep) {
+    const out = [];
+    for (let i = 0; i < text.length; i++) {
+      const marked = !keep[i], last = out[out.length - 1];
+      if (last && last[1] === marked) last[0] += text[i];
+      else out.push([text[i], marked]);
+    }
+    return out;
+  }
+  const plain = (text) => (text ? [[text, false]] : []);
+
+  function nameMarks(align, text, side) {
+    const left = align.filter((g) => g[side]);
+    return text.split(/([^\p{L}\p{M}\p{N}]+)/u).filter(Boolean).flatMap((word) => {
+      const at = left.findIndex((g) => g[side] === word.toUpperCase());
+      if (at < 0) return plain(word);                                                 // spaces, titles, tags
+      const g = left.splice(at, 1)[0], other = g[1 - side], kind = g[2];
+      if (kind === "only" || kind === "different") return [[word, true]];
+      if (kind === "initial") return word.length === 1 ? plain(word) : [[word[0], false], [word.slice(1), true]];
+      if (kind === "variant" || kind === "spelling") {
+        const c = commonCharacters(word, other);
+        return c.shared < MARK_MIN_SHARED ? [[word, true]] : parts(word, c.one);
+      }
+      return plain(word);                                                             // same, optional
+    });
+  }
+
+  // The parts to mark in both values, for the result of compareValues.
+  function differenceMarks(result, role, x, y) {
+    const a = String(x == null ? "" : x), b = String(y == null ? "" : y);
+    if (result.state === "exact" || result.state === "none") return [plain(a), plain(b)];
+    if (role === "name" && result.align) return [nameMarks(result.align, a, 0), nameMarks(result.align, b, 1)];
+    const c = ["pan", "passport", "dob", "phone"].includes(role) ? samePlaces(a, b) : commonCharacters(a, b);
+    return c.shared < MARK_MIN_SHARED ? [plain(a), plain(b)] : [parts(a, c.one), parts(b, c.two)];
+  }
+
+  const api = { PLACEHOLDERS, NAME_RULES, ROLE_WORDS, VALID, roleOf, nameParts, compareValues, comparePair, differenceMarks };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.OpenProfilePairRules = api;
+})(typeof self !== "undefined" ? self : this);
