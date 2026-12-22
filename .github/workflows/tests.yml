@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [feature/advanced-profiling]
+    branches: [feature/advanced-profiling, feature/pair-review]
   pull_request:
-    branches: [feature/advanced-profiling]
+    branches: [feature/advanced-profiling, feature/pair-review]
 
 permissions:
   contents: read

@@ -12,7 +12,7 @@ python -m pytest -q tests
 - **[GUESS]** Node.js must be on PATH for the cross-check tests. Those tests ran on the office laptop, so it is there, but the version isn't recorded.
 
 ## CI (GitHub Actions)
-- `.github/workflows/tests.yml` runs `python -m pytest -q tests` on every push and pull request to `feature/advanced-profiling`.
+- `.github/workflows/tests.yml` runs `python -m pytest -q tests` on every push and pull request to `feature/advanced-profiling` and `feature/pair-review`.
 - Ubuntu, Python 3.11.9 (as on Render), Node 20, `pip install -r requirements.txt` as pinned. The repo is checked out with CRLF, like the Windows copy.
 - The PostgreSQL login tests run there against a throwaway `postgres:16` service container. `TEST_DATABASE_URL` is set only inside the workflow, to that container. No secrets are used.
 - Use it when psycopg can't load locally (the office laptop's Application Control blocks the psycopg DLL). Results: the repo's **Actions** tab on GitHub, or `gh run list` / `gh run view --log-failed`.

@@ -22,10 +22,11 @@ def render_python():
     return match.group(1)
 
 
-def test_runs_on_push_and_pull_request_to_the_deploy_branch():
+def test_runs_on_push_and_pull_request_to_the_deploy_and_pair_review_branches():
     text = workflow()
-    assert re.search(r"push:\n\s+branches: \[feature/advanced-profiling\]", text)
-    assert re.search(r"pull_request:\n\s+branches: \[feature/advanced-profiling\]", text)
+    branches = r"branches: \[feature/advanced-profiling, feature/pair-review\]"
+    assert re.search(r"push:\n\s+" + branches, text)
+    assert re.search(r"pull_request:\n\s+" + branches, text)
     assert "runs-on: ubuntu-" in text
 
 
