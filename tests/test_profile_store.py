@@ -383,9 +383,11 @@ TINY_AGGREGATES = ["numeric_mean", "numeric_stddev", "numeric_iqr"]
 
 def tiny_profile():
     """Numeric columns filled in 1, 2 and 5 rows; one with 10 filled rows of which
-    9 are not numbers; a date column with 2 dated rows."""
-    def numbers(name, filled, invalid=0):
+    9 are not numbers; 3 and 5 numbers left once "NA" and other text are taken off;
+    a date column with 2 dated rows."""
+    def numbers(name, filled, invalid=0, placeholders=0):
         return column(name, "Integer", null_count=100 - filled, blank_count=0, filled_count=filled,
+                      placeholder_count=placeholders,
                       numeric_mean=120.0, numeric_stddev=14.1, numeric_iqr=10.0,
                       numeric_outlier_count=0, numeric_invalid_count=invalid)
     dates = column("visit_date", "Date", null_count=98, blank_count=0, filled_count=2, date_format="YYYY-MM-DD",
@@ -393,6 +395,7 @@ def tiny_profile():
     big_dates = column("joined_on", "Date", null_count=0, blank_count=0, filled_count=100, date_format="YYYY-MM-DD",
                        year_distribution=[{"year": 2024, "count": 40}, {"year": 2026, "count": 60}])
     columns = [numbers("fee_1", 1), numbers("fee_2", 2), numbers("fee_5", 5), numbers("fee_mixed", 10, invalid=9),
+               numbers("fee_na", 10, invalid=1, placeholders=6), numbers("fee_na_5", 11, invalid=1, placeholders=5),
                dates, big_dates]
     return {"total_rows": 100, "total_columns": len(columns), "columns": columns}
 
@@ -401,11 +404,12 @@ def tiny_profile():
 def test_counts_only_removes_aggregates_of_fewer_than_five_values():
     saved = save(tiny_profile(), mode="counts_only")
     cols = by_name(saved)
-    for name in ("fee_1", "fee_2", "fee_mixed"):      # fee_mixed: 1 number among 10 filled rows
+    for name in ("fee_1", "fee_2", "fee_mixed", "fee_na"):      # fee_mixed: 1 number among 10 filled rows
         for field in TINY_AGGREGATES:
             assert field not in cols[name], (name, field)
         assert cols[name]["numeric_outlier_count"] == 0 and "null_count" in cols[name]
     assert [cols["fee_5"][f] for f in TINY_AGGREGATES] == [120.0, 14.1, 10.0]
+    assert [cols["fee_na_5"][f] for f in TINY_AGGREGATES] == [120.0, 14.1, 10.0]
     assert "year_distribution" not in cols["visit_date"]          # 2 dated rows: each year is a record's
     assert cols["joined_on"]["year_distribution"][1]["count"] == 60
     assert set(TINY_AGGREGATES + ["year_distribution"]) <= set(saved["values_policy"]["removed_fields"])

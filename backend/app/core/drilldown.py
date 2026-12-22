@@ -168,7 +168,9 @@ def _trimmed_items(u: pl.DataFrame, trimmed: pl.Series, column: dict[str, Any],
         numbers = trimmed.cast(pl.Float64, strict=False)
         finite = numbers.filter(numbers.is_finite())
         x = v.cast(pl.Float64, strict=False)
-        not_number = x.is_null() | ~x.is_finite()
+        # Placeholders are their own item (and "nan" would read as above every number).
+        not_number = (x.is_null() | ~x.is_finite()) & ~pl.col("placeholder")
+        x = pl.when(~pl.col("placeholder")).then(x)
         if len(finite) == 0:
             # The file changed since it was profiled: no number is left, so
             # there are no quartiles and no outliers (browser: the same).

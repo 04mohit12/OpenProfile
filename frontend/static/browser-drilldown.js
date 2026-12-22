@@ -150,7 +150,7 @@ async function trimmedItems(conn, column, items) {
   }
   if (column.numeric_invalid_count !== null && column.numeric_invalid_count !== undefined) {
     const q = await exactQuartiles(conn);
-    const notNumber = `NOT coalesce(isfinite(${S.DECIMAL_VALUE}), false)`;
+    const notNumber = `NOT ph AND NOT coalesce(isfinite(${S.DECIMAL_VALUE}), false)`;
     if (q) {
       const iqr = q.q3 - q.q1;
       whens.push(`CASE WHEN ${notNumber} THEN 'numeric_invalid'

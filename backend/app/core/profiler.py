@@ -141,8 +141,9 @@ def is_phone_name(column_name: str) -> bool:
 
 
 # A text column is judged as numbers ("not a number", outliers, mean) only when
-# at least this share of its filled values are numbers. Half is not enough:
-# registration numbers in mixed formats are often half digits only.
+# at least this share of its real values (placeholders such as NA left out) are
+# numbers. Half is not enough: registration numbers in mixed formats are often
+# half digits only.
 CLEAR_MAJORITY_SHARE = 0.8
 # Enough to say what a column's values look like, not to call the rest wrong.
 HALF_SHARE = 0.5
@@ -154,7 +155,15 @@ PLACEHOLDER_VALUES = frozenset({
     "NA", "N/A", "N.A.", "N.A", "#N/A", "NULL", "NONE", "NIL", "NAN",
     "-", "--", ".", "?", "XXX", "XXXX", "TBD", "TBA", "UNKNOWN",
     "NOT AVAILABLE", "NOT APPLICABLE", "DUMMY",
+    # An empty date as some databases write it: no such day exists.
+    "0000-00-00", "00-00-0000", "0000/00/00", "00/00/0000", "0000-00-00 00:00:00",
 })
+
+
+def without_placeholders(usable: pl.Series) -> pl.Series:
+    """The real values among trimmed, non-blank ones."""
+    return usable.filter(~usable.str.to_uppercase().is_in(sorted(PLACEHOLDER_VALUES)))
+
 
 # Character-content checks (case, digits, special characters) are only
 # meaningful for text-like columns. Signs, decimal points and date
@@ -354,8 +363,10 @@ def calculate_date_format_mix(usable: pl.Series, column_name: str = "") -> tuple
     detection (so day-first wins over month-first). Returns None when fewer
     than half the values read as a date. The second result is the number of
     other values, None when the column is not clearly dates (date_min_share).
+    Placeholders are neither: they are left out of the shares and the counts.
     Each distinct value is checked once and weighted by how often it occurs.
     """
+    usable = without_placeholders(usable)
     total = len(usable)
     if total == 0:
         return None
@@ -797,6 +808,10 @@ def calculate_numeric_statistics(
 
     non_null = values.drop_nulls().str.strip_chars()
     usable = non_null.filter(non_null != "")
+
+    # A placeholder is a missing value: it says nothing about the type, and is
+    # reported as a placeholder, not also as "not a number".
+    usable = without_placeholders(usable)
 
     if len(usable) == 0:
         return result

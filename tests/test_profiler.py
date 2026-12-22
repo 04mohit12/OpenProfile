@@ -832,8 +832,8 @@ def test_infinite_and_nan_text_are_invalid_numbers():
     )
     column = result["columns"][0]
 
-    # Only real numbers are used for the statistics.
-    assert column["numeric_invalid_count"] == 3
+    # Only real numbers are used for the statistics; nan is a placeholder.
+    assert (column["numeric_invalid_count"], column["placeholder_count"]) == (2, 1)
     assert column["numeric_min"] == 10.0
     assert column["numeric_max"] == 30.0
     assert column["numeric_mean"] == 20.0

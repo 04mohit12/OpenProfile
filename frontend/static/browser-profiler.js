@@ -284,10 +284,11 @@ const EMPTY_DATES = {
 // Mirrors calculate_date_format_mix(): in a text column that is mostly dates,
 // each distinct value takes the first format it fits (type-detection order,
 // day-first before month-first); counts are weighted by rows. The other values
-// are counted only when the column is clearly dates.
+// are counted only when the column is clearly dates. Placeholders are left out.
 async function dateFormatMix(conn, name) {
   const [gate] = (await conn.query(`SELECT coalesce(sum(n), 0) AS total,
-      coalesce(sum(n) FILTER (WHERE regexp_matches(t, '^[0-9]')), 0) AS digit_first FROM u`)).toArray().map((r) => r.toJSON());
+      coalesce(sum(n) FILTER (WHERE regexp_matches(t, '^[0-9]')), 0) AS digit_first
+      FROM u WHERE NOT ${isPlaceholderWord("t")}`)).toArray().map((r) => r.toJSON());
   const total = Number(gate.total);
   if (!total || Number(gate.digit_first) / total < R.HALF_SHARE) return EMPTY_DATES;
   const candidates = [
@@ -299,7 +300,8 @@ async function dateFormatMix(conn, name) {
     return `WHEN ${check} THEN ${i}`;
   }).join("\n      ");
   const rows = (await conn.query(`SELECT f, sum(n) AS n FROM
-      (SELECT n, CASE ${whens} ELSE -1 END AS f FROM u) GROUP BY f`)).toArray().map((r) => r.toJSON());
+      (SELECT n, CASE ${whens} ELSE -1 END AS f
+        FROM u WHERE NOT ${isPlaceholderWord("t")}) GROUP BY f`)).toArray().map((r) => r.toJSON());
   const unparsed = Number(rows.find((r) => Number(r.f) === -1)?.n ?? 0);
   const share = (total - unparsed) / total;
   if (share < R.HALF_SHARE) return EMPTY_DATES;
@@ -425,12 +427,14 @@ const EMPTY_NUMBERS = {
 // Quantiles use linear interpolation between the values at positions
 // floor and ceil of q * (N - 1), as Polars does. half_numbers is not part of
 // the profile: at least half the values are numbers, so signs and decimal
-// points are not special characters.
+// points are not special characters. Placeholders are left out: they are
+// missing values, not text among the numbers.
 async function numericStatistics(conn, inferredType, name) {
   if (NUMBER_EXCLUDED_TYPES.has(inferredType) || R.isCodeName(name)) return { ...EMPTY_NUMBERS, half_numbers: false };
   await conn.query(`CREATE OR REPLACE TEMP TABLE nums AS
     SELECT d, sum(n) AS n FROM (SELECT ${DECIMAL_VALUE} AS d, n FROM u) WHERE isfinite(d) GROUP BY d`);
-  const usable = Number((await conn.query("SELECT coalesce(sum(n), 0) AS n FROM u")).toArray()[0].toJSON().n);
+  const usable = Number((await conn.query(`SELECT coalesce(sum(n), 0) AS n FROM u
+      WHERE NOT ${isPlaceholderWord("t")}`)).toArray()[0].toJSON().n);
   const base = (await conn.query(`SELECT coalesce(sum(n), 0) AS valid, min(d) AS mn, max(d) AS mx,
       fsum(d * n) / sum(n) AS mean FROM nums`)).toArray()[0].toJSON();
   const valid = Number(base.valid);
@@ -847,7 +851,8 @@ async function columnGroups(file, delimiter, columns, budget) {
 const relationshipValue = (column) => (column.leading_trailing_space_count || column.blank_count
   ? `trim(data.${sqlIdent(column.name)}, ${WS})` : `data.${sqlIdent(column.name)}`);
 const PLACEHOLDER_LIST = `[${PLACEHOLDER_VALUES.map(sqlString).join(", ")}]`;
-const isPlaceholderSql = (x) => `(list_contains(${PLACEHOLDER_LIST}, upper(${x}))
+const isPlaceholderWord = (x) => `list_contains(${PLACEHOLDER_LIST}, upper(${x}))`;
+const isPlaceholderSql = (x) => `(${isPlaceholderWord(x)}
     OR regexp_matches(${x}, ${sqlString(R.REL_DUMMY_PATTERN)}) OR regexp_matches(${x}, ${sqlString(R.REL_REPEATED_DIGIT_PATTERN)}))`;
 
 // Placeholders and dummy values (R.isRelationshipPlaceholder) count as

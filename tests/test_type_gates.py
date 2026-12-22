@@ -160,6 +160,136 @@ def test_a_profile_saved_before_the_fix_does_not_say_not_a_date():
     assert issues({**old, "column_name": "visit_date"}) == ["80 values are not a date"]
 
 
+# ------------------------------------------------------------ placeholders
+#
+# NA, N/A, -, null... mean "no value": they are left out of the shares above
+# and reported once, as placeholders, not also as "not a number".
+
+NULL_LIKES = ["NA", "N/A", "-", "null", "None", "nan", "?"]
+
+
+def with_placeholders(real, count, words=NULL_LIKES):
+    return real + [words[i % len(words)] for i in range(count)]
+
+
+@needs_node
+@pytest.mark.parametrize("words", [["NA"], NULL_LIKES])
+def test_a_fee_column_with_a_quarter_na_stays_numeric(words):
+    df, column = profile("consult_fee", with_placeholders([str(200 + i % 50) for i in range(150)], 50, words))
+    assert (column["numeric_min"], column["numeric_max"], column["numeric_mean"]) == (200.0, 249.0, 224.5)
+    assert (column["numeric_invalid_count"], column["numeric_outlier_count"]) == (0, 0)
+    assert column["placeholder_count"] == 50
+    found = issues(column)
+    assert len(found) == 1 and found[0].startswith("50 placeholder values")
+    items = drilldown_column(df["consult_fee"], column)["items"]
+    assert items["placeholder"]["count"] == 50
+    assert not {"numeric_invalid", "outlier_low", "outlier_high"} & set(items)
+
+
+@needs_node
+@pytest.mark.parametrize("numbers, text, placeholders, invalid", [
+    (80, 20, 100, 20),      # exactly 80% of the real values, 40% of all values
+    (79, 21, 100, None),    # just under it
+    (5, 0, 95, 0),
+    (0, 0, 100, None),      # nothing but placeholders: not numbers
+    (0, 1, 99, None),
+])
+def test_the_number_share_is_of_the_real_values(numbers, text, placeholders, invalid):
+    df, column = profile("amount", with_placeholders([str(i) for i in range(numbers)] + ["free"] * text, placeholders))
+    assert (column["numeric_invalid_count"], column["placeholder_count"]) == (invalid, placeholders)
+    assert [t for t in issues(column) if "not a number" in t] == ([f"{invalid} values are not a number"] if invalid else [])
+    assert drilldown_column(df["amount"], column)["items"].get("numeric_invalid", {}).get("count") == (invalid or None)
+
+
+@needs_node
+def test_placeholders_do_not_turn_registration_numbers_into_numbers():
+    for name in ("mrn", "council_ref"):
+        _, column = profile(name, with_placeholders(mixed_numbers(110), 60))
+        assert column["numeric_invalid_count"] is None
+        assert not [t for t in issues(column) if "not a number" in t or "outlier" in t]
+
+
+ZERO_DATES = ["0000-00-00", "00-00-0000", "0000/00/00", "00/00/0000", "0000-00-00 00:00:00"]
+
+
+@needs_node
+@pytest.mark.parametrize("name", ["visit_date", "remarks"])
+@pytest.mark.parametrize("words", [["NA"], ["0000-00-00"], NULL_LIKES + ZERO_DATES])
+def test_a_date_column_with_null_likes_has_only_placeholders(name, words):
+    """150 dates and 100 null-likes: 60% of all values, 100% of the real ones."""
+    dates = [f"2024-{1 + i % 12:02d}-{1 + i % 28:02d}" for i in range(150)]
+    _, column = profile(name, with_placeholders(dates, 100, words))
+    assert column["date_format_mix"] == [{"format": "YYYY-MM-DD", "count": 150}]
+    assert (column["unparsed_date_count"], column["placeholder_count"]) == (0, 100)
+    found = issues(column)
+    assert found[0].startswith("100 placeholder values")
+    # NA and N/A are also one word written two ways; nothing else is reported.
+    assert all("differ only by punctuation" in title for title in found[1:])
+    _, column = profile(name, with_placeholders(dates + ["call again"] * 10, 100, words))
+    assert (column["unparsed_date_count"], column["placeholder_count"]) == (10, 100)
+    assert "10 values are not a date" in issues(column)
+
+
+def test_mostly_zero_dates_is_not_a_date_column():
+    """The dates are half of all values that start with a digit only with the zero dates."""
+    _, column = profile("remarks", ["2024-01-05"] * 20 + ["call again"] * 40 + ["0000-00-00"] * 40)
+    assert (column["date_format_mix"], column["unparsed_date_count"]) == ([], None)
+    assert column["placeholder_count"] == 40
+
+
+@needs_node
+def test_a_saved_profile_leaves_placeholders_out_of_the_share_too():
+    """Saved before: the 50 NA are among the 50 "not a number". Still a number column."""
+    old = {"column_name": "amount", "inferred_type": "String", "text_checked_count": 200, "placeholder_count": 50}
+    cases = [{**old, "numeric_invalid_count": 50}, {**old, "numeric_invalid_count": 90},
+             {**old, "unparsed_date_count": 50}, {**old, "unparsed_date_count": 90},
+             {**old, "placeholder_count": 200}]
+    assert run_js("return input.map((c) => [rules.numbersApply(c), rules.datesApply(c)]);", cases) == [
+        [True, True], [False, True], [True, True], [True, False], [True, True]]
+
+
+def js_function(name):
+    start = ENGINE.index(f"async function {name}(")
+    return ENGINE[start:ENGINE.index("\n}\n", start) + 2]
+
+
+# numericStatistics() from the browser engine, with a stand-in for the
+# database that counts rows with or without placeholders, as the query asks.
+STAND_IN = r"""
+const R = require(process.argv[1]);
+const [numbers, text, placeholders] = JSON.parse(process.argv[2]);
+const EMPTY_NUMBERS = { numeric_invalid_count: null }, NUMBER_EXCLUDED_TYPES = new Set(), DECIMAL_VALUE = "DEC";
+const round4 = (x) => x, negativeNumbers = async () => ({}), isPlaceholderWord = (x) => `PH(${x})`;
+const answer = (sql) => {
+  if (sql.includes("AS valid")) return { valid: numbers, mn: 0, mx: 1, mean: 0 };
+  if (sql.includes("AS ss")) return { ss: 0, outliers: 0 };
+  if (sql.includes("FROM u")) return { n: numbers + text + (sql.includes("NOT PH(t)") ? 0 : placeholders) };
+  return {};
+};
+const conn = { query: async (sql) => ({ toArray: () => [{ toJSON: () => answer(sql) }] }) };
+"""
+
+
+@needs_node
+@pytest.mark.parametrize("counts", [(150, 0, 50), (80, 20, 100), (79, 21, 100), (0, 0, 100), (194, 6, 0)])
+def test_browser_number_share_leaves_placeholders_out(counts):
+    numbers, text, placeholders = counts
+    _, column = profile("amount", with_placeholders([str(i) for i in range(numbers)] + ["free"] * text, placeholders))
+    script = STAND_IN + js_function("numericStatistics") + (
+        "\nnumericStatistics(conn, 'String', 'amount')"
+        ".then((r) => process.stdout.write(JSON.stringify(r.numeric_invalid_count)));")
+    done = subprocess.run([NODE, "-e", script, str(RULES), json.dumps(counts)],
+                          capture_output=True, text=True, encoding="utf-8", check=True)
+    assert json.loads(done.stdout) == column["numeric_invalid_count"]
+
+
+def test_browser_leaves_placeholders_out_of_the_date_share_and_the_drill_down():
+    mix = js_function("dateFormatMix")
+    assert mix.count("FROM u") == mix.count('FROM u WHERE NOT ${isPlaceholderWord("t")}') == 2
+    drill = (RULES.parents[1] / "browser-drilldown.js").read_text(encoding="utf-8")
+    assert "const notNumber = `NOT ph AND NOT coalesce(isfinite(" in drill
+
+
 # ------------------------------------------------------------ special characters
 
 @needs_node

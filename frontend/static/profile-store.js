@@ -77,7 +77,8 @@
   function tinyAggregateFields(column) {
     const fields = [];
     const filled = filledCount(column);
-    if (filled !== null && filled - (num(column.numeric_invalid_count) || 0) < MIN_AGGREGATE_VALUES) {
+    const notNumbers = (num(column.numeric_invalid_count) || 0) + (num(column.placeholder_count) || 0);
+    if (filled !== null && filled - notNumbers < MIN_AGGREGATE_VALUES) {
       fields.push(...NUMERIC_AGGREGATE_FIELDS);
     }
     if (Array.isArray(column.year_distribution) && column.year_distribution.length) {

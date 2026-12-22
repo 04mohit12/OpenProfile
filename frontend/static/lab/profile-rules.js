@@ -47,6 +47,8 @@
     "NA", "N/A", "N.A.", "N.A", "#N/A", "NULL", "NONE", "NIL", "NAN",
     "-", "--", ".", "?", "XXX", "XXXX", "TBD", "TBA", "UNKNOWN",
     "NOT AVAILABLE", "NOT APPLICABLE", "DUMMY",
+    // An empty date as some databases write it: no such day exists.
+    "0000-00-00", "00-00-0000", "0000/00/00", "00/00/0000", "0000-00-00 00:00:00",
   ];
   // Character checks (case, digits, special characters) only for text-like types.
   const CHARACTER_CHECK_TYPES = ["String", "Identifier", "Postal Code", "Phone Number", "Code"];
@@ -135,9 +137,19 @@
   }
 
   // Mirrors profiler.py: the share of numbers that makes a text column a
-  // number column, and the share that only says what its values look like.
+  // number column (placeholders left out), and the share that only says what
+  // its values look like.
   const CLEAR_MAJORITY_SHARE = 0.8;
   const HALF_SHARE = 0.5;
+
+  // The share of a column's real values (placeholders left out) that are not
+  // among the `other` ones. In a profile saved before placeholders were left
+  // out, `other` holds them too; the share is then right as well.
+  function shareWithout(column, other) {
+    const filled = Number(column.text_checked_count) || 0;
+    const real = filled - (Number(column.placeholder_count) || 0);
+    return real > 0 ? (filled - (Number(other) || 0)) / real : 1;
+  }
 
   // False when a column's number statistics should not be shown because the
   // column is not clearly numbers. New profiles have none for such a column;
@@ -145,9 +157,7 @@
   function numbersApply(column) {
     if (/^(Integer|Decimal|U?Int|Float)/.test(String(column.inferred_type))) return true;
     if (isIdNumberName(String(column.name ?? column.column_name ?? ""))) return false;
-    const filled = Number(column.text_checked_count) || 0;
-    const invalid = Number(column.numeric_invalid_count) || 0;
-    return !filled || (filled - invalid) / filled >= CLEAR_MAJORITY_SHARE;
+    return shareWithout(column, column.numeric_invalid_count) >= CLEAR_MAJORITY_SHARE;
   }
 
   function isDateName(columnName) {
@@ -165,9 +175,7 @@
 
   // As numbersApply(), for "not a date".
   function datesApply(column) {
-    const filled = Number(column.text_checked_count) || 0;
-    const other = Number(column.unparsed_date_count) || 0;
-    return !filled || (filled - other) / filled >= dateMinShare(String(column.name ?? column.column_name ?? ""));
+    return shareWithout(column, column.unparsed_date_count) >= dateMinShare(String(column.name ?? column.column_name ?? ""));
   }
 
   // Mirrors is_phone_name(): not a date about a phone (phone_verified_date:
