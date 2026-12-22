@@ -138,20 +138,19 @@ def test_app_js_gains_no_non_ascii_characters():
 # --- Heading, upload icon, table overflow, wordmark ---------------------------
 
 @pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
-def test_heading_stays_data_profile_and_hides_the_upload_hint_once_loaded():
+def test_heading_names_the_module_and_hides_the_upload_hint_once_loaded():
     script = (
         "let state = { profile: null, profileFileName: 'customers.csv' };\n"
         + _js_function("profileHeading") + _js_function("pageCopy")
-        + "const empty = pageCopy('overview'); state.profile = {};\n"
-        "process.stdout.write(JSON.stringify([empty, pageCopy('overview'), pageCopy('explorer'), pageCopy('upload')]));"
+        + "const empty = pageCopy('profiling'); state.profile = {};\n"
+        "process.stdout.write(JSON.stringify([empty, pageCopy('profiling'), pageCopy('pair-review')]));"
     )
     import json
-    empty, overview, explorer, upload = json.loads(
+    empty, profiling, pairs = json.loads(
         subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True).stdout)
     assert empty[1] == "Data profile" and empty[2].startswith("Upload a dataset to explore")
-    assert overview == ["Overview", "Data profile", ""]
-    assert explorer[1] == "Data profile" and explorer[2]
-    assert upload[1] == "Upload dataset"
+    assert profiling == ["Profiling", "Data profile", ""]
+    assert pairs[:2] == ["Pair review", "Pair review"] and pairs[2]
 
 
 def test_empty_subtitle_is_hidden_and_results_refresh_the_heading():
@@ -161,12 +160,31 @@ def test_empty_subtitle_is_hidden_and_results_refresh_the_heading():
     assert "applyPageCopy(" in _js_function("renderResults")
 
 
-def test_upload_nav_icon_is_an_inline_svg():
-    html = _text(INDEX)
-    button = re.search(r'<button class="nav-item" data-view="upload".*?</button>', html, re.S).group(0)
+def _nav_items():
+    nav = re.search(r'<nav class="side-nav".*?</nav>', _text(INDEX), re.S).group(0)
+    return re.findall(r"<button.*?</button>", nav, re.S)
+
+
+def test_sidebar_has_only_profiling_and_pair_review():
+    items = [(re.search(r'data-view="([^"]+)"', b).group(1),
+              re.sub(r"<svg.*?</svg>|<[^>]+>|[^\x00-\x7f]", "", b, flags=re.S).strip()) for b in _nav_items()]
+    assert items == [("profiling", "Profiling"), ("pair-review", "Pair review")]
+    first, second = _nav_items()
+    assert 'aria-current="page"' in first and "aria-current" not in second
+
+
+def test_every_sidebar_item_can_be_reached_on_a_narrow_screen():
+    # Only the icon shows there, so the item needs a tooltip, and none may be hidden.
+    narrow = _css_no_comments().split("@media (max-width: 980px)")[1].split("@media")[0]
+    assert ".nav-item:not(.active)" not in narrow
+    for button in _nav_items():
+        assert re.search(r'title="[^"]+"', button)
+
+
+def test_pair_review_nav_icon_is_an_inline_svg():
+    button = _nav_items()[1]
     icon = re.search(r'<span class="nav-icon"[^>]*>(.*?)</span>', button, re.S).group(1)
     assert icon.strip().startswith("<svg") and 'aria-hidden="true"' in icon
-    assert "\u2191" not in button
     assert "stroke: currentColor" in _rule(".nav-icon svg")
 
 
@@ -182,3 +200,10 @@ def test_logo_is_a_plain_wordmark():
     assert "brand-mark" not in html and "brand-mark" not in css and "--brand-dot" not in css
     assert '<span class="brand-wordmark">OpenProfile</span>' in html
     assert '<h1 class="brand-wordmark">OpenProfile</h1>' in html
+
+
+def test_pair_review_panel_has_the_same_inner_space_as_the_upload_panel():
+    assert 'class="panel pair-panel hidden" id="pairReviewView"' in _text(INDEX)
+    rules = [line for line in _text(CSS).splitlines() if ".pair-panel" in line]
+    assert len(rules) == 2                                  # desktop, and the narrow layout
+    assert all(".upload-panel" in line and "padding" in line for line in rules)

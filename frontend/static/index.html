@@ -105,14 +105,11 @@
 
       <div class="workspace-label">WORKSPACE</div>
       <nav class="side-nav" aria-label="Main navigation">
-        <button class="nav-item active" data-view="overview" type="button">
-          <span class="nav-icon">▦</span> Overview
+        <button class="nav-item active" data-view="profiling" type="button" title="Profiling" aria-current="page">
+          <span class="nav-icon">▦</span> Profiling
         </button>
-        <button class="nav-item" data-view="explorer" type="button">
-          <span class="nav-icon">☷</span> Column explorer
-        </button>
-        <button class="nav-item" data-view="upload" type="button">
-          <span class="nav-icon"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 12V3M4 7l4-4 4 4M3 13.5h10"/></svg></span> Upload dataset
+        <button class="nav-item" data-view="pair-review" type="button" title="Pair review">
+          <span class="nav-icon"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M2 3h5v10H2zM9 3h5v10H9z"/></svg></span> Pair review
         </button>
       </nav>
 
@@ -124,7 +121,7 @@
 
     <main class="main-content">
       <header class="topbar">
-        <div class="breadcrumb"><span>Workspace</span><span class="crumb-separator">/</span><strong id="breadcrumbCurrent">Overview</strong></div>
+        <div class="breadcrumb"><span>Workspace</span><span class="crumb-separator">/</span><strong id="breadcrumbCurrent">Profiling</strong></div>
 
       <div class="topbar-right">
         <span id="signedInEmail" class="signed-in-email"></span>
@@ -157,6 +154,7 @@
         </button>
       </section>
 
+      <div id="profilingView">
       <section class="panel upload-panel" id="uploadPanel">
         <div class="panel-heading">
           <div>
@@ -483,6 +481,16 @@
         </div>
         </div>
         <div class="inline-message result-message" id="resultsMessage" role="status"></div>
+      </section>
+      </div>
+
+      <section class="panel pair-panel hidden" id="pairReviewView" aria-labelledby="pairReviewHeading">
+        <div class="panel-heading">
+          <div>
+            <h2 id="pairReviewHeading">This screen is being built</h2>
+            <p>It will open an MDM pair file (.xls) in this browser. The file will not be uploaded.</p>
+          </div>
+        </div>
       </section>
 
       <footer class="page-footer"><span><span class="footer-dot"></span> OpenProfile workspace</span><span>Data profiling · Structure · Quality</span></footer>

@@ -47,6 +47,7 @@ const state = {
   excelSheet: null,         // the worksheet on screen (drill-down sends it again)
   drillRun: null,           // { cancel } while a drill-down reads the file
   browserProfiling: false,  // a CSV/TXT is being profiled in this browser
+  view: "profiling",        // the module on screen: "profiling" or "pair-review"
 };
 
 // Load the server's upload limits so oversized files are refused in the
@@ -525,26 +526,21 @@ function profileHeading() {
 // [breadcrumb, title, subtitle] for a view. An empty subtitle is hidden.
 function pageCopy(view) {
   const pages = {
-    overview: [
-      "Overview",
+    profiling: [
+      "Profiling",
       profileHeading(),
       state.profile
         ? ""
         : "Upload a dataset to explore its structure, completeness, and quality.",
     ],
-    explorer: [
-      "Column explorer",
-      profileHeading(),
-      "Search columns and inspect the available profiling statistics.",
-    ],
-    upload: [
-      "Upload dataset",
-      "Upload dataset",
-      "Choose a supported file to begin profiling.",
+    "pair-review": [
+      "Pair review",
+      "Pair review",
+      "Review the candidate duplicate pairs of an MDM pair file.",
     ],
   };
 
-  return pages[view] || pages.overview;
+  return pages[view] || pages.profiling;
 }
 
 function applyPageCopy(view) {
@@ -555,28 +551,30 @@ function applyPageCopy(view) {
   $("pageSubtitle").hidden = !page[2];
 }
 
+// Show one module. The open profile and its tab stay as they are.
 function navigateTo(view) {
+  state.view = view;
   document.querySelectorAll(".nav-item").forEach((button) => {
-    button.classList.toggle("active", button.dataset.view === view);
+    const on = button.dataset.view === view;
+    button.classList.toggle("active", on);
+    if (on) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   });
-
+  $("profilingView").classList.toggle("hidden", view !== "profiling");
+  $("pairReviewView").classList.toggle("hidden", view !== "pair-review");
+  $("headerUploadButton").hidden = view !== "profiling";
   applyPageCopy(view);
+}
 
-  if (view === "upload") {
-    $("uploadPanel").scrollIntoView({ behavior: "smooth", block: "start" });
-  } else if (
-    view === "explorer" &&
-    !el.resultsPanel.classList.contains("hidden")
-  ) {
-    showTab("columns");
-    el.resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
-  } else if (
-    view === "overview" &&
-    !el.resultsPanel.classList.contains("hidden")
-  ) {
-    showTab("overview");
-    el.resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
+function showUpload() {
+  $("uploadPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// After a profile: it never switches the module, as the user may be reviewing pairs.
+function showOverview() {
+  if (el.resultsPanel.classList.contains("hidden")) return;
+  showTab("overview");
+  el.resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ------------------------------------------------------------
@@ -938,7 +936,7 @@ async function profileTextFileInBrowser() {
       singleColumn ? "error" : "success");
     // After early results the user may be reading another tab: keep it.
     if (shownEarly) showTab(tab);
-    else navigateTo("overview");
+    else showOverview();
   } catch (error) {
     const text = String(error && error.message || error);
     showMessage(el.uploadMessage, browserFailureMessage(text), "error");
@@ -1081,7 +1079,7 @@ async function profileExcel() {
       `Excel worksheet profiling completed. ${EXCEL_UPLOAD_AGAIN}`,
       "success"
     );
-    navigateTo("overview");
+    showOverview();
   } catch (error) {
     showMessage(
       el.excelMessage,
@@ -1401,8 +1399,7 @@ function renderResults(data, filename) {
   );
 
   el.resultFilename.textContent = filename || "Dataset";
-  const activeNav = document.querySelector(".nav-item.active");
-  applyPageCopy(activeNav ? activeNav.dataset.view : "overview");
+  applyPageCopy(state.view);
   el.datasetMeta.textContent =
     `${formatNumber(totalRows)} rows | ${formatNumber(totalColumns)} columns`;
   renderProfileOrigin();
@@ -3603,7 +3600,8 @@ function resetWorkspace() {
   showMessage(el.excelMessage, "");
   showMessage(el.resultsMessage, "");
 
-  navigateTo("upload");
+  applyPageCopy(state.view);
+  showUpload();
 }
 
 // ------------------------------------------------------------
@@ -3652,7 +3650,7 @@ document.addEventListener("DOMContentLoaded", () => {
     button.addEventListener("click", () => navigateTo(button.dataset.view));
   });
 
-  $("headerUploadButton").addEventListener("click", () => navigateTo("upload"));
+  $("headerUploadButton").addEventListener("click", showUpload);
   $("newFileButton").addEventListener("click", resetWorkspace);
   bindExportMenu();
   $("openSavedInput").addEventListener("change", openSavedProfile);

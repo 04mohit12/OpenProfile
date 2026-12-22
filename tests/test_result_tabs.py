@@ -178,14 +178,37 @@ def test_issue_without_a_column_opens_its_tab():
 
 
 @needs_node
-def test_nav_explorer_opens_the_columns_tab():
+def test_switching_to_pair_review_and_back_keeps_the_open_tab():
     value = run_page(VISIBLE + SHOW + """
-      navigateTo("explorer");
-      const explorer = shown();
-      navigateTo("overview");
-      return { explorer, overview: shown() };
+      const modules = () => ["profilingView", "pairReviewView"].filter((id) => !$(id).classList.contains("hidden"));
+      $("pairReviewView").classList.add("hidden");   // as in index.html
+      showTab("columns");
+      navigateTo("pair-review");
+      const pairs = [modules(), $("pageTitle").textContent, $("headerUploadButton").hidden];
+      navigateTo("profiling");
+      return { pairs, back: [modules(), $("pageTitle").textContent, $("headerUploadButton").hidden, shown()] };
     """)
-    assert value == {"explorer": ["columns"], "overview": ["overview"]}
+    assert value == {"pairs": [["pairReviewView"], "Pair review", True],
+                     "back": [["profilingView"], "Data profile", False, ["columns"]]}
+
+
+@needs_node
+def test_a_profile_that_finishes_during_pair_review_does_not_switch_the_view():
+    # A large CSV can take minutes; the reviewer must not be pulled out of a pair.
+    value = run_page(VISIBLE + SHOW + """
+      navigateTo("pair-review");
+      showOverview();
+      return { hidden: $("profilingView").classList.contains("hidden"), title: $("pageTitle").textContent, tab: shown() };
+    """)
+    assert value == {"hidden": True, "title": "Pair review", "tab": ["overview"]}
+
+
+def test_each_module_has_its_own_view_and_the_profiling_parts_are_inside_it():
+    html = _text(INDEX)
+    start, pairs = html.index('id="profilingView"'), html.index('id="pairReviewView"')
+    for part in ("uploadPanel", "excelPanel", "resultsPanel", "resultsMessage"):
+        assert start < html.index(f'id="{part}"') < pairs, part
+    assert re.search(r'<section class="[^"]*hidden[^"]*" id="pairReviewView"', html)
 
 
 def test_narrow_screen_inspector_opens_over_the_list_with_a_way_back():
@@ -197,3 +220,14 @@ def test_narrow_screen_inspector_opens_over_the_list_with_a_way_back():
     assert ".content-grid:not(.inspecting) .details-panel { display: none; }" in narrow
     app = _text(APP)
     assert 'classList.add("inspecting")' in app and 'classList.remove("inspecting")' in app
+
+
+@needs_node
+def test_new_dataset_brings_the_upload_hint_back():
+    value = run_page(VISIBLE + SHOW + """
+      renderResults(PROFILE_FOR_TEST, "a.csv");
+      const loaded = $("pageSubtitle").textContent;
+      resetWorkspace();
+      return [loaded, $("pageSubtitle").textContent];
+    """.replace("PROFILE_FOR_TEST", json.dumps(PROFILE)))
+    assert value[0] == "" and value[1].startswith("Upload a dataset")
