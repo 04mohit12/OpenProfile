@@ -188,7 +188,7 @@ def test_switching_to_pair_review_and_back_keeps_the_open_tab():
       navigateTo("profiling");
       return { pairs, back: [modules(), $("pageTitle").textContent, $("headerUploadButton").hidden, shown()] };
     """)
-    assert value == {"pairs": [["pairReviewView"], "Pair review", True],
+    assert value == {"pairs": [["pairReviewView"], "Sample Pair Manager", True],
                      "back": [["profilingView"], "Data profile", False, ["columns"]]}
 
 
@@ -200,7 +200,7 @@ def test_a_profile_that_finishes_during_pair_review_does_not_switch_the_view():
       showOverview();
       return { hidden: $("profilingView").classList.contains("hidden"), title: $("pageTitle").textContent, tab: shown() };
     """)
-    assert value == {"hidden": True, "title": "Pair review", "tab": ["overview"]}
+    assert value == {"hidden": True, "title": "Sample Pair Manager", "tab": ["overview"]}
 
 
 def test_each_module_has_its_own_view_and_the_profiling_parts_are_inside_it():

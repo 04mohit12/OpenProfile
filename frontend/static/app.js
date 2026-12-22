@@ -50,7 +50,7 @@ const state = {
   view: "profiling",        // the module on screen: "profiling" or "pair-review"
 };
 
-let pairReview = null;      // the Pair review screen (pair-review.js), once the page is ready
+let pairReview = null;      // the Sample Pair Manager screen (pair-review.js), once the page is ready
 
 // Load the server's upload limits so oversized files are refused in the
 // browser, before any data is sent. The server still checks every upload.
@@ -536,8 +536,8 @@ function pageCopy(view) {
         : "Upload a dataset to explore its structure, completeness, and quality.",
     ],
     "pair-review": [
-      "Pair review",
-      "Pair review",
+      "Sample Pair Manager",
+      "Sample Pair Manager",
       "Review the candidate duplicate pairs of an MDM pair file.",
     ],
   };

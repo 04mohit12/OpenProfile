@@ -31,7 +31,7 @@ python -m pytest -q tests
 - `test_profile_issues`, `test_drilldown_panel`: Top issues and the clicks behind them.
 - `test_check_scoring`: the synthetic file generator and the scorer below.
 - `test_compare_engines`: masking in `tools/compare_engines.py` (its browser part is not run here).
-- `test_pair_file`: Pair review reads an MDM `.xls` and changes only Same? cells. `xlrd` is the second reader; `xls_builder.py` makes the special layouts.
+- `test_pair_file`: Sample Pair Manager reads an MDM `.xls` and changes only Same? cells. `xlrd` is the second reader; `xls_builder.py` makes the special layouts.
 - `test_requirements`: every requirement pinned with `==`.
 - `test_env_example`: `.env.example` lists exactly the settings the app reads, with no real secret values.
 - Others.

@@ -1,4 +1,4 @@
-"""Pair review, step 3: the Review screen (section 3 of docs/design-pair-review.md).
+"""Sample Pair Manager, step 3: the Review screen (section 3 of docs/design-pair-review.md).
 
 The first part tests the review itself: filters, moving, deciding, Undo, labels.
 The second part runs the screen on a small page (tests/js/pair_review_page.js) that
@@ -601,7 +601,7 @@ def test_decision_colours_are_readable_and_are_not_evidence_colours(selector):
 
 def test_motion_stops_when_the_system_asks_for_it():
     css = _static("styles.css")
-    pair = css[css.index("/* Pair review"):]
+    pair = css[css.index("/* Sample Pair Manager"):]
     assert re.findall(r"transition:[^;]*?(\d+)ms", pair) and set(re.findall(r"(\d+)ms", pair)) == {"150"}
     assert "animation" not in pair and "gradient" not in pair
     assert re.search(r"prefers-reduced-motion: reduce\) \{\s*#pairReviewView \*[^}]*transition: none", pair)

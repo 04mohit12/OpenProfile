@@ -166,7 +166,7 @@ else.
 | Part | Now | Recommendation | Why |
 |---|---|---|---|
 | Sidebar: brand | Top left | Keep, in top bar | Identity |
-| Sidebar: Overview / Column explorer / Upload dataset | Buttons that only scroll | Done 2026-12-22 (`feature/pair-review`): the sidebar now switches modules, Profiling and Pair review | Duplicates the page; scrolling is not navigation |
+| Sidebar: Overview / Column explorer / Upload dataset | Buttons that only scroll | Done 2026-12-22 (`feature/pair-review`): the sidebar now switches modules, Profiling and Sample Pair Manager | Duplicates the page; scrolling is not navigation |
 | Sidebar: "Profiling workspace" status and footnote | Bottom of sidebar | Remove | Decoration; states nothing about the file |
 | Topbar: breadcrumb | "Workspace / Overview" | Remove | One page; tabs say where you are |
 | Topbar: signed-in email, Sign out, avatar | Top right | Move into More menu | Needed rarely; email stays visible in the menu |

@@ -150,7 +150,7 @@ def test_heading_names_the_module_and_hides_the_upload_hint_once_loaded():
         subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True).stdout)
     assert empty[1] == "Data profile" and empty[2].startswith("Upload a dataset to explore")
     assert profiling == ["Profiling", "Data profile", ""]
-    assert pairs[:2] == ["Pair review", "Pair review"] and pairs[2]
+    assert pairs[:2] == ["Sample Pair Manager", "Sample Pair Manager"] and pairs[2]
 
 
 def test_empty_subtitle_is_hidden_and_results_refresh_the_heading():
@@ -165,10 +165,21 @@ def _nav_items():
     return re.findall(r"<button.*?</button>", nav, re.S)
 
 
-def test_sidebar_has_only_profiling_and_pair_review():
+def test_the_pair_module_is_called_sample_pair_manager_everywhere():
+    # Its first name, "Pair review", must not be left on a screen, in a message or in the docs.
+    root = INDEX.parents[2]
+    old = re.compile(r"pair\s+review", re.I)
+    files = [p for p in (root / "frontend/static").rglob("*") if p.suffix in {".html", ".js", ".css"}]
+    files += list((root / "docs").rglob("*.md")) + list((root / "docs").rglob("*.html"))
+    assert len(files) > 15
+    assert [p.name for p in files if old.search(p.read_text(encoding="utf-8"))] == []
+    assert 'title="Sample Pair Manager"' in _nav_items()[1]      # the tooltip on a narrow screen
+
+
+def test_sidebar_has_only_profiling_and_the_pair_module():
     items = [(re.search(r'data-view="([^"]+)"', b).group(1),
               re.sub(r"<svg.*?</svg>|<[^>]+>|[^\x00-\x7f]", "", b, flags=re.S).strip()) for b in _nav_items()]
-    assert items == [("profiling", "Profiling"), ("pair-review", "Pair review")]
+    assert items == [("profiling", "Profiling"), ("pair-review", "Sample Pair Manager")]
     first, second = _nav_items()
     assert 'aria-current="page"' in first and "aria-current" not in second
 

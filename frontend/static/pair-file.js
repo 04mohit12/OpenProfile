@@ -1,5 +1,5 @@
 /*
- * Pair review: reads an MDM pair file (.xls, BIFF8) and saves decisions into it.
+ * Sample Pair Manager: reads an MDM pair file (.xls, BIFF8) and saves decisions into it.
  *
  * Saving edits the original bytes. Only the Same? cells change, plus the few
  * internal records that must follow (text table, stored positions). No new
@@ -33,7 +33,7 @@
   const refuse = (code, message) => { throw new PairFileError(code, message); };
   const damaged = () => refuse("damaged", "This .xls file is damaged or incomplete. Nothing was changed.");
   const unsupported = (what) => refuse("unsupported",
-    `This file has ${what}, which Pair review cannot save safely. Nothing was changed.`);
+    `This file has ${what}, which Sample Pair Manager cannot save safely. Nothing was changed.`);
 
   // ---------------------------------------------------------------- bytes
 
@@ -366,7 +366,7 @@
     const entry = named("workbook");
     if (!entry) {
       refuse("not-xls", named("book")
-        ? "This is an Excel 5.0/95 file. Pair review needs the Excel 97-2003 .xls format."
+        ? "This is an Excel 5.0/95 file. Sample Pair Manager needs the Excel 97-2003 .xls format."
         : "This is not an Excel workbook. Open the .xls file that MDM exported.");
     }
     if (named("book")) unsupported("a second copy of the workbook in Excel 5.0/95 format");
@@ -374,7 +374,7 @@
     const { list, end } = readRecords(stream.data);
     if (!list.length || list[0].type !== T.BOF || list[0].data.length < 4) damaged();
     if (u16(list[0].data, 0) !== 0x0600) {
-      refuse("not-xls", "This is an older Excel file. Pair review needs the Excel 97-2003 .xls format.");
+      refuse("not-xls", "This is an older Excel file. Sample Pair Manager needs the Excel 97-2003 .xls format.");
     }
     if (list.some((r) => r.type === T.FILEPASS)) {
       refuse("password", "This file has a password. Save a copy without a password, then open that.");

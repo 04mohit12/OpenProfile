@@ -33,7 +33,7 @@
   --bad-bg: #fbe9e7;
   --bad-bar: #d0463c;
 
-  /* Decisions in Pair review only: never a data quality colour */
+  /* Decisions in Sample Pair Manager only: never a data quality colour */
   --decide-yes: #1d5ec9;
   --decide-yes-text: #ffffff;
   --decide-no: #2b3037;
@@ -888,7 +888,7 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
   .details-back { display: inline-flex; }
 }
 
-/* Pair review. Evidence uses ok / warn / bad / grey; the decisions have their own three colours. */
+/* Sample Pair Manager. Evidence uses ok / warn / bad / grey; the decisions have their own three colours. */
 #pairReviewView.pr-open { padding: 0; border: 0; background: none; }
 #pairReviewView h2 { margin: 0; }
 #pairReviewView kbd, .pr-dialog kbd { padding: 0 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--sunken); color: var(--muted); font: 11px/16px var(--font-mono); }

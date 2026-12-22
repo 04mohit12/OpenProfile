@@ -1,5 +1,5 @@
 /*
- * Pair review: the screen.
+ * Sample Pair Manager: the screen.
  *
  * createSession() holds the pairs, the filters, the decisions and Undo. It knows nothing about the page.
  * mount() draws the screen from it. Section 3 of docs/design-pair-review.md describes both.

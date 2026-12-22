@@ -1,4 +1,4 @@
-"""Writes the synthetic Pair review workbooks (.xls, BIFF8). No real data.
+"""Writes the synthetic Sample Pair Manager workbooks (.xls, BIFF8). No real data.
 
 Every person, phone, PAN and address below is made up by this script. The
 layout is the one MDM exports for pair review:

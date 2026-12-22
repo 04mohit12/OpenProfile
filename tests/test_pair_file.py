@@ -1,4 +1,4 @@
-"""Pair review, step 1: read an MDM pair file and save decisions into it.
+"""Sample Pair Manager, step 1: read an MDM pair file and save decisions into it.
 
 Rule under test: only Same? cells can change. xlrd is the second reader, so the
 result is not judged by the code that wrote it. All files are synthetic:

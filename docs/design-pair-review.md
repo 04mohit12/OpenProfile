@@ -1,4 +1,4 @@
-# Design: Pair review
+# Design: Sample Pair Manager
 
 **Status:** approved 2026-12-22 with the changes below. Step 1 (read and save the file) is built. The test in the real MDM Pair Manager is still open: that environment does not allow files in or out.
 **Second version approved 2026-12-23** with the changes listed under it. Steps 2 onward are being built, one commit per step.
@@ -6,7 +6,7 @@ Branch: `feature/pair-review`, made from `feature/advanced-profiling` at `43671c
 Mock-up: `docs/mockups/pair-review.html`, on 120 made-up pairs. The comparison, suggestion, bulk rule, threshold and agreement calculations in it really run; opening, saving, splitting and exporting files are only shown. To see it with its styles, open the file in a browser such as Edge. URL options are in its first comment.
 
 **Changes at approval:**
-- The sidebar has two items: "Profiling" (its tabs are Overview, Columns, Relationships, Duplicates, Compare) and "Pair review". Own commit.
+- The sidebar has two items: "Profiling" (its tabs are Overview, Columns, Relationships, Duplicates, Compare) and "Sample Pair Manager". Own commit.
 - Customer attribute values are read-only. Only Same? can change (section 2).
 - Optional "Save every N decisions" to the user's own file, and a reminder after 25 unsaved decisions (section 2).
 - "Accept all" starts at High confidence only (section 5).
@@ -40,7 +40,7 @@ Not included: other file formats, cloud AI, several people working in the same f
 
 ## Where it runs
 - Everything runs in the browser. The file is not uploaded and there is no new API route.
-- It is a new item, "Pair review", in the existing page. It shares the login, theme and styles.
+- It is a new item, "Sample Pair Manager", in the existing page. It shares the login, theme and styles.
 - **Nothing from the file is stored in the browser.** Only display choices are remembered: the label layout (column names, order, shown or hidden), row order, row density and theme.
 - If the login expires during a review, the login screen appears over the page. Decisions stay in memory and are there after signing in again.
 - If the browser or laptop stops, unsaved decisions are lost. "Save every N decisions" limits how many (section 2).
@@ -366,7 +366,7 @@ Added 2026-12-23:
 11. The name word lists in section 4.
 
 ## 13. Borrowed ideas
-Added 2026-12-22, after trying another pair review tool with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.
+Added 2026-12-22, after trying another tool for reviewing pairs with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.
 
 ### What we will adopt
 | Idea | How it works here | Why |

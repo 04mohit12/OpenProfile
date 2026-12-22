@@ -1,4 +1,4 @@
-"""Pair review, step 2: how two values of a pair are compared.
+"""Sample Pair Manager, step 2: how two values of a pair are compared.
 
 Every row of section 4 of docs/design-pair-review.md is a case here: the results,
 each placeholder, each kind of word pairing, and each title, tag, relation,

@@ -1,4 +1,4 @@
-// A small page for the Pair review screen (tests/test_pair_review.py). Usage:
+// A small page for the Sample Pair Manager screen (tests/test_pair_review.py). Usage:
 //   node pair_review_page.js <static dir> <pair file>     with {"script": "..."} on stdin
 // The script runs with the helpers below and returns a value, printed as JSON.
 // Unlike saved_profile_harness.js, events here are delivered: to the element, its parents and the document.

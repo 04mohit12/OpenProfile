@@ -1,4 +1,4 @@
-"""Builds small BIFF8 .xls files byte by byte, for the Pair review tests.
+"""Builds small BIFF8 .xls files byte by byte, for the Sample Pair Manager tests.
 
 xlwt covers the normal case (tests/fixtures/pair_review_*.xls). This builder
 covers layouts that need exact control: a text split over records, other

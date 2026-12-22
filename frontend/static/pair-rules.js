@@ -1,5 +1,5 @@
 /*
- * Pair review: compares the two members of a pair, value by value.
+ * Sample Pair Manager: compares the two members of a pair, value by value.
  *
  * Results: exact, similar, conflict, different, none (= not evidence).
  * The rules are section 4 of docs/design-pair-review.md. All word lists and
