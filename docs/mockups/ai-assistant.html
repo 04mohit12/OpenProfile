@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up: Ask AI (synthetic data)</title>
+<!-- Mock-up for docs/design-ai-assistant.md. Synthetic data only: the "orders" test file
+     (5,000 made-up rows). No model runs here. Uses the app's own stylesheet, so the tokens
+     are the current ones.
+     URL options: ?theme=dark&state=off|download|reading|ready|nogpu|toolow&rule=accepted -->
+<link rel="stylesheet" href="../../frontend/static/styles.css">
+<style>
+  /* Proposed new rules: tokens only, so the dark theme follows. */
+  body { background: var(--bg); }
+  .mock-banner { max-width: 1280px; margin: var(--sp-3) auto 0; padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--muted); font-size: var(--fs-sm); display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; }
+  .mock-banner .grow { flex: 1 1 240px; }
+  .mock-banner select { padding: 3px var(--sp-2); border: 1px solid var(--input-border); border-radius: var(--radius); background: var(--surface); color: var(--text); max-width: 100%; }
+  .shell { max-width: 1280px; margin: 0 auto; padding: var(--sp-3) var(--sp-5) var(--sp-8); }
+  .bar { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .bar .brand-wordmark { font-size: var(--fs-lg); font-weight: 700; color: var(--text); }
+  .file-id { display: flex; flex-direction: column; min-width: 0; flex: 1 1 200px; }
+  .file-id span { color: var(--muted); font-size: var(--fs-sm); }
+  .tabs { display: flex; gap: var(--sp-1); margin: var(--sp-4) 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+  .tabs button { flex: none; padding: var(--sp-2) var(--sp-3); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-weight: 600; margin-bottom: -1px; }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+  .ai-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+  .block { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--sp-4); }
+  .ai-layout > * { display: grid; gap: var(--sp-4); min-width: 0; }
+  .ai-sees { margin-top: var(--sp-3); font-size: var(--fs-sm); }
+  .ai-sees summary { color: var(--accent); font-weight: 600; cursor: pointer; }
+  .ai-sees pre { margin: var(--sp-2) 0 0; padding: var(--sp-3); background: var(--sunken); border-radius: var(--radius); font-family: var(--font-mono); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .block h2 { margin: 0; font-size: var(--fs-lg); }
+  .block .sub { margin: 4px 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+  .ai-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); margin: var(--sp-3) 0; padding: 0; }
+  .ai-facts dt { color: var(--muted); font-size: var(--fs-sm); }
+  .ai-facts dd { margin: 0; font-weight: 600; font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
+  .ai-note { color: var(--text-2); font-size: var(--fs-sm); margin: 0 0 var(--sp-3); }
+  .ai-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+  .ai-progress { height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; margin: var(--sp-3) 0 var(--sp-2); }
+  .ai-progress i { display: block; height: 100%; background: var(--accent); }
+  .find { list-style: none; margin: 0; padding: 0; }
+  .find li { padding: var(--sp-3) 0; border-top: 1px solid var(--border); display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 2px var(--sp-3); }
+  .find li:first-child { border-top: 0; }
+  .find .rank { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; grid-row: span 3; }
+  .find .title { font-weight: 600; overflow-wrap: anywhere; }
+  .find .rows { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-2); font-size: var(--fs-sm); }
+  .find .why { grid-column: 2 / -1; color: var(--text-2); }
+  .find .act { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; font-size: var(--fs-sm); margin-top: 4px; }
+  .find .rule { color: var(--text-2); }
+  .find .done { color: var(--ok); font-weight: 600; }
+  .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--fs-sm); font-weight: 600; }
+  .link:hover { text-decoration: underline; }
+  .chat { display: grid; gap: var(--sp-3); font-size: var(--fs-sm); }
+  .chat .you { justify-self: end; max-width: 90%; padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-lg); background: var(--accent-bg); }
+  .chat .ran { color: var(--muted); font-size: var(--fs-xs); margin: 0 0 4px; }
+  .chat p { margin: 0; }
+  .suggest { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+  .askrow { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); }
+  .askrow input { flex: 1 1 auto; min-width: 0; padding: 6px var(--sp-2); border: 1px solid var(--input-border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
+  .rules { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .rules td { padding: 6px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+  .rules td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .quiet { color: var(--muted); font-size: var(--fs-sm); }
+  .skeleton { display: block; height: 10px; border-radius: 3px; background: var(--track); margin: var(--sp-2) 0; }
+  [hidden] { display: none !important; }
+  @media (max-width: 860px) { .ai-layout { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 520px) {
+    .shell { padding-inline: var(--sp-3); }
+    .mock-banner { margin-inline: var(--sp-3); }
+    .ai-facts { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+    .ai-facts div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); }
+    .find li { grid-template-columns: 18px minmax(0, 1fr); }
+    .find .rows { grid-column: 2; }
+    .ai-actions .button { flex: 1 1 auto; }
+  }
+</style>
+</head>
+<body>
+<div class="mock-banner">
+  <span class="grow">Mock-up only, postponed: too slow on typical laptops. Synthetic orders file, no model runs here.</span>
+  <label>State <select id="state">
+    <option value="off">Off (first visit)</option>
+    <option value="download">Downloading</option>
+    <option value="reading">Reading the profile</option>
+    <option value="ready">Ready</option>
+    <option value="nogpu">No WebGPU</option>
+    <option value="toolow">Device can't run it</option>
+  </select></label>
+  <button class="button button-secondary button-small" id="theme" type="button">Dark theme</button>
+</div>
+<div class="shell">
+  <header class="bar">
+    <span class="brand-wordmark">OpenProfile</span>
+    <div class="file-id"><strong>orders.csv</strong><span>5,000 rows, 9 columns</span></div>
+    <button class="button button-secondary button-small" type="button">Export</button>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Results">
+    <button role="tab" aria-selected="false" type="button">Overview</button>
+    <button role="tab" aria-selected="false" type="button">Columns</button>
+    <button role="tab" aria-selected="false" type="button">Relationships</button>
+    <button role="tab" aria-selected="true" type="button">Ask AI</button>
+  </nav>
+
+  <main class="ai-layout">
+    <div>
+      <section class="block" data-show="off nogpu">
+        <h2>Ask AI about this file</h2>
+        <p class="sub">An AI model that runs on this computer. It explains the findings and answers questions.</p>
+        <p class="ai-note" data-show="nogpu"><strong>This browser has no WebGPU, so the model will use the processor instead.</strong> It works the same way.</p>
+        <dl class="ai-facts">
+          <div><dt>Download, once</dt><dd>1.3 GB</dd></div>
+          <div><dt>Time at 50 Mbit/s</dt><dd>about 4 min</dd></div>
+          <div><dt>Memory while on</dt><dd>2-2.4 GB</dd></div>
+        </dl>
+        <p class="ai-note">Your data stays on this computer. The model sees column names, counts and shapes like AAA-9999, never the values.</p>
+        <div class="ai-actions">
+          <button class="button button-primary" type="button" data-go="download">Download AI model (1.3 GB)</button>
+        </div>
+        <details class="ai-sees"><summary>What the model can see</summary><pre id="sees"></pre></details>
+      </section>
+
+      <section class="block" data-show="download">
+        <h2>Downloading the AI model</h2>
+        <div class="ai-progress" role="progressbar" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100" aria-label="Model download"><i style="width:42%"></i></div>
+        <p class="ai-note">540 MB of 1,281 MB, about 2 min left. You can keep using the other tabs. If you cancel, the download carries on from here next time.</p>
+        <button class="button button-secondary button-small" type="button" data-go="off">Cancel</button>
+      </section>
+
+      <section class="block" data-show="toolow">
+        <h2>Ask AI can't run on this device</h2>
+        <p class="ai-note">It needs a recent Chrome or Edge and about 4 GB of free memory. Everything else in OpenProfile works as usual, including the ranked problems on the Overview tab.</p>
+        <button class="button button-secondary button-small" type="button">Go to Overview</button>
+      </section>
+
+      <section class="block" data-show="reading">
+        <h2>Reading the profile</h2>
+        <p class="sub">About 4 to 5 minutes on this computer. The findings are already here; the AI's explanations will follow.</p>
+        <ol class="find" id="plain"></ol>
+        <div class="ai-actions" style="margin-top:var(--sp-3)"><button class="button button-secondary button-small" type="button" data-go="ready">Stop</button></div>
+      </section>
+
+      <section class="block" data-show="ready">
+        <h2>What to fix first</h2>
+        <p class="sub">Counts come from the profiler. The order and wording are the AI's, so check the rows before you act.</p>
+        <ol class="find" id="findings"></ol>
+      </section>
+    </div>
+
+    <aside>
+      <section class="block" data-show="ready">
+        <h2>Ask a question</h2>
+        <div class="chat" style="margin-top:var(--sp-3)">
+          <p class="you">How many orders were shipped before they were ordered?</p>
+          <div><p class="ran">Checked: order_date later than ship_date</p><p>104 of 5,000 rows. <button class="link" type="button">Show rows</button></p></div>
+        </div>
+        <div class="suggest">
+          <button class="button button-secondary button-small" type="button">Which formats does sku use?</button>
+          <button class="button button-secondary button-small" type="button">Is order_id unique?</button>
+        </div>
+        <form class="askrow" onsubmit="return false"><input aria-label="Your question" placeholder="Ask about a column"><button class="button button-primary button-small" type="submit">Ask</button></form>
+      </section>
+      <section class="block" data-show="ready">
+        <h2>Accepted rules</h2>
+        <table class="rules" id="rules"></table>
+        <p class="quiet" id="norules" style="margin:var(--sp-2) 0 0">None yet. Accepted rules are saved with the profile.</p>
+      </section>
+      <section class="block" data-show="ready reading">
+        <h2>AI model</h2>
+        <p class="sub">Qwen3.5 2B, 1.3 GB stored in this browser. Works offline.</p>
+        <button class="button button-secondary button-small" type="button" data-go="off">Remove AI model</button>
+      </section>
+      <section class="block" data-show="off nogpu download toolow">
+        <h2>Problems found</h2>
+        <p class="sub">From the profiler. These don't need the AI model.</p>
+        <ol class="find" id="short"></ol>
+      </section>
+    </aside>
+  </main>
+</div>
+<script>
+(function () {
+  "use strict";
+  // Counts are the real results of the engine checks on the synthetic orders file; the
+  // sentences are Qwen3.5 2B's own output from the measurement
+  // run, with column ids (c3) replaced by names, as the page would do.
+  const F = [ { "title": "sku has another shape than usual", "rows": 140, "why": "sku contains 140 rows with a shape different from the standard AAA-9999 format, likely causing parsing errors.", "rule": "sku matches AAA-9999" },
+    { "title": "quantity is negative", "rows": 73, "why": "quantity contains 73 negative values, which are invalid for a quantity field.", "rule": "quantity is not negative" },
+    { "title": "order_date is later than ship_date", "rows": 104, "why": "order_date is later than ship_date in 104 rows, indicating a data inconsistency between order and ship dates.", "rule": "order_date is not later than ship_date" },
+    { "title": "ship_date is missing", "rows": 520, "why": "ship_date has 520 rows with no value, which is a critical data integrity issue.", "rule": "ship_date is filled" },
+    { "title": "currency is missing", "rows": 410, "why": "currency has 410 rows with no value, which is a critical data integrity issue.", "rule": "currency is filled" },
+    { "title": "unit_price has text instead of a number", "rows": 95, "why": "unit_price contains 95 non-numeric values, which would cause calculation failures.", "rule": "unit_price is a number" } ];
+  document.getElementById("sees").textContent = "Rows: 5000\nColumns (id, name, type):\nc1 \"order_id\" identifier; distinct 5000; missing 0; masks AAA-999999 x5000\nc2 \"customer_code\" string; distinct 895; missing 0; masks A9999 x5000\nc3 \"sku\" string; distinct 3987; missing 0; masks AAA-9999 x4860, AAA9999 x140\nc4 \"quantity\" integer; distinct 37; missing 0; masks 99 x2642, 9 x2285, -99 x41, -9 x32\nc5 \"unit_price\" string; distinct 4613; missing 0\nc6 \"currency\" string; distinct 3; missing 410; masks AAA x4590\nc7 \"order_date\" date; distinct 1443; missing 0; masks 9999-99-99 x5000\nc8 \"ship_date\" date; distinct 1417; missing 520; masks 9999-99-99 x4480\nc9 \"status\" string; distinct 6; missing 0; masks Aaaaaaa x3317, Aaaaaaaaa x1683\nFindings so far:\nf1: c5 95 values are not a number\nf2: c5 95 placeholder values\nf3: c1 5,000 values contain special characters\nf4: c3 4,860 values contain special characters\nf5: c9 260 values have leading or trailing spaces\nf6: c3 43 values differ only by punctuation or spaces\nf7: c4 37 outliers by the IQR rule\nf8: c7 31 dates are in the future\nf9: c8 29 dates are in the future\nf10: c8 520 rows have no value\nf11: c6 410 rows have no value";
+  const opt = new URLSearchParams(location.search);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  const button = (cls, text, click) => { const b = el("button", cls, text); b.type = "button"; if (click) b.addEventListener("click", click); return b; };
+  const accepted = new Set(opt.get("rule") === "accepted" ? [0, 1] : []);
+  function draw() {
+    for (const [id, full, max] of [["findings", true, 9], ["plain", false, 9], ["short", false, 4]]) {
+      const list = document.getElementById(id); list.textContent = "";
+      F.slice(0, max).forEach((f, i) => {
+        const li = el("li"); li.append(el("span", "rank", String(i + 1)), el("span", "title", f.title), el("span", "rows", f.rows.toLocaleString("en-IN") + " rows"));
+        if (full) {
+          li.append(el("span", "why", f.why));
+          const act = el("span", "act"); act.append(button("link", "Show rows"), el("span", "rule", "Rule: " + f.rule));
+          if (accepted.has(i)) act.append(el("span", "done", "Accepted"), button("link", "Undo", () => { accepted.delete(i); draw(); }));
+          else act.append(button("button button-secondary button-small", "Accept rule", () => { accepted.add(i); draw(); }));
+          li.append(act);
+        }
+        list.append(li);
+      });
+    }
+    const t = document.getElementById("rules"); t.textContent = "";
+    for (const i of [...accepted].sort()) { const r = t.insertRow(); r.insertCell().textContent = F[i].rule; r.insertCell().textContent = F[i].rows.toLocaleString("en-IN") + " fail"; }
+    document.getElementById("norules").hidden = accepted.size > 0;
+  }
+  const pick = document.getElementById("state");
+  function show(state) { pick.value = state; document.querySelectorAll("[data-show]").forEach(n => { n.hidden = !n.dataset.show.split(" ").includes(state); }); }
+  pick.addEventListener("change", () => show(pick.value));
+  document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => show(b.dataset.go)));
+  const theme = document.getElementById("theme");
+  const setTheme = dark => { document.documentElement.dataset.theme = dark ? "dark" : "light"; theme.textContent = dark ? "Light theme" : "Dark theme"; };
+  theme.addEventListener("click", () => setTheme(document.documentElement.dataset.theme !== "dark"));
+  setTheme(opt.get("theme") === "dark"); draw(); show(opt.get("state") || "off");
+})();
+</script>
+</body>
+</html>
