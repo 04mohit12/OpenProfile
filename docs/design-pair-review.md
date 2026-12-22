@@ -13,6 +13,8 @@ Mock-up: `docs/mockups/pair-review.html`, on 120 made-up pairs. The comparison, 
 - The Frequency assumption is written on the Thresholds tab (section 6).
 - GitHub Actions also runs for `feature/pair-review` (section 11).
 
+**Added later the same day:** ideas borrowed from another tool, and two we will not adopt (section 13).
+
 The mock-up shows the design before these changes, except for the sidebar.
 
 ## Goal
@@ -232,3 +234,39 @@ After step 1, please import one saved file into MDM before the rest is built on 
 4. "Save every N decisions" is optional and writes only to the user's own file. Reminder after 25 unsaved decisions.
 5. Threshold defaults 95% / 95% / 10 pairs, all configurable. The Frequency assumption is shown.
 6. GitHub Actions runs on `feature/pair-review`.
+
+## 13. Borrowed ideas
+Added 2026-12-22, after trying another pair review tool with synthetic data only. Ideas were taken, not code. **None of this is built:** Pair review is paused after step 1. Where each idea goes in section 10 is decided when work resumes.
+
+### What we will adopt
+| Idea | How it works here | Why |
+|---|---|---|
+| Highlight the characters that differ | Inside a Similar, Conflict or Different value, the differing characters are marked with a background and an underline, so colour is not the only sign. Placeholders are not marked. | One wrong digit in a PAN or phone number is easy to miss. |
+| Bulk rules with a preview | See below. | Clears the obvious pairs in one pass. |
+| Table view with multi-select | One row per pair: pair number, score, the key-field results and the decision. Tick pairs, then mark them Yes, No or Maybe. **Select-all covers every pair in the current filter, also those not drawn on screen, and shows the count** ("Mark 49 pairs as No"). One Undo reverts the whole action. | Quick for runs of similar pairs. The other tool ticked 33 of 49 filtered pairs, because it only counted the rows on screen. |
+| "Differences first" order | A choice beside the file order and the reviewer's own label order. Conflict comes first, then Different, Similar, Exact match and Not evidence. | What decides the pair is at the top. |
+| Key-field chips | One chip each for name, PAN, passport, birth date, phone and email, with the icon and word from section 4. **Placeholders and blanks are grey**, never green. Record number and source get no chip. | A summary before reading the rows. The other tool showed two equal 1900-01-01 dates as agreement. |
+| Speed and time left | Pairs per hour in this session, and the time left for the undecided pairs. Only decisions made one by one count. Kept in memory only. | Helps to plan a large batch. Counting bulk decisions would make the estimate too short. |
+| Shortcuts never change filters | Y, N, M, U, Left and Right never change the decision filter, even just after it was used. It changes only by mouse, or by Tab and then Enter, Space, Up or Down. In a box for typing, such as the score range, the keys type as normal (section 3). | In the other tool, pressing Y after choosing a filter changed the filter and decided nothing. |
+
+### Bulk rules
+Example: "PAN is an exact match and score is at least 12, mark as Yes".
+- **Conditions:** a field result from section 4 (exact match, similar, conflict, different, not evidence), or a score limit. All conditions must hold. Fields show their full column name, because PAN and passport both end in `idNumber`.
+- **Preview first:** the number of pairs that will change, their pair numbers, and how many matching pairs are skipped because they are already decided. Nothing changes until the reviewer applies the rule.
+- **Decided pairs are never touched**, whoever or whatever decided them.
+- **Own Undo:** each applied rule is listed with its own Undo. It clears only the pairs that still have that rule's decision; a pair changed by hand since then keeps the new decision. The normal Undo also treats a rule as one step, in order with the other decisions.
+- **Always marked:**
+  - Review report: "Decided by" gets a fourth value, "Bulk rule", with the rule's text.
+  - Thresholds tab: "N of M decisions came from bulk rules", beside the count of accepted suggestions.
+  - Filter: "Decided by a rule".
+- Rules and marks are kept in memory only. After saving and reopening, these pairs show "Already in the file", as accepted suggestions do.
+
+**To decide before building:** whether pairs decided by a rule with a score condition count for the thresholds. A rule such as "score is at least 12, mark as Yes" puts the answer into the figures that are meant to find it.
+
+### What we will not adopt
+| Not adopted | Why |
+|---|---|
+| Uploading the file to a server | The pairs are customers' personal data. Section "Where it runs" says the file is not uploaded, and a server copy would need its own access rules, retention and deletion. |
+| A copy of the pair data in the browser | It stays on the laptop after the review. In our test, the pairs and decisions were still in the browser after the project was deleted on the server. |
+
+**The cost:** no list of past projects, and no resuming on another computer. To continue later, the reviewer saves to their own file and opens it again; "Save every N decisions" (section 2) limits what can be lost.
