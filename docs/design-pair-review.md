@@ -344,7 +344,7 @@ No new library in the app, no backend change. The profiling engines are not touc
 ## 10. Build steps
 Each step is one commit, with failing tests first. Before step 1, two small commits: the GitHub Actions trigger and the sidebar.
 
-Built so far: steps 1 to 4. Settled while building step 3:
+Built so far: steps 1 to 5. Settled while building step 3:
 
 - The browser remembers only the label names, which are shown, their order and the row order. Row spacing and the key switch return to their defaults on every visit.
 - Letter and arrow keys can be switched off, in the decision bar or from the commands.
@@ -356,6 +356,16 @@ Settled while building step 4:
 - When the check after writing fails, the reviewer is told not to use the file. "Try again" recognises what was written, so it is not taken for a change by another program.
 - Ctrl+S never opens the browser's own "Save page", which would write the customer values to disk.
 - Not tested on a real disk yet: a file that Excel has open. The tests act out the errors the browser gives for it.
+
+Settled while building step 5:
+
+- Marking pairs in the table counts as "A person". Neither these nor pairs marked by a rule count for the speed.
+- When some selected pairs already have another decision, the reviewer chooses: mark only the undecided ones, or change all.
+- Changing the filter drops the selection, so no pair out of sight can be marked from the table. A rule works on the whole file, whatever the filter shows.
+- A rule has at most 4 conditions. The four starter rules only open in the editor with their preview; none is applied by opening it, also not from the commands.
+- The table compares names, PAN, passport, birth date, phone and email, where the file has them. It shows 40 pairs at a time.
+- Letter and arrow keys decide and move only in the Review tab.
+- The review report and the thresholds do not exist yet, so the marks of a rule are lost when the file is closed.
 
 | Step | Content | Main tests |
 |---|---|---|

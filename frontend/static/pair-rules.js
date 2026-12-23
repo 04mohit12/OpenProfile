@@ -296,7 +296,64 @@
     return c.shared < MARK_MIN_SHARED ? [plain(a), plain(b)] : [parts(a, c.one), parts(b, c.two)];
   }
 
-  const api = { PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, SAME_SOUND, ROLE_WORDS, VALID, roleOf, nameParts, wordSimilarity, compareValues, comparePair, differenceMarks };
+  // ---------------------------------------------------------------- bulk rules
+
+  /*
+   * A rule: { conditions, value }. value is yes, no or maybe; all conditions must hold.
+   * A condition: { column, test } for the result of a column, by its place in the file,
+   * or { column: "score", test, value } for a score limit.
+   */
+  const RULE_TESTS = {
+    same: ["is the same or similar", ["exact", "similar"]],
+    exact: ["is exactly the same", ["exact"]],
+    similar: ["is similar", ["similar"]],
+    conflict: ["is a conflict", ["conflict"]],
+    different: ["is different or a conflict", ["different", "conflict"]],
+    none: ["is not evidence", ["none"]]
+  };
+  const SCORE_TESTS = {
+    min: ["at least", (score, limit) => score >= limit],
+    max: ["at most", (score, limit) => score <= limit]
+  };
+  const MAX_CONDITIONS = 4;
+  // Offered on the Rules screen, where their columns are in the file. "name" stands for every name column.
+  const STARTER_RULES = [
+    ["Different valid PANs", "no", [["pan", "conflict"]]],
+    ["Same PAN and same name", "yes", [["pan", "exact"], ["name", "same"]]],
+    ["Different birth dates, no PAN to compare", "no", [["dob", "conflict"], ["pan", "none"]]],
+    ["High score and same PAN", "yes", [["score", "min", 17], ["pan", "exact"]]]
+  ];
+
+  // item: { score: a number or null, results: from comparePair }.
+  function conditionHolds({ column, test, value }, item) {
+    if (column === "score") {
+      return Boolean(SCORE_TESTS[test]) && Number.isFinite(value) && item.score !== null && SCORE_TESTS[test][1](item.score, value);
+    }
+    const result = item.results[column];
+    return Boolean(result && RULE_TESTS[test]) && RULE_TESTS[test][1].includes(result.state);
+  }
+  const ruleMatches = (rule, item) => rule.conditions.length > 0 && rule.conditions.every((c) => conditionHolds(c, item));
+  const usesScore = (rule) => rule.conditions.some((c) => c.column === "score");
+  const ruleText = (rule, columns) => rule.conditions.map((c) =>
+    (c.column === "score" ? `Score ${SCORE_TESTS[c.test][0]} ${c.value}` : `${columns[c.column]} ${RULE_TESTS[c.test][0]}`)).join(" and ");
+
+  function starterRules(columns) {
+    const roles = columns.map(roleOf), rules = [];
+    for (const [name, value, wanted] of STARTER_RULES) {
+      const conditions = wanted.map(([role, test, limit]) => {
+        if (role === "score") return [{ column: "score", test, value: limit }];
+        const found = roles.flatMap((r, column) => (r === role ? [{ column, test }] : []));
+        return role === "name" ? found : found.slice(0, 1);
+      });
+      if (conditions.every((c) => c.length) && conditions.flat().length <= MAX_CONDITIONS) rules.push({ name, value, conditions: conditions.flat() });
+    }
+    return rules;
+  }
+
+  const api = {
+    PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, SAME_SOUND, ROLE_WORDS, VALID, roleOf, nameParts, wordSimilarity, compareValues, comparePair, differenceMarks,
+    RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfilePairRules = api;
 })(typeof self !== "undefined" ? self : this);

@@ -101,7 +101,8 @@ def test_a_decision_moves_to_the_next_pair_and_undo_comes_back():
     assert page(SMALL + """const out = [];
         const note = (r) => out.push([r && r.number, r && r.decision, r && r.from, here()]);
         note(session.decide("yes", 1000)); note(session.decide("maybe", 2000));
-        note(session.undo()); note(session.undo()); note(session.undo());
+        const back = () => (session.undo() || [])[0];
+        note(back()); note(back()); note(back());
         out.push(session.counts());
         return out;""") == [
         ["12", "yes", "person", "14"], ["14", "maybe", "person", "13"],

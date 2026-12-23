@@ -1,7 +1,7 @@
 /*
  * Sample Pair Manager: the screen.
  *
- * createSession() holds the pairs, the filters, the decisions and Undo. It knows nothing about the page.
+ * createSession() holds the pairs, the filters, the decisions, the bulk rules and Undo. It knows nothing about the page.
  * mount() draws the screen from it. Section 3 of docs/design-pair-review.md describes both.
  *
  * Customer values are only shown, as text: they are never put in a field and never changed.
@@ -14,7 +14,9 @@
   const DECISIONS = [["yes", "Yes"], ["no", "No"], ["maybe", "Maybe"]];
   const DECISION_WORD = { yes: "Yes", no: "No", maybe: "Maybe" };
   const DECISION_KEYS = { y: "yes", n: "no", m: "maybe" };
-  const DECIDED_BY = { person: "A person", file: "Already in the file" };
+  const DECIDED_BY = { person: "A person", rule: "A rule", file: "Already in the file" };
+  const DECIDED_SHORT = { person: "Person", rule: "Rule", file: "In the file" };   // in the table
+  const TABS = [["review", "Review"], ["table", "Table"], ["rules", "Rules"]];
   const EVIDENCE = {
     exact: ["\u2713", "Exact"], similar: ["\u2248", "Similar"], conflict: ["\u2715", "Conflict"],
     different: ["\u2260", "Different"], none: ["\u2013", "Not evidence"]
@@ -23,6 +25,9 @@
   const DIFFERENCE_ORDER = { conflict: 0, different: 1, similar: 2, exact: 3, none: 4, info: 5 };
   // The fields that decide most pairs are repeated as chips above the values.
   const KEY_ROLES = ["name", "pan", "passport", "dob", "phone", "email"];
+  const TABLE_ROLES = ["pan", "passport", "dob", "phone", "email"];   // the comparisons shown in the table
+  const TABLE_STEP = 40;                          // rows shown at first, and added by "Show more"
+  const PREVIEW_PAIRS = 14;                       // pair numbers listed under a rule
   const ROLE_LABEL = {
     name: "Name", pan: "PAN", passport: "Passport", dob: "Birth date", gender: "Gender",
     phone: "Phone", email: "Email", postal: "Postal code"
@@ -75,15 +80,28 @@
         decision: pair.decision,
         inFile: pair.decision,                    // what the opened file holds
         saved: pair.decision,                     // the last save, in the file or in a downloaded copy
-        from: pair.decision ? "file" : "", time: null
+        from: pair.decision ? "file" : "", time: null,
+        rule: null,                               // the bulk rule that decided it
+        bulk: false                               // marked in the table together with others
       };
     });
     const byNumber = new Map(items.map((item) => [item.number, item]));
-    const history = [];
+    const history = [];                           // steps: what their pairs were before
+    const used = [];                              // applied rules, the first one first
     let filter = noFilter();
     // The pair the reviewer chose last. When a filter hides it, the nearest shown pair is on
     // screen instead, and it comes back when the filter is cleared.
     let chosen = items.find((item) => !item.decision) || items[0];
+
+    // Changes the pairs as one step of Undo. back: the pair that Undo brings on screen, if any.
+    function change(list, to, back) {
+      if (!list.length) return list;
+      history.push({ back, before: list.map((item) => ({ item, was: {
+        decision: item.decision, from: item.from, time: item.time, rule: item.rule, bulk: item.bulk
+      } })) });
+      for (const item of list) Object.assign(item, { decision: null, from: "", time: null, rule: null, bulk: false }, to);
+      return list;
+    }
 
     const matches = (item) =>
       (filter.status === "all" || (item.decision || "undecided") === filter.status)
@@ -130,22 +148,42 @@
       decide(value, now) {
         const { list, item, at } = session.view();
         if (!item || (!value && !item.decision)) return null;
-        history.push({ item, decision: item.decision, from: item.from, time: item.time });
-        item.decision = value || null;
-        item.from = value ? "person" : "";
-        item.time = value ? now : null;
+        change([item], value ? { decision: value, from: "person", time: now } : {}, item);
         chosen = (value && session.goToNext && list[at + 1]) || item;
         return item;
       },
       get canUndo() { return history.length > 0; },
+      get undoSize() { return history.length ? history[history.length - 1].before.length : 0; },
+      // Takes the last step back. Returns its pairs, or null.
       undo() {
         const last = history.pop();
         if (!last) return null;
-        const { item, decision, from, time } = last;
-        Object.assign(item, { decision, from, time });
-        chosen = item;
-        return item;
+        for (const { item, was } of last.before) Object.assign(item, was);
+        if (last.back) chosen = last.back;
+        return last.before.map((b) => b.item);
       },
+
+      // Marks pairs chosen in the table. Pairs that already have this decision stay as they are.
+      mark(list, value, now) {
+        return change(list.filter((i) => i.decision !== value), { decision: value, from: "person", time: now, bulk: true });
+      },
+      // The pairs a rule matches, whatever the filters show, and those of them it would mark.
+      preview(rule) {
+        const matching = items.filter((item) => rules.ruleMatches(rule, item));
+        return { matching, open: matching.filter((item) => !item.decision) };
+      },
+      applyRule(rule, now) {
+        const kept = { value: rule.value, conditions: rule.conditions.map((c) => ({ ...c })) };
+        const marked = change(session.preview(rule).open, { decision: rule.value, from: "rule", time: now, rule: kept });
+        if (marked.length) used.push({ rule: kept, time: now });
+        return marked;
+      },
+      // The applied rules that still hold a decision.
+      rulesUsed() {
+        return used.map((u) => ({ ...u, count: items.filter((i) => i.rule === u.rule).length })).filter((u) => u.count);
+      },
+      // Clears what the rule decided, except pairs changed since then.
+      undoRule(rule) { return change(items.filter((i) => i.rule === rule), {}); },
 
       counts() {
         const n = { all: items.length, undecided: 0, yes: 0, no: 0, maybe: 0, changed: 0 };
@@ -167,7 +205,7 @@
       },
       // Pairs an hour over the last decisions made here, without breaks; null while there are too few.
       speed() {
-        const times = items.filter((i) => i.from === "person" && i.time).map((i) => i.time)
+        const times = items.filter((i) => i.from === "person" && i.time && !i.bulk).map((i) => i.time)
           .sort((a, b) => a - b).slice(-SPEED_DECISIONS);
         const gaps = times.slice(1).map((t, i) => t - times[i]).filter((gap) => gap <= PAUSE_MS);
         if (gaps.length < SPEED_MIN_DECISIONS - 1) return null;
@@ -279,6 +317,9 @@
     let handle = null, base = null, attempt = null, saving = false, lastSave = "", saveProblem = "";
     let saveEvery = SAVE_EVERY, remindAt = REMIND_AFTER;
     let picking = false, pickerBlocked = false;
+    // The table and the rules. draft: the rule being built; selected: the ticked pairs.
+    let tab = "review", tableRows = TABLE_STEP, draft = null, columnNames = [], starters = [];
+    const selected = new Set();
 
     // ---- elements
 
@@ -313,7 +354,8 @@
     const evidence = (state) => h("span", { class: `pr-evidence pr-is-${state}` },
       h("i", { "aria-hidden": true }, EVIDENCE[state][0]), EVIDENCE[state][1]);
 
-    const head = h("div", { class: "pr-head" }), filters = h("div", { class: "pr-filters" }), view = h("div", {});
+    const head = h("div", { class: "pr-head" }), filters = h("div", { class: "pr-filters" }), view = h("div", { class: "pr-view" });
+    const tabs = h("div", { class: "result-tabs pr-tabs", role: "tablist", "aria-label": "Ways to review", on: { keydown: onTabKey } });
     const dock = h("div", { class: "pr-message", on: {
       mouseenter: () => clearTimeout(messageTimer), focusin: () => clearTimeout(messageTimer),
       mouseleave: () => startMessageTimer(), focusout: () => startMessageTimer()
@@ -321,7 +363,7 @@
     const live = h("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
     const dialog = h("dialog", { class: "pr-dialog", "aria-labelledby": "pairDialogTitle" });
     const palette = h("dialog", { class: "pr-dialog pr-palette", "aria-label": "Commands" });
-    host.replaceChildren(head, filters, view, live, dialog, palette);
+    host.replaceChildren(head, tabs, filters, view, live, dialog, palette);
 
     // ---- what the browser remembers: the labels
 
@@ -374,9 +416,17 @@
       saveIfDue();
     }
     function undo() {
-      const item = session.undo();
-      if (!item) return;
-      say(`Pair ${item.number} put back to ${DECISION_WORD[item.decision] || "undecided"}`);
+      const items = session.undo();
+      if (!items) return;
+      say(items.length > 1 ? `${plural(items.length, "pair")} put back`
+        : `Pair ${items[0].number} put back to ${DECISION_WORD[items[0].decision] || "undecided"}`);
+      draw();
+      saveIfDue();
+    }
+    // After the table or a rule changed many pairs at once. The next reminder counts from here.
+    function changedMany(text) {
+      say(text, true);
+      remindAt = session.counts().changed + REMIND_AFTER;
       draw();
       saveIfDue();
     }
@@ -388,19 +438,42 @@
     function goTo(number) {
       const found = session.goTo(number);
       if (!found) say(`This file has no pair ${String(number).trim()}`);
-      else if (found.cleared) say(`Filters cleared to show pair ${found.item.number}`);
+      else {
+        if (found.cleared) { say(`Filters cleared to show pair ${found.item.number}`); restartTable(); }
+        tab = "review";
+      }
       draw();
       return Boolean(found);
     }
-    function setFilter(change) { session.setFilter(change); draw(); }
+    function setFilter(change) { session.setFilter(change); restartTable(); draw(); }
     function clearFilter() {
       if (doc.activeElement === bar.clear) bar.status[0].node.focus();   // this button is about to go
       session.clearFilter();
+      restartTable();
       draw();
     }
-    function onlyFilter(change) { session.clearFilter(); setFilter(change); }
+    // From the commands: the rules do not use the filters, so the pairs come on screen.
+    function showOnly(change) {
+      if (tab === "rules") tab = "review";
+      session.clearFilter();
+      setFilter(change);
+    }
+    function restartTable() { selected.clear(); tableRows = TABLE_STEP; }
+    function showTab(name) {
+      tab = name;
+      if (focusMode && name !== "review") setFocusMode(false);
+      else draw();
+    }
+    function onTabKey(event) {
+      const by = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!by) return;
+      event.preventDefault();
+      showTab(TABS[(TABS.findIndex(([name]) => name === tab) + by + TABS.length) % TABS.length][0]);
+      keyed.get(`tab:${tab}`).focus();
+    }
     function setFocusMode(on) {
       focusMode = Boolean(on && session);
+      if (focusMode) tab = "review";
       doc.body.classList.toggle("pair-focus", focusMode);
       draw();
     }
@@ -468,6 +541,11 @@
       const saved = readLayout();
       layout = applyLayout(labels, saved);
       rowOrder = saved && ["mine", "differences"].includes(saved.rows) ? saved.rows : "file";
+      tab = "review";
+      restartTable();
+      columnNames = labels.filter((l) => l.index !== undefined).map((l) => l.key);
+      starters = rules.starterRules(session.columns);
+      draft = firstDraft();
       filters.replaceChildren(...filterBar());
     }
     function closeFile() {
@@ -475,7 +553,7 @@
       const changed = session.counts().changed;
       const close = () => {
         session = null; message = null; handle = base = attempt = null; labels = layout = []; live.textContent = "";
-        filters.replaceChildren(); setFocusMode(false);
+        filters.replaceChildren(); restartTable(); setFocusMode(false);
       };
       if (!changed) { close(); return; }
       ask("Close without saving?", [h("p", {}, `${plural(changed, "decision")} ${changed === 1 ? "is" : "are"} not saved.`)],
@@ -487,7 +565,8 @@
 
     const problem = (kind, text) => Object.assign(new Error(text || SAVE_PROBLEMS[kind]), { kind });
     const readDisk = async () => new Uint8Array(await (await handle.getFile()).arrayBuffer());
-    const clock = () => new Date(now()).toTimeString().slice(0, 5);
+    const timeText = (time) => new Date(time).toTimeString().slice(0, 5);
+    const clock = () => timeText(now());
 
     function sameAs(bytes, disk) {
       if (sameBytes(bytes, disk)) return true;
@@ -758,7 +837,7 @@
       if (number && session.find(number)) return [{ where: "Go to", name: `Go to pair ${session.find(number).number}`, run: () => goTo(number) }];
       if (/^\d+$/.test(number)) return [];
       const n = session.counts();
-      if (session.canUndo) add("Actions", "Undo the last decision", undo, "Ctrl Z");
+      if (session.canUndo) add("Actions", `Undo the last ${session.undoSize > 1 ? `${count(session.undoSize)} decisions` : "decision"}`, undo, "Ctrl Z");
       add("Actions", handle ? "Save" : "Save as a downloaded copy", saveDialog, "Ctrl S");
       if (handle) add("Actions", "Download a copy", downloadCopy);
       if (saveEvery) add("Actions", `Stop saving ${everyText(saveEvery)}`, () => { saveEvery = 0; say("Saving is up to you again"); draw(); });
@@ -771,10 +850,12 @@
       add("Actions", `Turn letter and arrow keys ${keysOn ? "off" : "on"}`, () => { keysOn = !keysOn; draw(); });
       if (options.toggleTheme) add("Actions", "Light or dark mode", options.toggleTheme);
       add("Actions", "Close this file", closeFile);
-      add("Filter", `Show all pairs (${count(n.all)})`, clearFilter);
-      add("Filter", `Show Undecided (${count(n.undecided)})`, () => onlyFilter({ status: "undecided" }));
-      for (const [value, word] of DECISIONS) add("Filter", `Show ${word} (${count(n[value])})`, () => onlyFilter({ status: value }));
-      add("Filter", "Show pairs with a conflict", () => onlyFilter({ conflict: true }));
+      for (const [name, word] of TABS) if (name !== tab) add("Actions", `Open the ${word.toLowerCase()}`, () => showTab(name));
+      add("Filter", `Show all pairs (${count(n.all)})`, () => showOnly({}));
+      add("Filter", `Show Undecided (${count(n.undecided)})`, () => showOnly({ status: "undecided" }));
+      for (const [value, word] of DECISIONS) add("Filter", `Show ${word} (${count(n[value])})`, () => showOnly({ status: value }));
+      add("Filter", "Show pairs with a conflict", () => showOnly({ conflict: true }));
+      for (const rule of starters) add("Rules, opens the preview", `${rule.name}: ${DECISION_WORD[rule.value]}`, () => { useRule(rule); showTab("rules"); });
       const words = typed.split(/\s+/);
       return all.filter((c) => words.every((w) => `${c.where} ${c.name}`.toLowerCase().includes(w)));
     }
@@ -840,10 +921,11 @@
       // Holding Enter on a decision button would decide pair after pair.
       if (event.repeat && key === "enter") { event.preventDefault(); return; }
       if (key === "escape" && focusMode) { setFocusMode(false); return; }
-      if (!keysOn) return;
       const arrow = { arrowleft: -1, arrowright: 1 }[key];
+      // Arrow keys on a tab have moved to the next tab already (onTabKey).
+      if (!keysOn || tab === "rules" || (arrow && String(target.reviewKey).startsWith("tab:"))) return;
       if (target.tagName === "SELECT" && (arrow || /^\S$/.test(key))) event.preventDefault();
-      if (event.repeat && !arrow) return;
+      if (tab !== "review" || (event.repeat && !arrow)) return;   // in the table no single pair is meant
       if (DECISION_KEYS[key]) decide(DECISION_KEYS[key]);
       else if (key === "u") decide(null);
       else if (key === "f") setFocusMode(!focusMode);
@@ -993,7 +1075,7 @@
       const problem = !item.decision && PROBLEM_TEXT[item.pair.problem];
       const keyRows = labels.filter((l) => KEY_ROLES.includes(l.role)).sort((a, b) => KEY_ROLES.indexOf(a.role) - KEY_ROLES.indexOf(b.role));
       const fact = (name, ...value) => h("span", { class: "pr-fact" }, name, h("b", {}, value));
-      const time = item.time ? `, ${new Date(item.time).toTimeString().slice(0, 5)}` : "";
+      const time = item.time ? `, ${timeText(item.time)}` : "";
       return h("article", { class: `pr-card${compact ? " pr-compact" : ""}`, "aria-label": `Pair ${item.number}`, tabindex: "-1", key: "card" },
         h("div", { class: "pr-card-head" },
           h("h2", {}, `Pair ${item.number}`, h("small", {}, `${count(at + 1)} of ${count(list.length)}${session.filtered ? " shown" : ""}`)),
@@ -1026,6 +1108,180 @@
             on: { change: (event) => { keysOn = event.target.checked; draw(); } } }), " Letter and arrow keys"),
           dock));
     }
+
+    // ---- the table
+
+    function setTicked(items, on) {
+      for (const item of items) { if (on) selected.add(item); else selected.delete(item); }
+      draw();
+    }
+    function markSelected(items, value) {
+      const undecided = items.filter((i) => !i.decision), decided = items.length - undecided.length, word = DECISION_WORD[value];
+      const mark = (list) => {
+        const changed = session.mark(list, value, now()).length;
+        selected.clear();
+        if (changed) changedMany(`${plural(changed, "pair")} marked ${word}`);
+        else { say(`Already marked ${word}`); draw(); }
+      };
+      if (!items.some((i) => i.decision && i.decision !== value)) { mark(items); return; }
+      const single = items.length === 1, which = undecided.length ? `${count(decided)} of the ${count(items.length)}` : `All ${count(items.length)}`;
+      ask(undecided.length ? "Some of these are already decided" : "Already decided",
+        [h("p", {}, single ? "This pair already has a decision." : `${which} selected pairs already ${decided === 1 ? "has" : "have"} a decision.`)],
+        [["Cancel"], [single ? "Change it" : `Change all ${count(items.length)}`, () => mark(items)],
+          undecided.length > 0 && [`Mark only the ${count(undecided.length)} undecided`, () => mark(undecided), true]].filter(Boolean));
+    }
+    function namesCell(item, nameLabels) {
+      const sides = [0, 1].map((side) => nameLabels.map((l) => {
+        const values = item.pair.members.map((m) => m.values[l.index]);
+        return isBlank(values[side]) ? [] : rules.differenceMarks(item.results[l.index], l.role, ...values)[side];
+      }).filter((parts) => parts.length));
+      return h("td", { class: "pr-names" }, sides.map((names) => (!names.length ? h("div", { class: "pr-blank" }, "blank")
+        : h("div", {}, names.map((parts, i) => [i > 0 && " ", ...parts.map(([text, marked]) => (marked ? h("mark", {}, text) : text))])))));
+    }
+    const openPair = (item, where) => h("button", { type: "button", class: "pr-link", key: `${where}:${item.number}`,
+      "aria-label": `Open pair ${item.number}`, on: { click: () => goTo(item.number) } }, item.number);
+    function pairTable({ list }) {
+      const nameLabels = labels.filter((l) => l.role === "name");
+      const compared = TABLE_ROLES.map((role) => labels.find((l) => l.role === role)).filter(Boolean);
+      const shown = list.slice(0, tableRows), ticked = list.filter((i) => selected.has(i)), more = Math.min(TABLE_STEP, list.length - shown.length);
+      const all = h("input", { type: "checkbox", key: "select-all", checked: ticked.length === list.length,
+        on: { change: (event) => setTicked(list, event.target.checked) } });
+      all.indeterminate = ticked.length > 0 && ticked.length < list.length;
+      const row = (item) => {
+        const node = h("tr", { class: selected.has(item) && "pr-ticked" },
+          h("td", { class: "pr-tick" }, h("input", { type: "checkbox", key: `tick:${item.number}`, "aria-label": `Select pair ${item.number}`,
+            checked: selected.has(item), on: { change: (event) => setTicked([item], event.target.checked) } })),
+          h("td", { "data-label": "Pair" }, openPair(item, "row")),
+          h("td", { class: "pr-number", "data-label": "Score" }, scoreText(item.score)),
+          nameLabels.length > 0 && namesCell(item, nameLabels),
+          compared.map((l) => h("td", { "data-label": l.text, "data-state": item.results[l.index].state }, evidence(item.results[l.index].state))),
+          h("td", {}, badge(item.decision)),
+          h("td", { class: "pr-from" }, DECIDED_SHORT[item.from] || ""));
+        node.reviewPair = item.number;
+        return node;
+      };
+      return h("section", { "aria-label": "Pairs" },
+        h("div", { class: "pr-action-bar", tabindex: "-1", key: "card" },
+          h("label", { class: "pr-select-all" }, all, ` Select all ${plural(list.length, "pair")}${session.filtered ? " in this filter" : ""}`),
+          ticked.length ? [
+            h("strong", {}, `${plural(ticked.length, "pair")} selected`),
+            h("div", { class: "pr-mark" }, DECISIONS.map(([value, word]) => button(`mark:${value}`, `Mark ${word}`, () => markSelected(ticked, value)))),
+            button("clear-selection", "Clear selection", () => { selected.clear(); draw(); })
+          ] : h("span", { class: "pr-hint" }, "Tick pairs to decide several at once."),
+          dock),
+        h("div", { class: "table-wrap" }, h("table", { class: "pr-table" },
+          h("thead", {}, h("tr", {}, h("th", { scope: "col" }, h("span", { class: "visually-hidden" }, "Select")),
+            ["Pair", "Score", nameLabels.length > 0 && "Names", ...compared.map((l) => l.text), "Decision", "Decided by"].filter(Boolean)
+              .map((text) => h("th", { scope: "col", class: text === "Score" && "pr-number" }, text)))),
+          h("tbody", {}, shown.map(row)))),
+        more > 0 && h("div", { class: "pr-more" },
+          button("show-more", `Show ${count(more)} more`, () => { tableRows += TABLE_STEP; draw(); }),
+          h("span", {}, `${count(shown.length)} of ${count(list.length)} shown. Select all covers every pair in the filter, not only these.`)));
+    }
+
+    // ---- the rules
+
+    function firstDraft() {
+      const roles = labels.filter((l) => l.index !== undefined);
+      const found = ["pan", "passport", "dob"].map((role) => roles.find((l) => l.role === role)).find(Boolean);
+      return { value: "no", conditions: [found ? { column: found.index, test: "conflict" } : { column: "score", test: "max", value: null }] };
+    }
+    function useRule(rule) { draft = { value: rule.value, conditions: rule.conditions.map((c) => ({ ...c })) }; }
+    function previewText({ matching, open }) {
+      if (draft.conditions.some((c) => c.column === "score" && c.value === null)) return ["", "Enter a score to see the pairs."];
+      if (!matching.length) return ["", "No pair matches this rule."];
+      const matches = `${plural(matching.length, "pair")} ${matching.length === 1 ? "matches" : "match"}.`;
+      if (!open.length) return ["", `${matches} All are already decided.`];
+      const decided = matching.length - open.length;
+      return [`${plural(open.length, "undecided pair")} would be marked ${DECISION_WORD[draft.value]}`,
+        `${matches} ${decided ? `${count(decided)} already decided, left as they are.` : "None is decided yet."}`];
+    }
+    // Drawn apart from the conditions, so typing a score is never interrupted.
+    const rulePreview = h("div", { class: "pr-preview" }), ruleActions = h("div", { class: "pr-rule-actions" });
+    function drawPreview() {
+      const found = session.preview(draft), [result, text] = previewText(found), { open } = found;
+      const listed = open.slice(0, PREVIEW_PAIRS), rest = open.length - listed.length;
+      rulePreview.replaceChildren(...[
+        result && h("p", { class: "pr-preview-result" }, result), h("p", {}, text),
+        listed.length > 0 && h("p", { class: "pr-preview-pairs" }, "Pairs ", listed.map((item) => [openPair(item, "preview"), " "]), rest > 0 && `and ${count(rest)} more`),
+        rules.usesScore(draft) && h("p", { class: "pr-warning" }, "This rule uses the score. Its decisions stay out of the thresholds unless you include them there, because they would only repeat the score.")
+      ].filter(Boolean));
+      ruleActions.replaceChildren(button("rule-apply", open.length ? `Mark ${plural(open.length, "pair")} as ${DECISION_WORD[draft.value]}` : "Nothing to mark",
+        applyDraft, { class: "button-primary", disabled: !open.length }), dock);
+      return result || text;
+    }
+    function changeDraft(run) {
+      run();
+      draw();
+      live.textContent = previewText(session.preview(draft))[0] || previewText(session.preview(draft))[1];
+    }
+    function applyDraft() {
+      const marked = session.applyRule(draft, now()).length;
+      if (marked) changedMany(`${plural(marked, "pair")} marked ${DECISION_WORD[draft.value]} by a rule`);
+    }
+    function undoRule(rule) {
+      const cleared = session.undoRule(rule).length;
+      if (cleared) changedMany(`${plural(cleared, "pair")} ${cleared === 1 ? "is" : "are"} undecided again`);
+    }
+    function conditionRow(condition, i) {
+      const { conditions } = draft, isScore = condition.column === "score", name = (what) => `Condition ${i + 1}, ${what}`;
+      const choose = (what, choices, chosen, run) => h("select", { key: `condition:${i}:${what}`, "aria-label": name(what),
+        on: { change: (event) => changeDraft(() => run(event.target.value)) } },
+        choices.map(([value, text]) => h("option", { value, selected: value === chosen }, text)));
+      const field = choose("field", [["score", "Score"], ...columnNames.map((text, column) => [String(column), text])], String(condition.column), (value) => {
+        if (value === "score") conditions[i] = { column: "score", test: "min", value: null };
+        else conditions[i] = { column: Number(value), test: isScore ? "same" : condition.test };
+      });
+      const test = choose("test", isScore ? Object.entries(rules.SCORE_TESTS).map(([key, [text]]) => [key, `is ${text}`])
+        : Object.entries(rules.RULE_TESTS).map(([key, [text]]) => [key, text]), condition.test, (value) => { condition.test = value; });
+      field.value = String(condition.column);
+      test.value = condition.test;
+      return h("li", {}, h("span", { "aria-hidden": true }, i ? "and" : "If"), field, test,
+        isScore && h("input", { type: "number", step: "0.5", key: `condition:${i}:score`, "aria-label": name("score"),
+          value: condition.value === null ? "" : String(condition.value),
+          on: { input: (event) => { condition.value = numberOf(event.target.value); live.textContent = drawPreview(); } } }),
+        conditions.length > 1 && button(`condition:${i}:remove`, "\u2715", () => {
+          changeDraft(() => conditions.splice(i, 1));
+          keyed.get(`condition:${Math.min(i, conditions.length - 1)}:field`).focus();
+        }, { "aria-label": `Remove condition ${i + 1}` }));
+    }
+    function addCondition() {
+      const taken = draft.conditions.map((c) => c.column), free = columnNames.findIndex((_, column) => !taken.includes(column));
+      changeDraft(() => draft.conditions.push(free < 0 ? { column: "score", test: "min", value: null } : { column: free, test: "same" }));
+      keyed.get(`condition:${draft.conditions.length - 1}:field`).focus();
+    }
+    function rulesScreen() {
+      const box = (title, ...content) => h("section", { class: "pr-rule-box" }, h("h2", {}, title), ...content);
+      const used = session.rulesUsed();
+      drawPreview();
+      return h("div", { class: "pr-rules-screen" },
+        h("section", { class: "pr-rule-box", tabindex: "-1", key: "card" }, h("h2", {}, "Mark pairs by a rule"),
+          h("p", {}, "You see the pairs first. Pairs that already have a decision are never changed."),
+          h("ul", { class: "pr-conditions" }, draft.conditions.map(conditionRow)),
+          button("condition:add", "Add condition", addCondition, { disabled: draft.conditions.length >= rules.MAX_CONDITIONS }),
+          h("div", { class: "pr-mark-as" }, h("span", { "aria-hidden": true }, "Mark as"),
+            group("rule-value", "Mark as", DECISIONS, draft.value, (value) => changeDraft(() => { draft.value = value; }))),
+          rulePreview, ruleActions),
+        h("div", {},
+          box("Starter rules", h("p", {}, starters.length ? "Opens the rule in the editor. Nothing is marked yet." : "No starter rule fits the columns of this file."),
+            starters.length > 0 && h("ul", { class: "pr-rule-list" }, starters.map((rule, i) => h("li", {},
+              h("span", {}, rule.name, h("small", {}, rules.ruleText(rule, columnNames))), badge(rule.value),
+              button(`starter:${i}`, "Use", () => changeDraft(() => useRule(rule)), { "aria-label": `Use rule: ${rule.name}` }))))),
+          box("Rules used on this file", used.length === 0 ? h("p", {}, "None yet.")
+            : h("ul", { class: "pr-rule-list" }, used.map(({ rule, time, count: pairs }, i) => h("li", {},
+              h("span", {}, rules.ruleText(rule, columnNames),
+                h("small", {}, `${plural(pairs, "pair")}, ${timeText(time)}${rules.usesScore(rule) ? ", uses the score" : ""}`)),
+              badge(rule.value), button(`rule-undo:${i}`, "Undo rule", () => undoRule(rule))))))));
+    }
+
+    function drawTabs() {
+      tabs.replaceChildren(...(session ? TABS : []).map(([name, word]) => h("button", { type: "button", class: "result-tab", role: "tab",
+        key: `tab:${name}`, "aria-selected": String(name === tab), tabindex: name === tab ? "0" : "-1", on: { click: () => showTab(name) } }, word)));
+      if (session) {
+        view.setAttribute("role", "tabpanel");
+        view.setAttribute("aria-label", TABS.find(([name]) => name === tab)[1]);
+      } else for (const name of ["role", "aria-label"]) view.removeAttribute(name);
+    }
     // Redrawing removes the focused button; the new one takes the focus, or the pair does.
     function keepingFocus(paint) {
       const active = doc.activeElement, key = active && active.reviewKey;
@@ -1044,6 +1300,8 @@
       keyed = new Map();
       host.classList.toggle("pr-open", Boolean(session));
       drawMessage();
+      drawTabs();
+      filters.hidden = Boolean(session) && tab === "rules";
       if (!session) {
         head.replaceChildren();
         view.replaceChildren(...openScreen());
@@ -1051,7 +1309,8 @@
         const now = session.view();
         drawHead();
         drawFilters(now.list.length);
-        view.replaceChildren(now.item ? pairCard(now) : h("div", { class: "pr-card pr-empty" },
+        if (tab === "rules") view.replaceChildren(rulesScreen());
+        else view.replaceChildren(now.item ? (tab === "table" ? pairTable : pairCard)(now) : h("div", { class: "pr-card pr-empty" },
           h("h2", {}, "No pairs match these filters"),
           h("p", {}, "Change or clear the filters to see pairs again."),
           button("clear-empty", "Clear filters", clearFilter), dock));
