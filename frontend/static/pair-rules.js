@@ -161,6 +161,25 @@
       .concat(b.map((w, j) => (free[j] ? ["", w, alone(w, j)] : null)).filter(Boolean));
   }
 
+  // Compatible names: the same surname, and the given names in the same order, where one side may hold an initial
+  // or leave a middle name out. Says how ("initials", "middle name absent"), or "" when they are not compatible.
+  // The first names must belong together, and a surname of one letter is not enough. Optional words do not count.
+  function compatibleNames(x, y) {
+    const [a, b] = [x, y].map((name) => nameParts(name).words.filter((w, i) => !isOptional(w, i))).sort((p, q) => p.length - q.length);
+    if (a.length < 2) return "";
+    const kindOf = (p, q) => (WORD_KINDS.find((k) => k[0] !== "spelling" && k[1](p, q)) || [""])[0];
+    const last = [a[a.length - 1], b[b.length - 1]];
+    if (last.some((w) => w.length < 2) || !kindOf(...last)) return "";
+    let at = 0, initials = false;
+    for (let i = 0; i < a.length - 1; i++, at++) {
+      while (i > 0 && at < b.length - 1 && !kindOf(a[i], b[at])) at++;
+      const kind = at < b.length - 1 ? kindOf(a[i], b[at]) : "";
+      if (!kind) return "";
+      if (kind === "initial") initials = true;
+    }
+    return [initials && "initials", a.length < b.length && "middle name absent"].filter(Boolean).join(", ");
+  }
+
   function compareNames(x, y) {
     const a = nameParts(x), b = nameParts(y), same = x === y;
     const tags = [...new Set(a.tags.concat(b.tags))];
@@ -362,7 +381,7 @@
   }
 
   const api = {
-    PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SAME_SOUND, ROLE_WORDS, VALID, roleOf, nameParts, wordSimilarity, compareValues, comparePair, differenceMarks,
+    PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SAME_SOUND, ROLE_WORDS, VALID, roleOf, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
     RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

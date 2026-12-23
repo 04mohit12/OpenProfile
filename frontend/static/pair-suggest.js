@@ -28,13 +28,13 @@
       const list = own.filter((c) => c.part === part);
       return list.find((c) => text(0, c.i) && text(1, c.i)) || list.find((c) => text(0, c.i) || text(1, c.i));
     });
-    const missing = { missing: true, huf: false, fits: false, firstDiffers: false, sure: "", weak: "" };
+    const missing = { missing: true, huf: false, fits: false, firstDiffers: false, sure: "", weak: "", compatible: "" };
     if (!picked[0]) return missing;
     const [one, two] = [0, 1].map((m) => picked.filter(Boolean).map((c) => text(m, c.i)).filter(Boolean).join(" "));
     const found = rules.compareValues("name", one, two);
     if (found.state === "none" || !text(0, picked[0].i) || !text(1, picked[0].i)) return { ...missing, huf: found.huf };
     return { missing: false, huf: found.huf, fits: found.fits, firstDiffers: found.firstDiffers, sure: found.fits ? sureness(found.align || []) : "",
-      weak: found.fits ? weakness(rules, found.align || [], one, two) : "" };
+      weak: found.fits ? weakness(rules, found.align || [], one, two) : "", compatible: found.fits ? rules.compatibleNames(one, two) : "" };
   }
   // "same" or "variant" when every word of the name is the same, or a listed variant. Tags and optional words do not count.
   // One word that is only similar, an initial or extra makes the name neither.
@@ -78,6 +78,9 @@
     yesId: "SOP Yes: matching PAN or passport",
     yesDob: "SOP Yes: same or variant name, and same real birth date",
     yesMobile: "SOP Yes: same or variant name, same mobile, and same city or postal code",
+    yesCompatible: "SOP Yes: real birth date + mobile/locality",
+    dobOnly: "SOP Maybe: compatible name and real birth date, without the same mobile, city or postal code",
+    noDob: "SOP Maybe: compatible name and mobile or email, without the same real birth date",
     email: "SOP Maybe: name and email only",
     noPlace: "SOP Maybe: name and mobile, without the same city or postal code",
     fuzzy: "SOP Maybe: similar first name with only a mobile or email",
@@ -94,7 +97,7 @@
     const place = postal === "match" ? "postal code" : city === "match" && postal !== "differs" ? "city" : "";
     const say = (rule, decision, confidence, ...reasons) => ({ rule, decision, confidence, reasons: reasons.filter(Boolean) });
     const names = name.sure === "same" ? "same name" : name.sure === "variant" ? "listed variant of the name"
-      : name.weak === "spelling" ? "the first name is only similar" : name.weak === "initial" ? "the first name is only an initial"
+      : name.compatible ? `name compatible (${name.compatible})` : name.weak === "spelling" ? "the first name is only similar" : name.weak === "initial" ? "the first name is only an initial"
         : "the full names are not the same";
     const noFit = name.missing ? "a name is missing" : "the names do not match well enough";
     const contacts = [phone === "match" && "same mobile", email === "match" && "same email"];
@@ -133,10 +136,14 @@
     if (name.sure && phone === "match" && place && !passportsDiffer) {
       return say(12, "yes", "medium", SOP.yesMobile, ...contacts, `same ${place}`, names);
     }
+    const compatible = !name.sure && name.compatible;
+    if (compatible && sameDob && (phone === "match" || place) && !passportsDiffer) {
+      return say(13, "yes", "medium", SOP.yesCompatible, names, "same birth date", ...contacts, place && `same ${place}`);
+    }
     const mixed = name.fits && passportsDiffer;
-    const sop = mixed ? SOP.mixed : !name.fits || !contact || sameDob ? SOP.partial : name.weak ? SOP.fuzzy
+    const sop = mixed ? SOP.mixed : compatible && sameDob ? SOP.dobOnly : compatible && contact ? SOP.noDob : !name.fits || !contact || sameDob ? SOP.partial : name.weak ? SOP.fuzzy
       : !name.sure ? SOP.partial : phone === "match" ? SOP.noPlace : SOP.email;
-    return say(13, "maybe", name.fits && !name.weak && !mixed ? "medium" : "low", sop,
+    return say(14, "maybe", name.fits && !name.weak && !mixed ? "medium" : "low", sop,
       mixed && "same birth date, but different valid passports",
       ...(!contact ? ["no PAN, passport, mobile or email matches", name.fits ? names : noFit] : name.fits ? [...contacts, names] : [`same ${contact}, but ${noFit}`]),
       sameDob && !mixed && "same birth date", phone === "match" && !place && (postal === "differs" ? "different postal codes" : city === "differs" && "different cities"),

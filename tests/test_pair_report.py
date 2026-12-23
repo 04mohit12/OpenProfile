@@ -217,4 +217,4 @@ def test_accuracy_on_the_reviewed_file_can_be_exported_as_counts_only():
     got = page(MIXED + """tab("Accuracy"); click(button("Accuracy report (CSV)")); return downloads[0];""", A_REVIEWED)
     assert got[0].endswith("_accuracy.csv")
     rows = list(csv.reader(io.StringIO(got[1].lstrip("\ufeff"))))
-    assert ["Agree", "94"] in [r[:2] for r in rows] and ["Suggested Yes", "28", "0", "0"] in [r[:4] for r in rows]
+    assert ["Agree", "114"] in [r[:2] for r in rows] and ["Suggested Yes", "48", "0", "0"] in [r[:4] for r in rows]

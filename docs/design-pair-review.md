@@ -257,11 +257,12 @@ const KNOWN_DIFFERENT_NAMES = [
 ## 5. Suggestions
 The first rule that applies decides. **The first words of the reason name the SOP rule**, for example "SOP Yes: matching PAN or passport; same PAN; same name". Reasons are fixed words and contain no values.
 
-**Yes is suggested in three ways only:**
+**Yes is suggested in four ways only:**
 
 1. The same valid PAN or passport, and the names fit.
 2. The same or a variant name, and the same real birth date.
 3. The same or a variant name, the same mobile, and the same city or postal code.
+4. A compatible name (initials, or no middle name on one side), the same real birth date, and the same mobile, city or postal code.
 
 | # | Evidence | Suggestion | Confidence |
 |---|---|---|---|
@@ -277,19 +278,23 @@ The first rule that applies decides. **The first words of the reason name the SO
 | 10 | Same PAN or passport, but names do not fit, or a name is missing | Maybe | Low |
 | 11 | Way 2: same or variant name, and same real birth date | Yes | High with the same mobile or email, else Medium |
 | 12 | Way 3: same or variant name, same mobile, and same city or postal code | Yes | Medium |
-| 13 | Anything else | Maybe | Medium when the names fit with a clear first name, else Low |
+| 13 | Way 4: compatible name, same real birth date, and same mobile, city or postal code | Yes | Medium |
+| 14 | Anything else | Maybe | Medium when the names fit with a clear first name, else Low |
 
-Common cases of rule 13:
+Common cases of rule 14:
 
 | Evidence | Reason starts with |
 |---|---|
 | Name and email only | SOP Maybe: name and email only |
 | Name and mobile, but the city and postal code differ, are blank or are placeholders | SOP Maybe: name and mobile, without the same city or postal code |
-| First name only similar or an initial, with a mobile or email | SOP Maybe: similar first name with only a mobile or email |
+| Compatible name and birth date, but not the same mobile, city or postal code (an email is not enough) | SOP Maybe: compatible name and real birth date, without the same mobile, city or postal code |
+| Compatible name and mobile or email, but the birth date is blank, a placeholder or has day and month swapped | SOP Maybe: compatible name and mobile or email, without the same real birth date |
+| First name only similar, with a mobile or email | SOP Maybe: similar first name with only a mobile or email |
 | Same name and birth date, but different valid passports (Low) | Not in the SOP, so Maybe: strong evidence disagrees |
 | Any other partial match | SOP Maybe: partial match without a PAN or passport |
 
-- **Same or variant name:** every word is the same or a listed variant (section 4). Tags such as STAFF and optional words do not count. An initial, a word that is only similar, or an extra word such as a middle name on one side makes it a partial match.
+- **Same or variant name:** every word is the same or a listed variant (section 4). Tags such as STAFF and optional words do not count. A word that is only similar, or a surname on one side only, makes it a partial match.
+- **Compatible name:** the surnames are the same or a listed variant, and the given names fit in the same order. One side may hold an initial or leave middle names out: R KUMAR SHARMA, R K SHARMA, R SHARMA and RAVI SHARMA all fit RAVI KUMAR SHARMA. The first names must belong together, so K SHARMA does not fit. Not compatible either: a wrong initial, two different middle names, a similar spelling, a surname that is missing or only an initial, and S DEVI with SITA DEVI, because DEVI is an optional word.
 - **Same city or postal code:** one of them must match and be real. A different postal code is another locality, even in the same city. District and address lines are not used.
 - **Placeholders never match**, and neither does text in an email column that is not an email address ("none given").
 - Columns about relatives (father, mother, spouse, nominee, guardian) are not used at all. First, middle and last name columns are read as one name.
@@ -301,7 +306,7 @@ Common cases of rule 13:
 - **Nothing goes into Same? without an explicit accept.** "Accept all" starts at **High confidence only**; Medium or Low must be chosen each time. It first shows how many pairs it will change.
 - On the Review tab suggestions are hidden by default, so they do not influence a manual review. The "Suggestion" switch shows them until the file is closed.
 
-On synthetic batch A the rules agree with the intended answer for 94 of 120 pairs. The other 26 are Yes in the file and Maybe here, because the SOP asks for more: 12 hold initials and 8 lack the middle name on one side (all 20 with the same birth date and mobile), and 6 have the same mobile but another city, with no real birth date. No suggested Yes or No is wrong. On batch B they agree for all 40 decided pairs. **This proves little, because I made both the data and the rules.** The accuracy tab on your reviewed files is the real test.
+On synthetic batch A the rules agree with the intended answer for 114 of 120 pairs. The other 6 are Yes in the file and Maybe here: they have the same mobile but another city, with no real birth date. No suggested Yes or No is wrong. On batch B they agree for all 40 decided pairs. **This proves little, because I made both the data and the rules.** The accuracy tab on your reviewed files is the real test.
 
 ## 6. Thresholds
 - **Autolink** = the lowest score where the reviewed pairs at or above it are at least X% Yes.
@@ -453,7 +458,8 @@ Added 2026-12-23:
 9. A review report can be opened beside the `.xls`; only pair number and "Decided by" are read.
 10. Working files hold only the reviewer's pairs and need not be MDM files. Merge writes into the original.
 11. The name word lists in section 4.
-12. Suggestions follow the SOP exactly: Yes only in the three ways of section 5. Name and email only is Maybe.
+12. Suggestions follow the SOP exactly: Yes only in the four ways of section 5. Name and email only is Maybe.
+13. A compatible name (initials, or no middle name) gives Yes with Medium confidence only with the same real birth date and the same mobile, city or postal code.
 
 ## 13. Borrowed ideas
 Added 2026-12-22, after trying another tool for reviewing pairs with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.
