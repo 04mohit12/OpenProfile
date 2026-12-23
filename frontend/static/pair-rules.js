@@ -38,10 +38,19 @@
   // What a column holds, from its SEGMENT|field name. The first match counts.
   const ROLE_WORDS = [
     ["place", /CITY|DISTRICT|STATE/], ["name", /NAME/], ["pan", /\bPAN\b|PANNO/], ["passport", /PASSPORT/],
+    ["aadhaar", /AA?DHAA?R|(^|[^A-Z])UID(AI)?([^A-Z]|NO|NUM|$)/], ["licence", /DRIVING|LICEN[CS]E|(^|[^A-Z])DL([^A-Z]|NO|NUM|$)/],
+    ["voter", /VOTER|(^|[^A-Z])EPIC/],
     ["dob", /DOB|BIRTH/], ["gender", /GENDER|SEX/], ["phone", /PHONE|MOBILE|PHNUMBER/], ["email", /EMAIL/],
-    ["postal", /POSTAL|ZIP|PINCODE/], ["address", /ADDRESS\d|ADDRLINE/]
+    ["postal", /POSTAL|ZIP|PINCODE/], ["address", /ADDRESS\d|ADDRLINE/],
+    ["kyc", /KYC/]                       // an ID of any kind: the shape of the number says which
   ];
-  const VALID = { pan: /^[A-Z]{5}[0-9]{4}[A-Z]$/, passport: /^[A-Z][0-9]{7}$/, phone: /^[6-9][0-9]{9}$/ };
+  const VALID = {
+    pan: /^[A-Z]{5}[0-9]{4}[A-Z]$/, passport: /^[A-Z][0-9]{7}$/, phone: /^[6-9][0-9]{9}$/,
+    aadhaar: /^[2-9][0-9]{11}$/,         // and the check digit, see isAadhaar
+    licence: /^[A-Z]{2}[0-9]{13}$/, voter: /^[A-Z]{3}[0-9]{7}$/
+  };
+  // The numbers given to one person. Two different valid ones are a conflict.
+  const ID_WORD = { pan: "PAN", aadhaar: "Aadhaar", passport: "passport", licence: "driving licence", voter: "voter ID" };
   // Two name words are similar from this Jaro-Winkler similarity on. Words under minLetters must be equal
   // or listed as variants, because one letter weighs too much in them: RAJ and RAJA reach 0.94.
   const SIMILAR_WORDS = { atLeast: 0.90, minLetters: 5 };
@@ -74,6 +83,31 @@
   const clean = (v) => String(v == null ? "" : v).trim().replace(/\s+/g, " ").toUpperCase();
   const wordsOf = (text) => text.split(NOT_WORD).filter(Boolean);
   const lastTen = (text) => text.replace(/\D/g, "").slice(-10);
+
+  const idText = (text) => text.replace(/[^A-Z0-9]/g, "");
+
+  // The last digit of an Aadhaar number checks the others (Verhoeff): one wrong digit, or two digits swapped, is found.
+  const TIMES = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6], [3, 4, 0, 1, 2, 8, 9, 5, 6, 7], [4, 0, 1, 2, 3, 9, 5, 6, 7, 8],
+    [5, 9, 8, 7, 6, 0, 4, 3, 2, 1], [6, 5, 9, 8, 7, 1, 0, 4, 3, 2], [7, 6, 5, 9, 8, 2, 1, 0, 4, 3], [8, 7, 6, 5, 9, 3, 2, 1, 0, 4], [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
+  ];
+  const TURN = [1, 5, 7, 6, 2, 8, 3, 0, 9, 4];
+  function isAadhaar(number) {
+    const turned = (digit, times) => { let d = digit; for (let i = 0; i < times; i++) d = TURN[d]; return d; };
+    return VALID.aadhaar.test(number) && [...number].reverse().reduce((check, digit, at) => TIMES[check][turned(+digit, at % 8)], 0) === 0;
+  }
+  const isValidId = (role, number) => (role === "aadhaar" ? isAadhaar(number) : VALID[role].test(number));
+
+  // What a KYC column holds, from the shape of one value, or "".
+  const kindOfId = (value) => Object.keys(ID_WORD).find((role) => (role === "aadhaar" ? /^[0-9]{12}$/ : VALID[role]).test(idText(clean(value)))) || "";
+
+  // An Aadhaar number is shown with its last four digits only. The length stays the same.
+  function masked(role, value) {
+    const text = String(value == null ? "" : value);
+    if (role !== "aadhaar" && !(role === "kyc" && kindOfId(text) === "aadhaar")) return text;
+    let left = text.replace(/[^0-9]/g, "").length;
+    return text.replace(/[0-9]/g, (digit) => (left-- > 4 ? "X" : digit));
+  }
 
   // YYYY-MM-DD, or null when it is not a real date. Day comes before month in 12/04/1988.
   function isoDate(text) {
@@ -253,9 +287,10 @@
     const pa = isPlaceholder(role, a), pb = isPlaceholder(role, b);
     if (pa || pb) return is("none", pa && pb ? "placeholder" : "placeholder in member " + (pa ? 1 : 2));
     if (role === "name") return compareNames(a, b);
-    if (role === "pan" || role === "passport") {
-      const x = a.replace(/[^A-Z0-9]/g, ""), y = b.replace(/[^A-Z0-9]/g, "");
-      if (!VALID[role].test(x) || !VALID[role].test(y)) return is("none", "not a valid " + (role === "pan" ? "PAN" : "passport"));
+    if (role === "kyc") return is("none", kindOfId(a) && kindOfId(b) ? "different kinds of ID" : "not a known ID number");
+    if (ID_WORD[role]) {
+      const x = idText(a), y = idText(b);
+      if (!isValidId(role, x) || !isValidId(role, y)) return is("none", "not a valid " + ID_WORD[role]);
       return x === y ? is("exact") : is("conflict", "both valid");
     }
     if (role === "phone") {
@@ -271,8 +306,9 @@
       const [p, q] = [x.split("-"), y.split("-")];
       return p[0] === q[0] && p[1] === q[2] && p[2] === q[1] ? is("similar", "day and month swapped") : is("conflict", "both valid");
     }
+    // Half of all people share a gender: only a difference says something.
+    if (role === "gender") return a === b ? is("none", "the same, but not an identifier") : is("conflict");
     if (a === b) return is("exact");
-    if (role === "gender") return is("conflict");
     if (role === "address") {
       const x = wordsOf(a), y = wordsOf(b), n = sharedWords(x, y);
       if (n && n / Math.max(x.length, y.length) >= ADDRESS_MIN_SHARED) return is("similar", n + " words shared");
@@ -286,10 +322,12 @@
   }
 
   // One result for each attribute column. `columns` are the names, `pair` comes from the reader.
+  // The role of a KYC column is the kind of ID, when both values are of one kind.
   function comparePair(columns, pair) {
     const [one, two] = pair.members;
     return columns.map((column, i) => {
-      const role = roleOf(column);
+      const named = roleOf(column), kinds = named === "kyc" ? [kindOfId(one.values[i]), kindOfId(two.values[i])] : [];
+      const role = kinds[0] && kinds[0] === kinds[1] ? kinds[0] : named;
       return Object.assign({ column, role }, compareValues(role, one.values[i], two.values[i]));
     });
   }
@@ -354,8 +392,15 @@
     const a = String(x == null ? "" : x), b = String(y == null ? "" : y);
     if (result.state === "exact" || result.state === "none") return [plain(a), plain(b)];
     if (role === "name" && result.align) return [nameMarks(result.align, a, 0), nameMarks(result.align, b, 1)];
-    const c = ["pan", "passport", "dob", "phone"].includes(role) ? samePlaces(a, b) : commonCharacters(a, b);
+    const c = ID_WORD[role] || role === "dob" || role === "phone" ? samePlaces(a, b) : commonCharacters(a, b);
     return c.shared < MARK_MIN_SHARED ? [plain(a), plain(b)] : [parts(a, c.one), parts(b, c.two)];
+  }
+
+  // The same parts, with every Aadhaar number masked.
+  function maskedMarks(marks, role, value) {
+    const text = masked(role, value);
+    let at = 0;
+    return marks.map(([part, marked]) => [text.slice(at, at += part.length), marked]);
   }
 
   // ---------------------------------------------------------------- bulk rules
@@ -413,7 +458,7 @@
   }
 
   const api = {
-    PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, ROLE_WORDS, VALID, roleOf, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
+    PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, ROLE_WORDS, VALID, ID_WORD, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
     RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -58,7 +58,9 @@ CASES = [
     ("pan", "ABCDE1234F", "abcde1234f", "exact", ""),
     ("passport", "K1234567", "K1234567", "exact", ""),
     ("dob", "1988-04-12", "1988-04-12", "exact", ""),
-    ("gender", "F", "f", "exact", ""),
+    ("aadhaar", "999941057058", "9999 4105 7058", "exact", ""),
+    ("licence", "MH1220110012345", "mh-12 2011 0012345", "exact", ""),
+    ("voter", "ABX1234567", "abx1234567", "exact", ""),
     ("phone", "9876543210", "9876543210", "exact", ""),
     ("phone", 9876543210, "9876543210", "exact", ""),
     ("postal", "500001", 500001, "exact", ""),
@@ -79,6 +81,9 @@ CASES = [
     ("dob", "1988-04-12", "1988-04-13", "conflict", None),
     ("dob", "1988-04-12", "1989-12-04", "conflict", None),
     ("gender", "M", "F", "conflict", None),
+    ("aadhaar", "999941057058", "999971658847", "conflict", "both valid"),
+    ("licence", "MH1220110012345", "MH1220110012346", "conflict", "both valid"),
+    ("voter", "ABX1234567", "ABX1234568", "conflict", "both valid"),
     # different, not a conflict
     ("name", "ASHA RAO", "MEENA PILLAI", "different", "different first name"),
     ("name", "ASHA RAO", "ASHA PILLAI", "different", "different name"),
@@ -89,6 +94,13 @@ CASES = [
     ("postal", "500001", "500002", "different", None),
     ("place", "PUNE", "MUMBAI", "different", None),
     # not evidence
+    ("gender", "F", "f", "none", "the same, but not an identifier"),
+    ("aadhaar", "999941057058", "999941057059", "none", "not a valid Aadhaar"),                  # one digit wrong
+    ("aadhaar", "999941057059", "999941057059", "none", "not a valid Aadhaar"),                  # equal, but invalid
+    ("aadhaar", "99994105705", "999941057058", "none", "not a valid Aadhaar"),
+    ("aadhaar", "199941057051", "199941057051", "none", "not a valid Aadhaar"),                  # never starts with 0 or 1
+    ("licence", "MH12", "MH12", "none", "not a valid driving licence"),
+    ("voter", "1234567", "1234567", "none", "not a valid voter ID"),
     ("name", "", "", "none", "both blank"),
     ("name", "ASHA", None, "none", "only member 1 has it"),
     ("name", "  ", "ASHA", "none", "only member 2 has it"),
@@ -395,9 +407,58 @@ return [bad.slice(0, 5), states];
     ("GENDER|attrVal", "gender"), ("PERPHONE|phNumber", "phone"), ("EMAIL|address", "email"), ("PERADDRESS|postalcode", "postal"),
     ("PERADDRESS|address1", "address"), ("PERADDRESS|city", "place"), ("PERADDRESS|district", "place"),
     ("PERADDRESS|subdistrict", "place"), ("PERADDRESS|cityName", "place"), ("SOMETHING|else", "other"), ("COMPANY|idNumber", "other"),
+    ("AADHAAR|idNumber", "aadhaar"), ("KYC|aadharNo", "aadhaar"), ("KYC|ADHAR", "aadhaar"), ("UID|idNumber", "aadhaar"), ("FLUID|level", "other"),
+    ("DRIVINGLICENSE|idNumber", "licence"), ("KYC|drivingLicence", "licence"), ("KYC|DL_NO", "licence"), ("DL|idNumber", "licence"), ("HANDLE|dlx", "other"),
+    ("VOTER|idNumber", "voter"), ("KYC|voterId", "voter"), ("EPIC|idNumber", "voter"), ("VOTERID|voterName", "name"),
+    ("KYC|idNumber", "kyc"), ("PERKYC|value", "kyc"), ("KYC|PAN", "pan"), ("KYC|passportNo", "passport"),
 ])
 def test_role_comes_from_the_column_name(column, role):
     assert node("return R.roleOf(args[0]);", column) == role
+
+
+def verhoeff_digit(text):
+    """The check digit, worked out from the dihedral group instead of the usual tables."""
+    def times(a, b):
+        if a < 5:
+            return (a + b) % 5 + (0 if b < 5 else 5) if b < 5 else (a + b - 5) % 5 + 5
+        return (a - b) % 5 + 5 if b < 5 else (a - b) % 5
+    turn, check = [1, 5, 7, 6, 2, 8, 3, 0, 9, 4], 0
+    for place, digit in enumerate(reversed(text), 1):
+        value = int(digit)
+        for _ in range(place):
+            value = turn[value]
+        check = times(check, value)
+    return str(next(d for d in range(10) if times(check, d) == 0))
+
+
+def test_the_aadhaar_check_digit_is_verhoeff():
+    assert verhoeff_digit("236") == "3"                                       # the example in the literature
+    starts = [str(23456789012 + 7654321 * i) for i in range(60)]
+    whole = [s + verhoeff_digit(s) for s in starts]
+    wrong = [s + str((int(verhoeff_digit(s)) + 1 + i % 9) % 10) for i, s in enumerate(starts)]
+    swapped = [w[:4] + w[5] + w[4] + w[6:] for w in whole if w[4] != w[5]]
+    got = node("return args.map((list) => list.map((n) => R.isAadhaar(n)));", whole, wrong, swapped)
+    assert all(got[0]) and not any(got[1]) and len(swapped) > 40 and not any(got[2])
+
+
+def test_a_kyc_column_is_read_by_the_shape_of_the_number():
+    got = node("""
+const read = (x, y) => { const r = R.comparePair(["KYC|idNumber"], { members: [{ values: [x] }, { values: [y] }] })[0]; return [r.role, r.state, r.note]; };
+return args[0].map(([x, y]) => read(x, y));""", [
+        ["ABCPK1234L", "ABCPK1234L"], ["ABCPK1234L", "ZZTPM9876Q"], ["K1234567", "K1234567"], ["ABX1234567", "ABX1234567"],
+        ["MH12 20110012345", "MH1220110012345"], ["9999 4105 7058", "999941057058"], ["999941057058", "999971658847"], ["999941057059", "999941057059"],
+        ["ABCPK1234L", "K1234567"], ["Y", "Y"], ["ABCPK1234L", ""], ["", ""]])
+    assert got == [
+        ["pan", "exact", ""], ["pan", "conflict", "both valid"], ["passport", "exact", ""], ["voter", "exact", ""],
+        ["licence", "exact", ""], ["aadhaar", "exact", ""], ["aadhaar", "conflict", "both valid"], ["aadhaar", "none", "not a valid Aadhaar"],
+        ["kyc", "none", "different kinds of ID"], ["kyc", "none", "not a known ID number"], ["kyc", "none", "only member 1 has it"], ["kyc", "none", "both blank"]]
+
+
+def test_an_aadhaar_is_masked_to_its_last_four_digits():
+    got = node("return args[0].map(([role, v]) => R.masked(role, v));", [
+        ["aadhaar", "999941057058"], ["aadhaar", "9999 4105 7058"], ["aadhaar", 999941057058], ["aadhaar", "99994105705"], ["aadhaar", ""], ["aadhaar", None],
+        ["kyc", "9999-4105-7058"], ["kyc", "ABCPK1234L"], ["pan", "ABCPK1234L"], ["phone", "919812345670"]])
+    assert got == ["XXXXXXXX7058", "XXXX XXXX 7058", "XXXXXXXX7058", "XXXXXXX5705", "", "", "XXXX-XXXX-7058", "ABCPK1234L", "ABCPK1234L", "919812345670"]
 
 
 def test_compare_pair_reads_a_file_from_the_reader():
@@ -422,6 +483,7 @@ MARKS = [
     ("name", "RK NAIR", "RAVI KRISHNA NAIR", [], ["AVI", "RISHNA"]),
     ("name", "R.K. NAIR", "RK NAIR", [], []),
     ("name", "RAVI NAIR S/O MOHAN", "NAIR RAVI", [], []),
+    ("voter", "ABX1234567", "ABX1234568", ["7"], ["8"]),
     ("pan", "ABCDE1234F", "ZYXWV9876K", [], []),                   # nothing in common: no marks
     ("name", "ASHA RAO", "ASHA RAO", [], []),
     ("dob", "1900-01-01", "1988-04-12", [], []),                   # not evidence: no marks

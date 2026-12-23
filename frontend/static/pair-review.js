@@ -26,12 +26,12 @@
   // "Differences first": the lower number is shown higher.
   const DIFFERENCE_ORDER = { conflict: 0, different: 1, similar: 2, exact: 3, none: 4, info: 5 };
   // The fields that decide most pairs are repeated as chips above the values.
-  const KEY_ROLES = ["name", "pan", "passport", "dob", "phone", "email"];
-  const TABLE_ROLES = ["pan", "passport", "dob", "phone", "email"];   // the comparisons shown in the table
+  const KEY_ROLES = ["name", "pan", "aadhaar", "passport", "licence", "voter", "dob", "phone", "email"];
+  const TABLE_ROLES = ["pan", "aadhaar", "passport", "licence", "voter", "dob", "phone", "email"];   // the comparisons shown in the table
   const TABLE_STEP = 40;                          // rows shown at first, and added by "Show more"
   const PREVIEW_PAIRS = 14;                       // pair numbers listed under a rule
   const ROLE_LABEL = {
-    name: "Name", pan: "PAN", passport: "Passport", dob: "Birth date", gender: "Gender",
+    name: "Name", pan: "PAN", aadhaar: "Aadhaar", passport: "Passport", licence: "Driving licence", voter: "Voter ID", dob: "Birth date", gender: "Gender",
     phone: "Phone", email: "Email", postal: "Postal code"
   };
   const FIXED_ROWS = [["memrecno", "Member record"], ["source", "Source"], ["more", "Has more data?"]];
@@ -345,7 +345,7 @@
 
     let session = null, fileName = "", busy = false, openMessage = "";
     let labels = [], layout = [], rowOrder = "file";
-    let compact = false, focusMode = false, keysOn = true;
+    let compact = false, focusMode = false, keysOn = true, revealed = false;
     let message = null, messageTimer = null;
     let keyed = new Map();
     // Saving. handle: the opened file when the browser may write to it, else null. base: its bytes as last seen.
@@ -579,6 +579,7 @@
       layout = applyLayout(labels, saved);
       rowOrder = saved && ["mine", "differences"].includes(saved.rows) ? saved.rows : "file";
       tab = "review";
+      revealed = false;
       restartTable();
       thresholds.reset();
       suggestions.reset();
@@ -850,7 +851,7 @@
         h("ul", { class: "pr-rules" },
           state("exact", "The same value on both sides."),
           state("similar", "The same thing written differently, for example a spelling variant or a phone with 91 in front."),
-          state("conflict", "Two valid values that cannot both be right: PAN, passport, birth date or gender."),
+          state("conflict", "Two valid values that cannot both be right: PAN, Aadhaar, passport, driving licence, voter ID, birth date or gender."),
           state("different", "Not the same, but not proof either."),
           state("none", "Blank, or a value that only fills the field.")),
         h("h3", {}, "Names"),
@@ -902,6 +903,7 @@
       add("Actions", compact ? "Comfortable rows" : "Compact rows", () => { compact = !compact; draw(); });
       add("Actions", "Labels", labelsDialog);
       add("Actions", "How pairs are compared", rulesDialog);
+      if (holdsAadhaar()) add("Actions", revealed ? "Hide Aadhaar numbers" : "Show Aadhaar numbers", toggleAadhaar);
       add("Actions", "Export the review report", reports.dialog);
       add("Actions", `Turn letter and arrow keys ${keysOn ? "off" : "on"}`, () => { keysOn = !keysOn; draw(); });
       if (options.toggleTheme) add("Actions", "Light or dark mode", options.toggleTheme);
@@ -1112,10 +1114,15 @@
       bar.clear.hidden = !session.filtered;
     }
 
+    // Aadhaar numbers show their last four digits until they are revealed. That is for this file only and never stored.
+    const holdsAadhaar = () => labels.some((l) => l.role === "aadhaar" || l.role === "kyc");
+    function toggleAadhaar() { revealed = !revealed; draw(); }
+
     function valueCell(row, member) {
       const value = row.values[member];
       if (isBlank(value)) return h("div", { class: "pr-value pr-blank", role: "cell", "data-member": member + 1 }, "blank");
-      const parts = row.result ? rules.differenceMarks(row.result, row.label.role, ...row.values)[member] : [[String(value), false]];
+      const role = row.result && row.result.role, marks = row.result ? rules.differenceMarks(row.result, role, ...row.values)[member] : [[String(value), false]];
+      const parts = revealed || !row.result ? marks : rules.maskedMarks(marks, row.label.role, value);
       return h("div", { class: "pr-value", role: "cell", "data-member": member + 1 },
         parts.map(([text, marked]) => (marked ? h("mark", {}, text) : text)));
     }
@@ -1129,7 +1136,9 @@
     }
     function pairCard({ list, item, at }) {
       const problem = !item.decision && PROBLEM_TEXT[item.pair.problem];
-      const keyRows = labels.filter((l) => KEY_ROLES.includes(l.role)).sort((a, b) => KEY_ROLES.indexOf(a.role) - KEY_ROLES.indexOf(b.role));
+      // The place of a label among the key fields. A KYC column counts as the kind of ID it holds in this pair.
+      const place = (l) => (l.fixed ? -1 : KEY_ROLES.indexOf(item.results[l.index].role));
+      const keyRows = labels.filter((l) => place(l) >= 0).sort((a, b) => place(a) - place(b));
       const fact = (name, ...value) => h("span", { class: "pr-fact" }, name, h("b", {}, value));
       const time = item.time ? `, ${timeText(item.time)}` : "";
       return h("article", { class: `pr-card${compact ? " pr-compact" : ""}`, "aria-label": `Pair ${item.number}`, tabindex: "-1", key: "card" },
@@ -1142,6 +1151,7 @@
             group("density", "Row spacing", [["comfortable", "Comfortable"], ["compact", "Compact"]], compact ? "compact" : "comfortable",
               (value) => { compact = value === "compact"; draw(); }),
             button("labels", "Labels", labelsDialog),
+            holdsAadhaar() && toggle("reveal", "Show Aadhaar", revealed, toggleAadhaar),
             suggestions.stripToggle(),
             toggle("focus", ["Focus ", keysOn && kbd("F")], focusMode, () => setFocusMode(!focusMode)))),
         h("div", { class: "pr-chips", role: "group", "aria-label": "Key fields" }, keyRows.map((l) => {

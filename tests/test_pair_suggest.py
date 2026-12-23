@@ -16,8 +16,9 @@ A_REVIEWED = "pair_review_batch_a_reviewed.xls"
 
 # Two people with nothing in common to compare. A test fills in what it is about.
 PAIR = """
-const COLUMNS = ["PAN|idNumber", "PASSPORT|idNumber", "DOB|dateVal", "GENDER|attrVal", "PERPHONE|phNumber", "EMAIL|emailAddr", "PERNAME|onmFirst", "PERADDRESS|city", "PERADDRESS|postalcode", "PERADDRESS|district"];
-const KEYS = ["pan", "passport", "dob", "gender", "phone", "email", "name", "city", "zip", "district"];
+const COLUMNS = ["PAN|idNumber", "PASSPORT|idNumber", "DOB|dateVal", "GENDER|attrVal", "PERPHONE|phNumber", "EMAIL|emailAddr", "PERNAME|onmFirst", "PERADDRESS|city", "PERADDRESS|postalcode", "PERADDRESS|district",
+  "AADHAAR|idNumber", "DRIVINGLICENSE|idNumber", "VOTER|idNumber", "PERADDRESS|state", "PERADDRESS|address1"];
+const KEYS = ["pan", "passport", "dob", "gender", "phone", "email", "name", "city", "zip", "district", "aadhaar", "licence", "voter", "state", "line"];
 const pairOf = (given) => ({ members: [0, 1].map((m) => ({ values: KEYS.map((k) => (given[k] ? given[k][m] : "")) })) });
 const judge = (given) => suggest.suggest(rules, COLUMNS, pairOf(given));
 """
@@ -31,6 +32,13 @@ SAME_PAN = ["ABCPK1234L", "ABCPK1234L"]
 TWO_PANS = ["ABCPK1234L", "ZZTPM9876Q"]
 SAME_PASSPORT = ["K1234567", "K1234567"]
 TWO_PASSPORTS = ["K1234567", "M7654321"]
+SAME_AADHAAR = ["999941057058", "9999 4105 7058"]           # test numbers published by UIDAI
+TWO_AADHAARS = ["999941057058", "999971658847"]
+FAKE_AADHAAR = ["999941057059", "999941057059"]             # the check digit is wrong
+SAME_LICENCE = ["MH1220110012345", "MH12 20110012345"]
+TWO_LICENCES = ["MH1220110012345", "KA0520150054321"]
+SAME_VOTER = ["ABX1234567", "ABX1234567"]
+TWO_VOTERS = ["ABX1234567", "ZRT7654321"]
 SAME_DOB = ["1984-05-12", "1984-05-12"]
 TWO_DOBS = ["1984-05-12", "1991-11-30"]
 SAME_PHONE = ["9812345670", "+91 98123 45670"]
@@ -70,6 +78,7 @@ FUZZY = "SOP Maybe: similar first name with only a mobile or email"
 PARTIAL = "SOP Maybe: partial match without a PAN or passport"
 MIXED = "Not in the SOP, so Maybe: strong evidence disagrees"
 
+OTHER_ID = "SOP Maybe: matching Aadhaar, driving licence or voter ID, without the same address"
 RULES = [
     # rule, what the pair holds, suggestion, confidence, the SOP rule that opens the reason, words the reason must hold
     (1, dict(name=HUF), "no", "medium", NO_HUF, ["a family account, not the person"]),
@@ -178,6 +187,30 @@ RULES = [
     (7, dict(name=UNFIT, passport=TWO_PASSPORTS), "no", "medium", NO_ID, []),
     (6, dict(name=["RAM SHARMA", "RAVI SHARMA"], phone=SAME_PHONE), "no", "medium", NO_FIRST, []),
     (6, dict(name=["OM SHARMA", "RAVI SHARMA"]), "no", "medium", NO_FIRST, []),
+    # Aadhaar, driving licence and voter ID
+    (2, dict(name=NAME, pan=TWO_PANS, aadhaar=SAME_AADHAAR), "no", "low", NO_ID, ["although the name and Aadhaar agree"]),
+    (3, dict(name=NAME, aadhaar=SAME_AADHAAR, dob=TWO_DOBS), "maybe", "low", MIXED, ["same Aadhaar, but different birth dates"]),
+    (3, dict(name=NAME, voter=SAME_VOTER, dob=TWO_DOBS), "maybe", "low", MIXED, ["same voter ID, but different birth dates"]),
+    (5, dict(name=FAMILY, aadhaar=SAME_AADHAAR), "maybe", "low", MIXED, ["same Aadhaar, but different first names"]),
+    (5, dict(name=FAMILY, licence=SAME_LICENCE), "maybe", "low", MIXED, ["same driving licence, but different first names"]),
+    (6, dict(name=FAMILY, aadhaar=TWO_AADHAARS), "no", "high", NO_FIRST, ["different valid Aadhaar numbers"]),
+    (6, dict(name=FAMILY, phone=SAME_PHONE, dob=SAME_DOB, aadhaar=TWO_AADHAARS), "no", "high", NO_FIRST, []),
+    (8, dict(name=NAME, aadhaar=SAME_AADHAAR, gender=TWO_GENDERS), "maybe", "low", MIXED, ["same Aadhaar, but different gender"]),
+    (10, dict(name=LAST_NAME, licence=SAME_LICENCE), "maybe", "low", MIXED, ["same driving licence, but the names do not match well enough"]),
+    (11, dict(name=NAME, dob=SAME_DOB, aadhaar=SAME_AADHAAR), "yes", "high", YES_DOB, ["same Aadhaar"]),
+    (14, dict(name=NAME, aadhaar=SAME_AADHAAR), "maybe", "medium", OTHER_ID, ["same Aadhaar", "same name"]),
+    (14, dict(name=NAME, licence=SAME_LICENCE), "maybe", "medium", OTHER_ID, ["same driving licence"]),
+    (14, dict(name=SIMILAR, voter=SAME_VOTER), "maybe", "low", OTHER_ID, ["same voter ID", "the first name is only similar"]),
+    # a different one stops every Yes; only PAN and passport give No
+    (14, dict(name=NAME, pan=SAME_PAN, aadhaar=TWO_AADHAARS), "maybe", "low", MIXED, ["same PAN, but different valid Aadhaar numbers"]),
+    (14, dict(name=NAME, dob=SAME_DOB, aadhaar=TWO_AADHAARS), "maybe", "low", MIXED, ["same birth date, but different valid Aadhaar numbers"]),
+    (14, dict(name=NAME, phone=SAME_PHONE, city=SAME_CITY, licence=TWO_LICENCES), "maybe", "low", MIXED, ["same mobile, but different valid driving licences"]),
+    (14, dict(name=NAME, dob=SAME_DOB, voter=TWO_VOTERS), "maybe", "low", MIXED, ["same birth date, but different valid voter IDs"]),
+    (14, dict(name=NAME, aadhaar=TWO_AADHAARS), "maybe", "low", PARTIAL, ["different valid Aadhaar numbers"]),
+    (9, dict(name=NAME, pan=SAME_PAN, licence=TWO_LICENCES), "yes", "high", YES_ID, ["the driving licences differ"]),
+    # an Aadhaar that fails its check digit says nothing
+    (14, dict(name=NAME, aadhaar=FAKE_AADHAAR), "maybe", "medium", PARTIAL, []),
+    (9, dict(name=NAME, pan=SAME_PAN, aadhaar=["999941057059", "999971658847"]), "yes", "high", YES_ID, []),
     # everything else is Maybe
     (14, dict(name=NAME, email=SAME_EMAIL), "maybe", "medium", EMAIL_ONLY, ["same email", "same name"]),
     (14, dict(name=VARIANT, email=SAME_EMAIL, city=SAME_CITY, zip=SAME_ZIP), "maybe", "medium", EMAIL_ONLY, ["same email"]),
@@ -298,6 +331,12 @@ def test_placeholders_are_not_evidence_for_or_against():
 
 
 @needs_node
+def test_the_same_gender_says_nothing():
+    for given in (dict(name=NAME), dict(name=NAME, dob=SAME_DOB), dict(name=FAMILY, phone=SAME_PHONE), dict(gender=["", ""])):
+        assert judge(**{**given, "gender": ["F", "F"]}) == judge(**{**given, "gender": ["", ""]})
+
+
+@needs_node
 def test_every_suggestion_follows_the_sop_and_no_reason_holds_a_value():
     got = page(PAIR + """
 const choices = {
@@ -344,7 +383,7 @@ list.forEach((given, at) => {
   }
   if ((ipan === 2 || (idob === 2 && !id) || (ipassport === 2 && ipan !== 1 && idob !== 1)) && got.decision !== "no") bad.push(["conflict", given]);
   if (!/^(SOP (Yes|No|Maybe): |Not in the SOP, so Maybe: )/.test(got.reasons[0]) || !got.reasons[0].includes({ yes: "Yes", no: "No", maybe: "Maybe" }[got.decision])) bad.push(["sop", given, got]);
-  if (!text || KEYS.some((k) => given[k].some((v) => v.length > 2 && v.split(/[^A-Z0-9@.]+/i).some((w) => w.length > 2 && !["HUF", "CODE"].includes(w) && text.includes(w.toUpperCase()))))) bad.push(["value", given, text]);
+  if (!text || KEYS.some((k) => (given[k] || []).some((v) => v.length > 2 && v.split(/[^A-Z0-9@.]+/i).some((w) => w.length > 2 && !["HUF", "CODE"].includes(w) && text.includes(w.toUpperCase()))))) bad.push(["value", given, text]);
 });
 let turned = 0;
 for (let i = 0; i < list.length; i += 13) {

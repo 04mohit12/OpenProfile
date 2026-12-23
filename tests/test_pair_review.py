@@ -480,6 +480,51 @@ def test_nothing_but_the_labels_is_stored_and_nothing_is_sent():
     assert page(START + "press('y'); press('n'); click(button('Compact')); return [...stored.keys()];") == []
 
 
+# One pair with an Aadhaar column and a KYC column. The Aadhaar numbers are test numbers published by UIDAI.
+AADHAAR = """
+const person = (values) => ({ memrecno: 1, source: "SRC", more: null, values });
+const idFile = { attributes: ["PERNAME|onmFirst", "AADHAAR|idNumber", "KYC|idNumber", "VOTER|idNumber"].map((name) => ({ name })), scoreCounts: null, pairs: [
+  { number: "1", score: 9, original: 9, decision: null, problem: null,
+    members: [person(["RAVI NAIR", "9999 4105 7058", "999941057058", "ABX1234567"]), person(["RAVI NAIR", "9999 7165 8847", "999941057058", "ABX1234567"])] },
+  { number: "2", score: 8, original: 8, decision: null, problem: null,
+    members: [person(["ASHA RAO", "999941057058", "ABCPK1234L", ""]), person(["ASHA RAO", "", "ABCPK1234L", ""])] }] };
+const app = mount({ reader: { ...reader, open: () => idFile } }); await app.openFile(fileOf());
+const values = () => css("pr-value").map((n) => n.textContent), reveal = () => one(all((n) => n.reviewKey === "reveal"));
+"""
+
+
+@needs_node
+def test_an_aadhaar_is_masked_until_it_is_revealed():
+    got = page(AADHAAR + """const out = [values(), reveal().textContent, reveal().getAttribute("aria-pressed"), root.textContent.includes("4105")];
+        click(reveal()); out.push(values(), reveal().getAttribute("aria-pressed")); press("ArrowRight"); out.push(title(), values());
+        click(reveal()); out.push(values(), [...stored.keys()]); return out;""")
+    assert got[0][-6:] == ["XXXX XXXX 7058", "XXXX XXXX 8847", "XXXXXXXX7058", "XXXXXXXX7058", "ABX1234567", "ABX1234567"]
+    assert got[1:4] == ["Show Aadhaar", None, False]                    # a button that is off has no aria-pressed
+    assert got[4][-6:-2] == ["9999 4105 7058", "9999 7165 8847", "999941057058", "999941057058"] and got[5] == "true"
+    assert got[6] == "Pair 2" and "999941057058" in got[7]
+    assert "XXXXXXXX7058" in got[8] and "999941057058" not in got[8] and "ABCPK1234L" in got[8] and got[9] == []
+
+
+@needs_node
+def test_the_aadhaar_is_masked_again_in_the_next_file_and_has_a_command():
+    got = page(AADHAAR + """const run = (text) => { press("k", { ctrlKey: true }); type(field("Pair number or command"), text); press("Enter"); };
+        run("show aadhaar"); const out = [values().includes("999941057058")]; click(button("Close file"));
+        await app.openFile(fileOf()); out.push(values().includes("999941057058")); return out;""")
+    assert got == [True, False]
+
+
+@needs_node
+def test_the_key_fields_and_the_table_show_the_new_ids():
+    got = page(AADHAAR + """const chips = () => css("pr-chip").map((n) => n.childNodes[0]); const out = [chips()]; press("ArrowRight"); out.push(chips());
+        click(button("Table")); out.push(css("pr-table")[0].textContent.includes("AadhaarVoter ID"), css("pr-table")[0].textContent.includes("7058")); return out;""")
+    assert got == [["Name", "Aadhaar", "IdNumber", "Voter ID"], ["Name", "IdNumber", "Aadhaar", "Voter ID"], True, False]
+
+
+@needs_node
+def test_a_file_without_an_aadhaar_has_no_reveal_button():
+    assert page(START + """return all((n) => n.reviewKey === "reveal").length;""") == 0
+
+
 @needs_node
 def test_closing_asks_first_when_decisions_would_be_lost():
     assert page(START + """const out = [], dialog = css("pr-dialog")[0];
