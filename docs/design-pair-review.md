@@ -285,6 +285,7 @@ const SHORT_REAL_NAMES = [
 - **Dates** are read as `YYYY-MM-DD` (also with a time), `YYYYMMDD` and `DD/MM/YYYY`, day before month. The same date in two forms is Similar, "same date, written differently". An impossible date is "not a valid date" and not evidence.
 - **Two different valid birth dates** are a conflict with the note "both valid".
 - **Placeholders** are recognised in these forms too, and a postal code 000000 stored as the number 0 is also a placeholder.
+- **A value without a letter or a digit** (a comma, dashes, a star) is a placeholder in every field.
 - **Relation markers** also count when glued to the next word (S/OMOHAN). All text after the marker is left out, so a HUF written there is not seen.
 - **Names in other scripts** are compared letter by letter. They are never dropped.
 - **"Words shared"** applies to address columns only, and counts repeated words.
@@ -547,6 +548,8 @@ From the MDM reviewer and the SOP owner, 2026-12-23:
 23. A joint or spouse name stays No, High with the same PAN, which is likely the primary holder's. A marker is enough on its own, but MEENA W/O RAVI beside MEENA is one person unless the genders differ. Without a marker, the longer name must add another given name, and the genders must differ.
 24. A review report opened beside the file also brings back which notes were removed.
 25. Any driving licence value counts, unless it is a placeholder. ABCDE1234F and 9876543210 are placeholders.
+26. A value without a letter or a digit is blank in every field. Before, a comma in the city and the state of both members counted as the same address, so a name and a mobile gave Yes, High.
+27. A different passport, licence or voter ID never weakens a match on a PAN or Aadhaar, because those documents are issued again with a new number.
 
 ## 13. Borrowed ideas
 Added 2026-12-22, after trying another tool for reviewing pairs with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.

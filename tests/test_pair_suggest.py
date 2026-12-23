@@ -28,6 +28,11 @@ def judge(**given):
     return page(PAIR + f"return judge({json.dumps(given)});")
 
 
+def judged(*cases):
+    """[decision, confidence] of several pairs, in one call."""
+    return page(PAIR + f"return {json.dumps(cases)}.map((c) => {{ const s = judge(c); return [s.decision, s.confidence]; }});")
+
+
 SAME_PAN = ["ABCPK1234L", "ABCPK1234L"]
 TWO_PANS = ["ABCPK1234L", "ZZTPM9876Q"]
 SAME_PASSPORT = ["K1234567", "K1234567"]
@@ -809,3 +814,29 @@ def test_the_files_are_loaded_in_order_and_stay_in_the_browser():
         code = data.decode("ascii")
         for word in ("fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "localStorage", "sessionStorage", "indexedDB", "https:"):
             assert word not in code
+
+
+# ---- values without a letter or a digit, and documents that are issued again
+
+@needs_node
+def test_punctuation_in_any_field_is_never_evidence():
+    """A comma in the city and the state of both members used to count as the same address: Yes, High."""
+    base = {"name": NAME, "phone": SAME_PHONE}
+    fields = ["pan", "passport", "dob", "gender", "email", "city", "zip", "district", "aadhaar", "licence", "voter", "state", "line"]
+    marks = [",", ".", "-", "--", "/", "*", ", , ,"]
+    got = judged(base, {**base, "city": [",", ","], "state": [",", ","]}, *({**base, f: [m, m]} for f in fields for m in marks),
+                 *({**base, f: [m, "X1"]} for f in ("licence", "city", "state") for m in marks))
+    assert got[0] == ["maybe", "medium"]
+    assert [g for g in got if g != got[0]] == []
+
+
+@needs_node
+@pytest.mark.parametrize("strong", [{"pan": SAME_PAN}, {"aadhaar": SAME_AADHAAR}, {"pan": SAME_PAN, "aadhaar": SAME_AADHAAR}], ids=["pan", "aadhaar", "both"])
+def test_another_passport_licence_or_voter_id_never_weakens_a_match_on_a_strong_id(strong):
+    """Rule G4: these documents are issued again with a new number."""
+    others = [{"passport": TWO_PASSPORTS}, {"licence": TWO_LICENCES}, {"voter": TWO_VOTERS}, {"passport": TWO_PASSPORTS, "licence": TWO_LICENCES, "voter": TWO_VOTERS}]
+    for more in ({}, {"dob": SAME_DOB}, {"phone": SAME_PHONE}, {"zip": ["411001", "411001"]}):
+        base = {"name": NAME, **strong, **more}
+        got = judged(base, *({**base, **other} for other in others))
+        assert got == [got[0]] * 5
+        assert got[0][0] == "yes" or "pan" not in strong

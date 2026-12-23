@@ -910,7 +910,7 @@
           const values = shapes.filter((s) => s.role === role).map((s) => s.text).concat(
             role === "email" ? emails.names.map((n) => `${n}@`) : [], empty[role] || [], role === "email" ? emails.domains.map((d) => `@${d}`) : []);
           return line(`${role === "any" ? "Any field" : ROLE_LABEL[role]}:`, values.join(", "));
-        }))
+        }), line("Also in any field:", "a value without a letter or a digit, such as a comma or dashes."))
       ], [["Close"]]);
     }
 

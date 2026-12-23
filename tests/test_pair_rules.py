@@ -112,7 +112,7 @@ CASES = [
     ("licence", "dl-12/1995 7788", "DL1219957788", "exact", ""),
     ("licence", 445566, "445566", "exact", ""),
     ("licence", "MH12", "MH1220110012345", "conflict", "both valid"),
-    ("licence", "- -", "- -", "none", "not a valid driving licence"),                            # nothing left without the hyphens
+    ("licence", "- -", "- -", "none", "placeholder"),                                            # no letter or digit
     ("licence", "N.A.", "N.A.", "none", "placeholder"),
     ("licence", "N-A", "MH1220110012345", "none", "placeholder in member 1"),
     ("licence", "0", "0", "none", "placeholder"),
@@ -273,6 +273,9 @@ for kind, values in PLACEHOLDERS.items():
     for value in values:
         for role in (REAL if kind == "any" else [kind]):
             CASES += [(role, value, REAL[role], "none", "placeholder in member 1"), (role, value, value, "none", "placeholder")]
+# A value without a letter or a digit is blank, in every field.
+CASES += [(role, value, REAL[role], "none", "placeholder in member 1") for role in REAL for value in (",", "--", "/ /", "*", "( )", "\u2013")]
+CASES += [(role, value, value, "none", "placeholder") for role in REAL for value in (",", "--", "***")]
 IDS = [f"{i}-{c[0]}-{c[1]}-{c[2]}".encode("ascii", "replace").decode() for i, c in enumerate(CASES)]
 
 

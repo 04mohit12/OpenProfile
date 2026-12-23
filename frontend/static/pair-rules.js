@@ -165,6 +165,7 @@
   }
 
   function isPlaceholder(role, text) {
+    if (!/[\p{L}\p{N}]/u.test(text)) return true;                                    // only a comma, dashes and so on
     let v = text;
     if (role === "phone") v = lastTen(text);
     else if (role === "dob") v = isoDate(text) || text;
