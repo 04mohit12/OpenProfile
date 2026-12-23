@@ -34,6 +34,7 @@ python -m pytest -q tests
 - `test_pair_file`: Sample Pair Manager reads an MDM `.xls` and changes only Same? cells. `xlrd` is the second reader; `xls_builder.py` makes the special layouts.
 - `test_pair_saving`: saving to the opened file, downloaded copies, permission, a changed or locked file, automatic saves and the reminder, with a file on disk acted out in Node.
 - `test_pair_table`: the table with multi-select, bulk rules with their preview, and Undo for both.
+- `test_pair_thresholds`: suggested lines and what-if areas with hand-worked counts, score rules left out and included, the chart, and the threshold report.
 - `test_requirements`: every requirement pinned with `==`.
 - `test_env_example`: `.env.example` lists exactly the settings the app reads, with no real secret values.
 - Others.

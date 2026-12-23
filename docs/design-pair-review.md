@@ -278,7 +278,7 @@ On the synthetic file the rules agree with the intended answer for all 120 pairs
 |---|---|
 | No score meets the rule | "No score meets the rule yet" and no number |
 | Clerical above autolink | A message that they cross, and no review count |
-| Weak scores hidden by strong ones above them | The result for the first point above autolink, beside the total |
+| Weak scores hidden by strong ones above them | The result within 1.0 score of the line, beside the total |
 | The sample does not follow the real score spread | A second percentage, weighted by the Score Counts frequencies |
 | Some decisions are accepted suggestions or bulk rules | How many came from each source, always shown: these show what the rules think, not what a reviewer saw |
 | Some pairs were decided by a rule with a score condition | They are **left out by default**. A checkbox beside the chart says how many and includes them: "Include 11 pairs decided by rules that use the score" |
@@ -331,7 +331,8 @@ No report contains customer names, IDs or contact values. They reuse `xlsx-write
 | File | Purpose |
 |---|---|
 | `frontend/static/pair-file.js` (new) | Read the `.xls`, edit the Same? cells, compare before saving |
-| `frontend/static/pair-rules.js` (new) | Constants, comparison, name words, suggestions, bulk rules, thresholds, accuracy |
+| `frontend/static/pair-rules.js` (new) | Constants, comparison, name words, bulk rules |
+| `frontend/static/pair-thresholds.js` (new) | Suggested lines, what-if areas, chart and threshold report |
 | `frontend/static/pair-team.js` (new) | Working files, merge, disagreements, kappa |
 | `frontend/static/pair-review.js` (new) | The screen |
 | `index.html`, `styles.css`, `app.js` | Menu item, view, styles |
@@ -344,7 +345,7 @@ No new library in the app, no backend change. The profiling engines are not touc
 ## 10. Build steps
 Each step is one commit, with failing tests first. Before step 1, two small commits: the GitHub Actions trigger and the sidebar.
 
-Built so far: steps 1 to 5. Settled while building step 3:
+Built so far: steps 1 to 6. Settled while building step 3:
 
 - The browser remembers only the label names, which are shown, their order and the row order. Row spacing and the key switch return to their defaults on every visit.
 - Letter and arrow keys can be switched off, in the decision bar or from the commands.
@@ -365,7 +366,14 @@ Settled while building step 5:
 - A rule has at most 4 conditions. The four starter rules only open in the editor with their preview; none is applied by opening it, also not from the commands.
 - The table compares names, PAN, passport, birth date, phone and email, where the file has them. It shows 40 pairs at a time.
 - Letter and arrow keys decide and move only in the Review tab.
-- The review report and the thresholds do not exist yet, so the marks of a rule are lost when the file is closed.
+- The review report does not exist yet, so the marks of a rule are lost when the file is closed.
+
+Settled while building step 6:
+
+- A line without a suggestion starts at the end of the scale: clerical review at the lowest score, autolink at the top.
+- Percentages are cut, not rounded, so 94.96% never reads as the 95% it does not reach.
+- Moved lines, the rule and the checkbox are kept while the file is open and are gone when it is closed. They are not stored in the browser.
+- The threshold report (Excel or CSV) holds the rule, the sources, both suggestions, the lines on screen, the assumption, and Yes, Maybe, No and Score Counts per half score. No customer values and no pair numbers.
 
 | Step | Content | Main tests |
 |---|---|---|

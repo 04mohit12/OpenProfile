@@ -9,6 +9,7 @@ const path = require("path");
 const [staticDir, pairFile] = process.argv.slice(2);
 const load = (name) => require(path.resolve(staticDir, name));
 const reader = load("pair-file.js"), rules = load("pair-rules.js"), review = load("pair-review.js");
+const thresholds = load("pair-thresholds.js"), xlsx = load("xlsx-writer.js"), csv = load("profile-csv.js");
 
 class Node {
   constructor(tag) {
@@ -23,6 +24,7 @@ class Node {
     this.hidden = false;
     this.open = false;
     this.names = new Set();
+    this.style = {};
     this.classList = {
       add: (n) => this.names.add(n), remove: (n) => this.names.delete(n), contains: (n) => this.names.has(n),
       toggle: (n, on) => (on === undefined ? !this.names.has(n) : on ? this.names.add(n) : this.names.delete(n))
@@ -52,12 +54,18 @@ class Node {
     if (document.active && !document.active.isConnected) document.active = null;   // as a browser does
   }
   remove() { this.parentNode.childNodes = this.parentNode.childNodes.filter((n) => n !== this); this.parentNode = null; }
-  setAttribute(name, value) { this.attributes[name] = String(value); if (name === "id") this.id = String(value); }
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+    if (name === "id") this.id = String(value);
+    if (name === "class") this.className = String(value);
+  }
   getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; }
   removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(event, run) { (this.listeners[event] = this.listeners[event] || []).push(run); }
   focus() { if (this.isConnected && !this.disabled) document.active = this; }
   scrollIntoView() {}
+  setPointerCapture() {}
+  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; }   // nothing is laid out here
   click() { fire(this, "click"); if (this.getAttribute("download")) downloads.push([this.getAttribute("download"), blobs.get(this.getAttribute("href"))]); }
   showModal() { this.open = true; this.before = document.activeElement; }
   // As in a browser: with nothing to return to, the focus still reads as inside the closed dialog.
@@ -73,6 +81,7 @@ const document = {
   body: new Node("body"), active: null, listeners: {},
   get activeElement() { return this.active || this.body; },
   createElement: (tag) => new Node(tag),
+  createElementNS: (space, tag) => new Node(tag),
   addEventListener: Node.prototype.addEventListener
 };
 // What the page downloaded: [name, bytes].
@@ -149,11 +158,11 @@ const notices = () => css("pr-notice").map((n) => n.textContent);
 
 const state = { active: true, time: 1766480000000, theme: 0 };
 const mount = (more) => review.mount({
-  document, window: windowListeners, root, reader, rules, storage, isActive: () => state.active,
+  document, window: windowListeners, root, reader, rules, thresholds, xlsx, csv, storage, isActive: () => state.active,
   now: () => state.time, toggleTheme: () => { state.theme += 1; }, ...more
 });
 
-const names = { fs, document, windowListeners, root, stored, storage, reader, rules, review, all, css, one, button, click, press,
+const names = { fs, document, windowListeners, root, stored, storage, reader, rules, review, thresholds, all, css, one, button, click, press,
   change, type, field, labelled, title, message, rowLabels, bytes, fileOf, fire, state, mount,
   downloads, onDisk, failure, decisionsIn, dialogBox, pause, until, saveState, notices };
 const { script } = JSON.parse(fs.readFileSync(0, "utf8"));

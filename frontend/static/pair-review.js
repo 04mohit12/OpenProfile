@@ -16,7 +16,8 @@
   const DECISION_KEYS = { y: "yes", n: "no", m: "maybe" };
   const DECIDED_BY = { person: "A person", rule: "A rule", file: "Already in the file" };
   const DECIDED_SHORT = { person: "Person", rule: "Rule", file: "In the file" };   // in the table
-  const TABS = [["review", "Review"], ["table", "Table"], ["rules", "Rules"]];
+  const TABS = [["review", "Review"], ["table", "Table"], ["rules", "Rules"], ["thresholds", "Thresholds"]];
+  const PAIR_TABS = ["review", "table"];          // the tabs that show pairs: only these have filters and pair keys
   const EVIDENCE = {
     exact: ["\u2713", "Exact"], similar: ["\u2248", "Similar"], conflict: ["\u2715", "Conflict"],
     different: ["\u2260", "Different"], none: ["\u2013", "Not evidence"]
@@ -304,7 +305,7 @@
    * isActive() (is this screen the one in use), storage (localStorage or null), now(), toggleTheme().
    */
   function mount(options) {
-    const { document: doc, root: host, reader, rules, isActive } = options;
+    const { document: doc, root: host, reader, rules, xlsx, csv, isActive } = options;
     const now = options.now || (() => Date.now());
 
     let session = null, fileName = "", busy = false, openMessage = "";
@@ -454,7 +455,7 @@
     }
     // From the commands: the rules do not use the filters, so the pairs come on screen.
     function showOnly(change) {
-      if (tab === "rules") tab = "review";
+      if (!PAIR_TABS.includes(tab)) tab = "review";
       session.clearFilter();
       setFilter(change);
     }
@@ -543,6 +544,7 @@
       rowOrder = saved && ["mine", "differences"].includes(saved.rows) ? saved.rows : "file";
       tab = "review";
       restartTable();
+      thresholds.reset();
       columnNames = labels.filter((l) => l.index !== undefined).map((l) => l.key);
       starters = rules.starterRules(session.columns);
       draft = firstDraft();
@@ -674,6 +676,23 @@
       if (saveEvery && !saving && session && session.counts().changed >= saveEvery) saveToFile({ auto: true });
     }
 
+    function download(name, content, type) {
+      const web = options.window, url = web.URL.createObjectURL(new web.Blob([content], { type }));
+      const link = h("a", { href: url, download: name });
+      doc.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => web.URL.revokeObjectURL(url), 10000);
+    }
+    // A report is always a file of its own. The name says which type is wanted.
+    function saveReport(name, sheets) {
+      if (name.endsWith(".csv")) {
+        const lines = sheets[0].rows.map((row) => row.map((cell) => csv.field(cell && cell.value !== undefined ? cell.value : cell)).join(","));
+        download(name, `\ufeff${lines.join("\r\n")}\r\n`, "text/csv;charset=utf-8");
+      } else download(name, xlsx.write(sheets), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      say(`Downloaded as ${name}`);
+      drawState();
+    }
     function downloadCopy() {
       if (saving) return;
       const snapshot = session.snapshot(), name = copyName(fileName);
@@ -684,12 +703,7 @@
         notSaved(error, {});
         return;
       }
-      const web = options.window, url = web.URL.createObjectURL(new web.Blob([bytes], { type: "application/vnd.ms-excel" }));
-      const link = h("a", { href: url, download: name });
-      doc.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => web.URL.revokeObjectURL(url), 10000);
+      download(name, bytes, "application/vnd.ms-excel");
       session.markSaved(snapshot, false);
       saveProblem = "";
       lastSave = `Downloaded as ${name}, ${clock()}`;
@@ -923,7 +937,7 @@
       if (key === "escape" && focusMode) { setFocusMode(false); return; }
       const arrow = { arrowleft: -1, arrowright: 1 }[key];
       // Arrow keys on a tab have moved to the next tab already (onTabKey).
-      if (!keysOn || tab === "rules" || (arrow && String(target.reviewKey).startsWith("tab:"))) return;
+      if (!keysOn || !PAIR_TABS.includes(tab) || (arrow && String(target.reviewKey).startsWith("tab:"))) return;
       if (target.tagName === "SELECT" && (arrow || /^\S$/.test(key))) event.preventDefault();
       if (tab !== "review" || (event.repeat && !arrow)) return;   // in the table no single pair is meant
       if (DECISION_KEYS[key]) decide(DECISION_KEYS[key]);
@@ -1274,6 +1288,11 @@
               badge(rule.value), button(`rule-undo:${i}`, "Undo rule", () => undoRule(rule))))))));
     }
 
+    const thresholds = options.thresholds.createScreen({
+      h, button, badge, count, plural, rules, now, draw, saveReport, document: doc, window: options.window,
+      session: () => session, fileName: () => fileName, keep: (key, node) => { node.reviewKey = key; keyed.set(key, node); }
+    });
+
     function drawTabs() {
       tabs.replaceChildren(...(session ? TABS : []).map(([name, word]) => h("button", { type: "button", class: "result-tab", role: "tab",
         key: `tab:${name}`, "aria-selected": String(name === tab), tabindex: name === tab ? "0" : "-1", on: { click: () => showTab(name) } }, word)));
@@ -1301,7 +1320,7 @@
       host.classList.toggle("pr-open", Boolean(session));
       drawMessage();
       drawTabs();
-      filters.hidden = Boolean(session) && tab === "rules";
+      filters.hidden = Boolean(session) && !PAIR_TABS.includes(tab);
       if (!session) {
         head.replaceChildren();
         view.replaceChildren(...openScreen());
@@ -1310,7 +1329,10 @@
         drawHead();
         drawFilters(now.list.length);
         if (tab === "rules") view.replaceChildren(rulesScreen());
-        else view.replaceChildren(now.item ? (tab === "table" ? pairTable : pairCard)(now) : h("div", { class: "pr-card pr-empty" },
+        else if (tab === "thresholds") {
+          view.replaceChildren(thresholds.view());
+          thresholds.place();                     // the chart needs the width it gets on the page
+        } else view.replaceChildren(now.item ? (tab === "table" ? pairTable : pairCard)(now) : h("div", { class: "pr-card pr-empty" },
           h("h2", {}, "No pairs match these filters"),
           h("p", {}, "Change or clear the filters to see pairs again."),
           button("clear-empty", "Clear filters", clearFilter), dock));
