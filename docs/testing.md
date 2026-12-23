@@ -16,6 +16,7 @@ python -m pytest -q tests
 - Ubuntu, Python 3.11.9 (as on Render), Node 20, `pip install -r requirements.txt` as pinned. The repo is checked out with CRLF, like the Windows copy.
 - The PostgreSQL login tests run there against a throwaway `postgres:16` service container. `TEST_DATABASE_URL` is set only inside the workflow, to that container. No secrets are used.
 - Use it when psycopg can't load locally (the office laptop's Application Control blocks the psycopg DLL). Results: the repo's **Actions** tab on GitHub, or `gh run list` / `gh run view --log-failed`.
+- **Node scripts used by tests:** never call `process.exit` straight after writing. On Linux the write goes on after the call returns, so output over 64 KB is cut off, in CI only. Exit in the write's callback. `test_node_output` checks this; `tests/js/linux_pipe.js` gives Windows the Linux behaviour.
 - `tests/test_ci_workflow.py` keeps the workflow on Render's Python, the pinned requirements and the throwaway database.
 
 ## Test files (`tests/`)
@@ -37,6 +38,7 @@ python -m pytest -q tests
 - `test_pair_thresholds`: suggested lines and what-if areas with hand-worked counts, score rules left out and included, the chart, and the threshold report.
 - `test_pair_suggest`: each suggestion rule, Yes only in the four ways of the SOP (also over 67,200 made-up pairs), which names are compatible (also initials written together, such as RK, which never give No by themselves), different first names (No, but Maybe with the same real birth date and mobile), the SOP rule in each reason, accept one and all with Undo, the strip on the Review tab, and the accuracy counts.
 - `test_pair_report`: the review report in both formats, no customer values in it, and a report opened beside its file (relabels, never changes a decision).
+- `test_node_output`: results and errors of more than 1 MB arrive whole from each Node harness.
 - `test_requirements`: every requirement pinned with `==`.
 - `test_env_example`: `.env.example` lists exactly the settings the app reads, with no real secret values.
 - Others.

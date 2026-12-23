@@ -107,7 +107,7 @@ function deferred() { let resolve; const promise = new Promise((r) => { resolve 
 
 def run_js(body):
     """Run body (inside an async function) with the harness; body calls out(value)."""
-    script = HARNESS + "(async () => {\n" + body + "\n})().catch((e) => { console.error(e); process.exit(1); });"
+    script = HARNESS + "(async () => {\n" + body + "\n})().catch((e) => process.stderr.write(String(e && e.stack), () => process.exit(1)));"
     result = subprocess.run([NODE, "-e", script, str(SIGNIN)], capture_output=True, text=True,
                             encoding="utf-8", timeout=30)
     assert result.returncode == 0, result.stderr

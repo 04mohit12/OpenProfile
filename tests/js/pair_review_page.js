@@ -168,7 +168,9 @@ const names = { fs, document, windowListeners, root, stored, storage, reader, ru
   downloads, onDisk, failure, decisionsIn, dialogBox, pause, until, saveState, notices };
 const { script } = JSON.parse(fs.readFileSync(0, "utf8"));
 const run = new (Object.getPrototypeOf(async () => {}).constructor)(...Object.keys(names), script);
-run(...Object.values(names)).then((value) => {
-  process.stdout.write(JSON.stringify(value === undefined ? null : value));
-  process.exit(0);
-}, (error) => { process.stderr.write(String(error && error.stack)); process.exit(1); });
+// The page's own timers would keep Node running, so it must exit; but only once everything is written,
+// because on Linux a write to a pipe goes on after the call returns (tests/test_node_output.py).
+const finish = (stream, text, code) => stream.write(text, () => process.exit(code));
+run(...Object.values(names)).then(
+  (value) => finish(process.stdout, JSON.stringify(value === undefined ? null : value), 0),
+  (error) => finish(process.stderr, String(error && error.stack), 1));
