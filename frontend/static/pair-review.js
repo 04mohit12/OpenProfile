@@ -14,9 +14,10 @@
   const DECISIONS = [["yes", "Yes"], ["no", "No"], ["maybe", "Maybe"]];
   const DECISION_WORD = { yes: "Yes", no: "No", maybe: "Maybe" };
   const DECISION_KEYS = { y: "yes", n: "no", m: "maybe" };
-  const DECIDED_BY = { person: "A person", rule: "A rule", file: "Already in the file" };
-  const DECIDED_SHORT = { person: "Person", rule: "Rule", file: "In the file" };   // in the table
-  const TABS = [["review", "Review"], ["table", "Table"], ["rules", "Rules"], ["thresholds", "Thresholds"]];
+  const DECIDED_BY = { person: "A person", suggestion: "Accepted suggestion", rule: "A rule", file: "Already in the file" };
+  const DECIDED_SHORT = { person: "Person", suggestion: "Suggestion", rule: "Rule", file: "In the file" };   // in the table
+  const TABS = [["review", "Review"], ["table", "Table"], ["rules", "Rules"], ["suggestions", "Suggestions"],
+    ["thresholds", "Thresholds"], ["accuracy", "Accuracy"]];
   const PAIR_TABS = ["review", "table"];          // the tabs that show pairs: only these have filters and pair keys
   const EVIDENCE = {
     exact: ["\u2713", "Exact"], similar: ["\u2248", "Similar"], conflict: ["\u2715", "Conflict"],
@@ -83,7 +84,9 @@
         saved: pair.decision,                     // the last save, in the file or in a downloaded copy
         from: pair.decision ? "file" : "", time: null,
         rule: null,                               // the bulk rule that decided it
-        bulk: false                               // marked in the table together with others
+        bulk: false,                              // marked in the table together with others
+        byScore: false,                           // decided by a bulk rule that uses the score
+        fromReport: false                         // "Decided by" comes from a review report opened beside the file
       };
     });
     const byNumber = new Map(items.map((item) => [item.number, item]));
@@ -94,13 +97,18 @@
     // screen instead, and it comes back when the filter is cleared.
     let chosen = items.find((item) => !item.decision) || items[0];
 
-    // Changes the pairs as one step of Undo. back: the pair that Undo brings on screen, if any.
+    // Changes the pairs as one step of Undo. to: the new marks, or a function that gives them for a pair.
+    // back: the pair that Undo brings on screen, if any.
     function change(list, to, back) {
       if (!list.length) return list;
       history.push({ back, before: list.map((item) => ({ item, was: {
-        decision: item.decision, from: item.from, time: item.time, rule: item.rule, bulk: item.bulk
+        decision: item.decision, from: item.from, time: item.time, rule: item.rule, bulk: item.bulk,
+        byScore: item.byScore, fromReport: item.fromReport
       } })) });
-      for (const item of list) Object.assign(item, { decision: null, from: "", time: null, rule: null, bulk: false }, to);
+      for (const item of list) {
+        Object.assign(item, { decision: null, from: "", time: null, rule: null, bulk: false, byScore: false, fromReport: false },
+          typeof to === "function" ? to(item) : to);
+      }
       return list;
     }
 
@@ -153,6 +161,33 @@
         chosen = (value && session.goToNext && list[at + 1]) || item;
         return item;
       },
+      // Gives undecided pairs the decision their suggestion names. of(item) returns the suggestion.
+      // moveOn: go to the next pair, as after a decision on the Review tab.
+      accept(list, of, now, moveOn) {
+        const { list: shown, at } = session.view(), open = list.filter((item) => !item.decision);
+        if (!open.length) return open;
+        change(open, (item) => ({ decision: of(item).decision, from: "suggestion", time: now }), moveOn ? open[0] : undefined);
+        if (moveOn) chosen = (session.goToNext && shown[at + 1]) || open[0];
+        return open;
+      },
+      // Says who made decisions that are already in the file, as a review report names them. Changes no decision
+      // and is no step of Undo. sourceOf(item) returns {from, byScore} or null. Returns how many pairs it named.
+      relabel(sourceOf) {
+        let named = 0;
+        const name = (item, marks) => {
+          const source = marks.decision && marks.from === "file" ? sourceOf(item) : null;
+          if (source) Object.assign(marks, source, { fromReport: true });
+          return Boolean(source);
+        };
+        for (const item of items) if (name(item, item)) named += 1;
+        for (const step of history) for (const { item, was } of step.before) name(item, was);
+        return named;
+      },
+      unlabel() {
+        const clear = (marks) => { if (marks.fromReport) Object.assign(marks, { from: "file", byScore: false, fromReport: false }); };
+        items.forEach(clear);
+        for (const step of history) for (const { was } of step.before) clear(was);
+      },
       get canUndo() { return history.length > 0; },
       get undoSize() { return history.length ? history[history.length - 1].before.length : 0; },
       // Takes the last step back. Returns its pairs, or null.
@@ -175,7 +210,7 @@
       },
       applyRule(rule, now) {
         const kept = { value: rule.value, conditions: rule.conditions.map((c) => ({ ...c })) };
-        const marked = change(session.preview(rule).open, { decision: rule.value, from: "rule", time: now, rule: kept });
+        const marked = change(session.preview(rule).open, { decision: rule.value, from: "rule", time: now, rule: kept, byScore: rules.usesScore(kept) });
         if (marked.length) used.push({ rule: kept, time: now });
         return marked;
       },
@@ -461,6 +496,7 @@
     }
     function restartTable() { selected.clear(); tableRows = TABLE_STEP; }
     function showTab(name) {
+      suggestions.restart();
       tab = name;
       if (focusMode && name !== "review") setFocusMode(false);
       else draw();
@@ -545,6 +581,8 @@
       tab = "review";
       restartTable();
       thresholds.reset();
+      suggestions.reset();
+      reports.reset();
       columnNames = labels.filter((l) => l.index !== undefined).map((l) => l.key);
       starters = rules.starterRules(session.columns);
       draft = firstDraft();
@@ -862,6 +900,7 @@
       add("Actions", compact ? "Comfortable rows" : "Compact rows", () => { compact = !compact; draw(); });
       add("Actions", "Labels", labelsDialog);
       add("Actions", "How pairs are compared", rulesDialog);
+      add("Actions", "Export the review report", reports.dialog);
       add("Actions", `Turn letter and arrow keys ${keysOn ? "off" : "on"}`, () => { keysOn = !keysOn; draw(); });
       if (options.toggleTheme) add("Actions", "Light or dark mode", options.toggleTheme);
       add("Actions", "Close this file", closeFile);
@@ -1101,6 +1140,7 @@
             group("density", "Row spacing", [["comfortable", "Comfortable"], ["compact", "Compact"]], compact ? "compact" : "comfortable",
               (value) => { compact = value === "compact"; draw(); }),
             button("labels", "Labels", labelsDialog),
+            suggestions.stripToggle(),
             toggle("focus", ["Focus ", keysOn && kbd("F")], focusMode, () => setFocusMode(!focusMode)))),
         h("div", { class: "pr-chips", role: "group", "aria-label": "Key fields" }, keyRows.map((l) => {
           const { state } = item.results[l.index];
@@ -1111,6 +1151,7 @@
           h("div", { class: "pr-row pr-row-head", role: "row" },
             ["Label", "Member 1", "Member 2", "Comparison"].map((t) => h("div", { role: "columnheader" }, t))),
           gridRows(item, labels, layout, rowOrder).map(gridRow)),
+        suggestions.strip(item),
         h("div", { class: "pr-bar" },
           button("previous", "\u2190", () => step(-1), { disabled: at === 0, "aria-label": "Previous pair" }),
           DECISIONS.map(([value, word]) => button(`decide:${value}`, [word, keysOn && kbd(word[0])], () => decide(value),
@@ -1289,10 +1330,21 @@
               badge(rule.value), button(`rule-undo:${i}`, "Undo rule", () => undoRule(rule))))))));
     }
 
-    const thresholds = options.thresholds.createScreen({
-      h, button, badge, count, plural, rules, now, draw, saveReport, document: doc, window: options.window,
-      session: () => session, fileName: () => fileName, keep: (key, node) => { node.reviewKey = key; keyed.set(key, node); }
-    });
+    // What the other tabs get from this one.
+    const kit = {
+      h, button, badge, count, plural, select, toggle, rules, now, draw, saveReport, ask, dock, openPair, scoreText,
+      document: doc, window: options.window, session: () => session, fileName: () => fileName,
+      reportBase: () => fileName.replace(/\.xls$/i, "").replace(/_reviewed$/i, ""), stamp: options.report.stamp,
+      keep: (key, node) => { node.reviewKey = key; keyed.set(key, node); },
+      say: (text) => say(text), accept, reportBox: () => reports.box(),
+      suggestion: (item) => suggestions.of(item), levelWord: options.suggest.LEVEL_WORD, ruleText: (rule) => rules.ruleText(rule, columnNames)
+    };
+    const thresholds = options.thresholds.createScreen(kit), suggestions = options.suggest.createScreen(kit), reports = options.report.createScreen(kit);
+
+    function accept(list, moveOn) {
+      const accepted = session.accept(list, suggestions.of, now(), moveOn);
+      if (accepted.length) changedMany(accepted.length === 1 ? `Suggestion accepted for pair ${accepted[0].number}` : `${count(accepted.length)} suggestions accepted`);
+    }
 
     function drawTabs() {
       tabs.replaceChildren(...(session ? TABS : []).map(([name, word]) => h("button", { type: "button", class: "result-tab", role: "tab",
@@ -1333,7 +1385,9 @@
         else if (tab === "thresholds") {
           view.replaceChildren(thresholds.view());
           thresholds.place();                     // the chart needs the width it gets on the page
-        } else view.replaceChildren(now.item ? (tab === "table" ? pairTable : pairCard)(now) : h("div", { class: "pr-card pr-empty" },
+        } else if (tab === "suggestions") view.replaceChildren(suggestions.view());
+        else if (tab === "accuracy") view.replaceChildren(suggestions.accuracy());
+        else view.replaceChildren(now.item ? (tab === "table" ? pairTable : pairCard)(now) : h("div", { class: "pr-card pr-empty" },
           h("h2", {}, "No pairs match these filters"),
           h("p", {}, "Change or clear the filters to see pairs again."),
           button("clear-empty", "Clear filters", clearFilter), dock));

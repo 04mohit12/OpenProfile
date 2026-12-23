@@ -260,24 +260,36 @@ The first rule that applies decides. Reasons are plain words and contain no valu
 | # | Evidence | Suggestion | Confidence |
 |---|---|---|---|
 | 1 | HUF on one side only | No | High with different PANs, else Medium |
-| 2 | Different valid PANs | No | High; Low when name, birth date and mobile all agree |
+| 2 | Different valid PANs | No | High; Low when the name, the birth date and a mobile or email all agree |
 | 3 | Different real birth dates, but same PAN or passport | Maybe | Low |
-| 4 | Different real birth dates | No | High; Medium when name and mobile agree |
+| 4 | Different real birth dates | No | High; Medium when the name and a mobile or email agree |
 | 5 | Different first names, but same PAN or passport | Maybe | Low |
-| 6 | Different first names, even with the same mobile (family) | No | High when gender or passport also conflicts, else Medium |
+| 6 | Different first names, even with the same mobile or email (family) | No | High when gender or passport also conflicts, else Medium |
 | 7 | Different valid passports, with no matching PAN or birth date | No | Medium |
-| 8 | Same PAN, passport or mobile, name fits, but different gender | Maybe | Low |
-| 9 | Same PAN, passport or mobile, and name fits | Yes | High; Medium for a mobile without a matching birth date |
-| 10 | Same PAN or passport, but names do not fit | Maybe | Low |
-| 11 | Anything else | Maybe | Medium when the names fit, else Low |
+| 8 | Same PAN, passport, mobile or email, name fits, but different gender | Maybe | Low |
+| 9 | Same PAN, passport, mobile or email, and name fits | Yes | PAN or passport: High. Mobile or email only: see below |
+| 10 | Same PAN or passport, but names do not fit, or a name is missing | Maybe | Low |
+| 11 | Anything else | Maybe | Medium when the names fit with a clear first name, else Low |
+
+Rule 9 with only a mobile or email, which families share:
+
+| First name | Same birth date | No matching birth date |
+|---|---|---|
+| Clear: the same, or a listed variant | High | Medium |
+| Weak: only similar in spelling, or only an initial | Medium | Low |
+
+- **Yes always needs a matching PAN, passport, mobile or email.** Placeholders never match. A name, however similar, never gives Yes on its own, and neither do a birth date or an address.
+- **Text in an email column** that is not an email address ("none given") is not a match.
+- Columns for relatives (father, mother, spouse, nominee, guardian) are not read as the person's name. First, middle and last name columns are read as one name.
+- Columns of one kind count together: a match in any of them wins over a conflict in another.
 
 - Rules 3, 5, 8 and 10 are my addition: the SOP does not say what to do when strong evidence disagrees (decision 3).
 - Passports are renewed with a new number, so a different passport alone is weaker than a different PAN (decision 2).
-- The Suggestions tab lists undecided pairs, most confident first. The reviewer can accept one, accept all of one kind at or above a confidence, or decide otherwise.
+- The Suggestions tab lists undecided pairs, most confident first. The reviewer can accept one, accept all of one kind at or above a confidence, or open the pair and decide otherwise. Each accept is one step of Undo, and pairs that have a decision are never changed.
 - **Nothing goes into Same? without an explicit accept.** "Accept all" starts at **High confidence only**; Medium or Low must be chosen each time. It first shows how many pairs it will change.
-- On the Review tab suggestions are hidden by default, so they do not influence a manual review.
+- On the Review tab suggestions are hidden by default, so they do not influence a manual review. The "Suggestion" switch shows them until the file is closed.
 
-On the synthetic file the rules agree with the intended answer for all 120 pairs. **This proves little, because I made both the data and the rules.** The accuracy tab on your reviewed files is the real test.
+On synthetic batch A the rules agree with the intended answer for all 120 pairs. **This proves little, because I made both the data and the rules.** On batch B they agree for 27 of the 40 decided pairs. The other 13 share an email and a name but nothing else: the file says Maybe, rule 9 says Yes with Medium confidence, so "Accept all" at High leaves them alone. The accuracy tab on your reviewed files is the real test.
 
 ## 6. Thresholds
 - **Autolink** = the lowest score where the reviewed pairs at or above it are at least X% Yes.
@@ -310,13 +322,16 @@ Example, all 120 synthetic pairs with their intended answers: clerical 7.0 (18 o
 
 ## 7. Accuracy
 For a reviewed file: agreement overall and by confidence, and a table of suggestion against decision.
+- **Only decisions made by people count.** Those are decisions set by a person since the file was opened, and the decisions already in the file.
+- The `.xls` does not say who made the decisions already in it. The tab says so, and a checkbox leaves them out. A review report opened beside the file (section 8) names them, and accepted suggestions and bulk rules among them are then left out.
 - Counts only. No names, IDs or pair numbers on screen or in an export, so results from real files can be shared.
-- Pairs decided by an accepted suggestion or a bulk rule are left out, because they were not decided independently. Their number is shown. After saving and reopening, the file cannot show which those were (section 8), so use files reviewed without suggestions or rules.
+- Pairs decided by an accepted suggestion or a bulk rule are left out, because they were not decided independently. Their number is shown. Without a review report, use files reviewed without suggestions or rules.
 
 ## 8. Reports
 Separate files, `.xlsx` or `.csv`. The MDM file never gets extra columns or sheets.
 - **Review report:** pair number, score, suggestion, confidence, reasons, final decision, and the columns below.
 - **Threshold report:** the rule, both thresholds with their counts, the what-if lines if moved, whether score rules were included, and the table by score.
+- **Accuracy report:** the counts of the Accuracy tab.
 - **Agreement report** (team review): kappa per two reviewers, and the disagreements by pair number.
 
 | Column | Content |
@@ -332,7 +347,7 @@ Undo restores the earlier decision with its earlier "Decided by" and time.
 The MDM file can hold only Yes, No or Maybe. After saving and opening it again, every decision reads "Already in the file", and a score rule's pairs would count for the thresholds again. Browser storage is not an option, so the review report can be opened together with the `.xls`.
 - **Only two columns are read: pair number and "Decided by".** Everything else in the report is ignored.
 - It only relabels decisions that are "Already in the file". It never sets, changes or removes a decision, and pairs that are undecided now are skipped.
-- The screen shows how many entries were used, and how many were not.
+- The screen shows how many entries were used, and how many were not. "Remove these labels" takes them back, in case it was the report of another file.
 - Keep the report with its `.xls`. The app cannot tell when a decision was changed elsewhere after the report was made.
 - Without a report, the Thresholds tab says that the origin of N decisions is not known, so score rules cannot be left out.
 
@@ -344,6 +359,8 @@ No report contains customer names, IDs or contact values. They reuse `xlsx-write
 | `frontend/static/pair-file.js` (new) | Read the `.xls`, edit the Same? cells, compare before saving |
 | `frontend/static/pair-rules.js` (new) | Constants, comparison, name words, bulk rules |
 | `frontend/static/pair-thresholds.js` (new) | Suggested lines, what-if areas, chart and threshold report |
+| `frontend/static/pair-suggest.js` (new) | Suggestions, the Suggestions tab, accuracy |
+| `frontend/static/pair-report.js` (new) | The review report, and reading one beside its `.xls` |
 | `frontend/static/pair-team.js` (new) | Working files, merge, disagreements, kappa |
 | `frontend/static/pair-review.js` (new) | The screen |
 | `index.html`, `styles.css`, `app.js` | Menu item, view, styles |
@@ -356,7 +373,7 @@ No new library in the app, no backend change. The profiling engines are not touc
 ## 10. Build steps
 Each step is one commit, with failing tests first. Before step 1, two small commits: the GitHub Actions trigger and the sidebar.
 
-Built so far: steps 1 to 6. Settled while building step 3:
+Built so far: steps 1 to 7. Settled while building step 3:
 
 - The browser remembers only the label names, which are shown, their order and the row order. Row spacing and the key switch return to their defaults on every visit.
 - Letter and arrow keys can be switched off, in the decision bar or from the commands.
@@ -377,7 +394,7 @@ Settled while building step 5:
 - A rule has at most 4 conditions. The four starter rules only open in the editor with their preview; none is applied by opening it, also not from the commands.
 - The table compares names, PAN, passport, birth date, phone and email, where the file has them. It shows 40 pairs at a time.
 - Letter and arrow keys decide and move only in the Review tab.
-- The review report does not exist yet, so the marks of a rule are lost when the file is closed.
+- The marks of a rule are lost when the file is closed, unless the review report of step 7 is kept beside it.
 
 Settled while building step 6:
 
@@ -385,6 +402,12 @@ Settled while building step 6:
 - Percentages are cut, not rounded, so 94.96% never reads as the 95% it does not reach.
 - Moved lines, the rule and the checkbox are kept while the file is open and are gone when it is closed. They are not stored in the browser.
 - The threshold report (Excel or CSV) holds the rule, the sources, both suggestions, the lines on screen, the assumption, and Yes, Maybe, No and Score Counts per half score. No customer values and no pair numbers.
+
+Settled while building step 7:
+
+- "Accept all" goes back to High only on each visit to the tab and after each use. A double click or a held Enter accepts one suggestion, not two.
+- The reviewer's name is written only beside decisions made since the file was opened.
+- "Open a review report" is on the Suggestions tab. It reads the `.xlsx` or `.csv` that the app wrote, also after Excel saved it again, up to 20 MB.
 
 | Step | Content | Main tests |
 |---|---|---|

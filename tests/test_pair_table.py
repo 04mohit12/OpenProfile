@@ -247,7 +247,7 @@ return { out, names: tabs.map((t) => t.textContent), index: tabs.map((t) => t.ge
   list: one(all((n) => n.getAttribute("role") === "tablist")).getAttribute("aria-label"),
   panel: one(all((n) => n.getAttribute("role") === "tabpanel")).getAttribute("aria-label") };""")
     assert got["out"] == [["Table", 0, 1, 0, False], ["Rules", 0, 0, 3, True], ["Review", 1, 0, 0, False]]
-    assert got["names"] == ["Review", "Table", "Rules", "Thresholds"] and got["index"] == ["0", "-1", "-1", "-1"]
+    assert got["names"] == ["Review", "Table", "Rules", "Suggestions", "Thresholds", "Accuracy"] and got["index"] == ["0"] + ["-1"] * 5
     assert got["list"] and got["panel"] == "Review"
 
 
@@ -256,18 +256,18 @@ def test_arrow_keys_move_between_the_tabs_and_not_between_the_pairs():
     assert table("""tab("Review"); const pair = title(), out = [];
 const last = all((n) => n.getAttribute("role") === "tab").length - 1;
 for (const key of ["ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowRight"]) { press(key); out.push([tabNow(), document.active.textContent]); }
-tab("Review"); return [out, title() === pair, last];""") == [[["Table", "Table"], ["Review", "Review"], ["Thresholds", "Thresholds"], ["Review", "Review"]], True, 3]
+tab("Review"); return [out, title() === pair, last];""") == [[["Table", "Table"], ["Review", "Review"], ["Accuracy", "Accuracy"], ["Review", "Review"]], True, 5]
 
 
 @needs_node
 def test_there_are_no_tabs_before_a_file_is_open_and_a_new_file_starts_in_review():
     assert page(HELP + """const app = mount(); const tabs = () => all((n) => n.getAttribute("role") === "tab").length; const out = [tabs()];
 await app.openFile(fileOf()); out.push(tabs(), tabNow()); tab("Rules"); click(button("Close file")); out.push(tabs());
-await app.openFile(fileOf()); out.push(tabNow(), one(css("pr-filters")).hidden === true); return out;""", B) == [0, 4, "Review", 0, "Review", False]
+await app.openFile(fileOf()); out.push(tabNow(), one(css("pr-filters")).hidden === true); return out;""", B) == [0, 6, "Review", 0, "Review", False]
 
 
 @needs_node
-@pytest.mark.parametrize("name", ["Table", "Rules", "Thresholds"])
+@pytest.mark.parametrize("name", ["Table", "Rules", "Suggestions", "Thresholds", "Accuracy"])
 def test_letter_and_arrow_keys_decide_nothing_outside_the_review(name):
     assert table(f"""tab("{name}"); const before = counts(); document.active = null;
 for (const key of ["y", "n", "m", "u", "f", "ArrowRight", "ArrowLeft"]) press(key);

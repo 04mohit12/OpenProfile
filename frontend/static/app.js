@@ -3667,6 +3667,8 @@ document.addEventListener("DOMContentLoaded", () => {
       reader: window.OpenProfilePairFile,
       rules: window.OpenProfilePairRules,
       thresholds: window.OpenProfilePairThresholds,
+      suggest: window.OpenProfilePairSuggest,
+      report: window.OpenProfilePairReport,
       xlsx: window.OpenProfileXlsx,
       csv: window.OpenProfileCsv,
       storage,

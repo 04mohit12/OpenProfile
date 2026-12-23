@@ -192,7 +192,7 @@ def test_a_very_wide_score_range_gets_wider_bars():
 def test_the_thresholds_tab_hides_the_filters_and_the_pairs():
     got = screen("""return [all((n) => n.getAttribute("role") === "tab").map((n) => n.textContent), tabNow(),
         one(css("pr-filters")).hidden, css("pr-card").length];""")
-    assert got[0][:4] == ["Review", "Table", "Rules", "Thresholds"]
+    assert got[0] == ["Review", "Table", "Rules", "Suggestions", "Thresholds", "Accuracy"]
     assert got[1:] == ["Thresholds", True, 0]
 
 
@@ -349,9 +349,9 @@ def test_the_sources_of_the_decisions_are_always_shown():
     got = screen("""const before = screenText();
         decide(41, "n"); decide(42, "n");
         return [before, screenText()];""")
-    assert "Based on 40 reviewed pairs: 40 already in the file, 0 by a person, 0 by bulk rules. 80 undecided pairs are left out." in got[0]
+    assert "Based on 40 reviewed pairs: 40 already in the file, 0 by a person, 0 from accepted suggestions, 0 by bulk rules. 80 undecided pairs are left out." in got[0]
     assert "The .xls does not say who made the 40 decisions already in it" in got[0]
-    assert "Based on 42 reviewed pairs: 40 already in the file, 2 by a person, 0 by bulk rules. 78 undecided pairs are left out." in got[1]
+    assert "Based on 42 reviewed pairs: 40 already in the file, 2 by a person, 0 from accepted suggestions, 0 by bulk rules. 78 undecided pairs are left out." in got[1]
 
 
 SCORE_RULE = 'applyRule("High score and same PAN");'
@@ -368,10 +368,10 @@ def test_decisions_by_a_rule_with_a_score_are_left_out_until_they_are_included()
         return out;""")
     assert got[0] is False
     assert "Include 8 pairs decided by rules that use the score (left out now: they would only repeat the score)" in got[1]
-    assert "Based on 40 reviewed pairs: 40 already in the file, 0 by a person, 0 by bulk rules." in got[1]
+    assert "Based on 40 reviewed pairs: 40 already in the file, 0 by a person, 0 from accepted suggestions, 0 by bulk rules." in got[1]
     assert "16 of 16 reviewed pairs" in got[1]
     assert got[2] is True
-    assert "Based on 48 reviewed pairs: 40 already in the file, 0 by a person, 8 by bulk rules." in got[3]
+    assert "Based on 48 reviewed pairs: 40 already in the file, 0 by a person, 0 from accepted suggestions, 8 by bulk rules." in got[3]
     assert "Autolink from 12.0: 24 of 25 reviewed pairs from here up are Yes (96%)" in got[3]
     assert "left out now" not in got[3]
     assert got[4:] == [False, True]
@@ -381,7 +381,7 @@ def test_decisions_by_a_rule_with_a_score_are_left_out_until_they_are_included()
 def test_decisions_by_a_rule_without_a_score_count():
     got = screen("""applyRule("Different valid PANs");
         return [screenText(), include().disabled];""")
-    assert "Based on 66 reviewed pairs: 40 already in the file, 0 by a person, 26 by bulk rules." in got[0]
+    assert "Based on 66 reviewed pairs: 40 already in the file, 0 by a person, 0 from accepted suggestions, 26 by bulk rules." in got[0]
     assert "No pairs were decided by rules that use the score" in got[0]
     assert got[1] is True
 

@@ -116,7 +116,7 @@
 
     function collect() {
       const session = kit.session(), scoreCounts = session.scoreCounts;
-      const byScoreRule = (item) => Boolean(item.decision) && item.from === "rule" && kit.rules.usesScore(item.rule);
+      const byScoreRule = (item) => Boolean(item.decision) && item.byScore;
       const scoreRuled = session.items.filter(byScoreRule).length;
       const used = session.items.filter((item) => item.decision && (state.include || !byScoreRule(item)));
       const kept = new Set(used);
@@ -126,7 +126,7 @@
       const list = bars(pairs, counts), suggested = suggestLines(pairs, counts, state.rule);
       facts = {
         pairs, counts, scoreRuled, suggested, bars: list, used: used.length,
-        file: from("file"), person: from("person"), rule: from("rule"),
+        file: from("file"), person: from("person"), suggestion: from("suggestion"), rule: from("rule"),
         undecided: session.items.filter((item) => !item.decision).length,
         withoutScore: used.filter((item) => item.score === null).length,
         population: counts ? sumOf(counts, (c) => c.frequency) : null,
@@ -201,11 +201,12 @@
         h("div", { class: "pr-threshold-side" },
           box("Reviewed pairs used",
             h("p", {}, `Based on ${plural(facts.used, "reviewed pair")}: ${count(facts.file)} already in the file, ${count(facts.person)} by a person, ${
+              count(facts.suggestion)} from accepted suggestions, ${
               count(facts.rule)} by bulk rules. ${plural(facts.undecided, "undecided pair")} ${facts.undecided === 1 ? "is" : "are"} left out.`,
               facts.withoutScore > 0 && ` ${plural(facts.withoutScore, "reviewed pair")} without a score cannot be used.`),
             h("label", { class: "pr-check" }, h("input", { type: "checkbox", key: "threshold-include", checked: state.include && scoreRuled > 0, disabled: !scoreRuled,
               on: { change: (event) => { state.include = event.target.checked; kit.draw(); } } }), h("span", {}, includeText)),
-            facts.file > 0 && h("p", {}, `The .xls does not say who made the ${plural(facts.file, "decision")} already in it, so a score rule among them cannot be left out.`)),
+            facts.file > 0 && h("p", {}, `The .xls does not say who made the ${plural(facts.file, "decision")} already in it, so a score rule among them cannot be left out. Open the review report of this file on the Suggestions tab, if there is one.`)),
           box("Suggested lines",
             h("p", { class: "pr-suggested" }, suggestionText("Autolink", suggested.autolink, "yes")),
             h("p", { class: "pr-suggested" }, suggestionText("Clerical review", suggested.clerical, "no")),
@@ -428,6 +429,7 @@
         ["Reviewed pairs used", facts.used],
         ["Already in the file", facts.file],
         ["By a person", facts.person],
+        ["From accepted suggestions", facts.suggestion],
         ["By bulk rules", facts.rule],
         ["Undecided pairs, left out", facts.undecided],
         ["Decided by rules that use the score", facts.scoreRuled ? `${plural(facts.scoreRuled, "pair")}, ${state.include ? "included" : "left out"}` : "None"],

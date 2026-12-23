@@ -1126,6 +1126,26 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 .pr-threshold-scroll th { position: sticky; top: 0; border-top: 0; background: var(--sunken); font-weight: 600; }
 .pr-check { display: flex; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-3) 0; font-size: var(--fs-sm); }
 .pr-check input { flex: none; margin-top: 3px; }
+.pr-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--border); background: var(--sunken); font-size: var(--fs-sm); }
+.pr-suggestion b { font-weight: 600; }
+.pr-suggestion-why { flex: 1 1 260px; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.pr-suggestion-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); }
+.pr-suggestion-group > span { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.pr-rule-list .pr-suggestion-row > .pr-suggestion-pair { flex: 0 0 96px; font-variant-numeric: tabular-nums; }
+.pr-suggestion-row > .pr-decision { flex: 0 0 76px; }
+.pr-reviewer, .pr-report-file { display: grid; gap: 4px; margin-top: var(--sp-3); font-size: var(--fs-sm); }
+.pr-reviewer input { max-width: 280px; min-height: 32px; padding: 2px 8px; border: 1px solid var(--input-border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
+.pr-reviewer small { color: var(--muted); font-size: var(--fs-xs); }
+.pr-report-file input { max-width: 100%; font: inherit; }
+.pr-rule-box .pr-report-note { color: var(--text); }
+.pr-rule-box .pr-agreement { color: var(--text); font-variant-numeric: tabular-nums; }
+.pr-share { font-size: var(--fs-xl); font-weight: 600; }
+.pr-matrix-box { overflow-x: auto; }
+.pr-matrix { width: auto; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.pr-matrix caption { padding-bottom: var(--sp-2); font-size: var(--fs-lg); font-weight: 600; text-align: left; }
+.pr-matrix th, .pr-matrix td { padding: 6px var(--sp-3); border-top: 1px solid var(--border); text-align: right; }
+.pr-matrix th:first-child { padding-left: 0; text-align: left; }
+.pr-matrix .pr-agree { background: var(--sunken); font-weight: 600; }
 .pr-rule-box .pr-suggested { color: var(--text); font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1100px) {
