@@ -44,8 +44,8 @@ def test_the_report_has_the_columns_of_the_design_and_every_pair():
     assert {r["Reviewer"] for r in rows} == {""}, "the reviewer typed here did not make the decisions already in the file"
     assert {r["Decided by"] for r in rows[:40]} == {"Already in the file"} and {r["Time"] for r in rows[:40]} == {"Not known"}
     assert {(r["Final decision"], r["Decided by"], r["Time"]) for r in rows[40:]} == {("Undecided", "", "")}
-    assert {r["Suggestion"] for r in rows} == {"Yes", "No"} and {r["Confidence"] for r in rows} == {"High", "Medium"}
-    assert all(r["Reasons"] for r in rows)
+    assert {r["Suggestion"] for r in rows} == {"Yes", "No", "Maybe"} and {r["Confidence"] for r in rows} == {"High", "Medium"}
+    assert all(r["Reasons"].startswith((f"SOP {r['Suggestion']}: ", "Not in the SOP, so Maybe: ")) for r in rows), "the SOP rule comes first"
 
 
 @needs_node
@@ -217,4 +217,4 @@ def test_accuracy_on_the_reviewed_file_can_be_exported_as_counts_only():
     got = page(MIXED + """tab("Accuracy"); click(button("Accuracy report (CSV)")); return downloads[0];""", A_REVIEWED)
     assert got[0].endswith("_accuracy.csv")
     rows = list(csv.reader(io.StringIO(got[1].lstrip("\ufeff"))))
-    assert ["Agree", "120"] in [r[:2] for r in rows] and ["Suggested Yes", "54", "0", "0"] in [r[:4] for r in rows]
+    assert ["Agree", "94"] in [r[:2] for r in rows] and ["Suggested Yes", "28", "0", "0"] in [r[:4] for r in rows]

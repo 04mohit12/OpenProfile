@@ -28,13 +28,20 @@
       const list = own.filter((c) => c.part === part);
       return list.find((c) => text(0, c.i) && text(1, c.i)) || list.find((c) => text(0, c.i) || text(1, c.i));
     });
-    const missing = { missing: true, huf: false, fits: false, firstDiffers: false, same: false, weak: "" };
+    const missing = { missing: true, huf: false, fits: false, firstDiffers: false, sure: "", weak: "" };
     if (!picked[0]) return missing;
     const [one, two] = [0, 1].map((m) => picked.filter(Boolean).map((c) => text(m, c.i)).filter(Boolean).join(" "));
     const found = rules.compareValues("name", one, two);
     if (found.state === "none" || !text(0, picked[0].i) || !text(1, picked[0].i)) return { ...missing, huf: found.huf };
-    return { missing: false, huf: found.huf, fits: found.fits, firstDiffers: found.firstDiffers, same: found.state === "exact",
+    return { missing: false, huf: found.huf, fits: found.fits, firstDiffers: found.firstDiffers, sure: found.fits ? sureness(found.align || []) : "",
       weak: found.fits ? weakness(rules, found.align || [], one, two) : "" };
+  }
+  // "same" or "variant" when every word of the name is the same, or a listed variant. Tags and optional words do not count.
+  // One word that is only similar, an initial or extra makes the name neither.
+  function sureness(align) {
+    const kinds = align.map((a) => a[2]);
+    if (!kinds.every((kind) => ["same", "variant", "optional"].includes(kind))) return "";
+    return kinds.includes("variant") ? "variant" : "same";
   }
   // A first name that is only similar, or only an initial, is weak evidence. A listed variant is not weak.
   function weakness(rules, align, one, two) {
@@ -43,64 +50,97 @@
     return ["initial", "spelling"].find((kind) => kinds.includes(kind)) || "";
   }
 
+  // Columns about a relative say nothing about the person.
   function evidenceOf(rules, columns, pair, results) {
-    const list = results || rules.comparePair(columns, pair);
+    const all = results || rules.comparePair(columns, pair), list = all.filter((r, i) => !RELATIVE.test(columns[i]));
     const matching = (r) => r.state === "exact" || r.state === "similar";
-    const isEmail = (r) => r.state === "exact" && pair.members.every((m) => EMAIL.test(String(m.values[list.indexOf(r)]).trim()));
+    const isEmail = (r) => r.state === "exact" && pair.members.every((m) => EMAIL.test(String(m.values[all.indexOf(r)]).trim()));
+    // "match", "differs" or "none". Blanks and placeholders such as 000000 are "none".
+    const placeState = (found) => (found.some((r) => r.state === "exact") ? "match" : found.some((r) => r.state === "different") ? "differs" : "none");
     return {
       pan: roleState(list, "pan", matching), passport: roleState(list, "passport", matching),
       phone: roleState(list, "phone", matching), email: roleState(list, "email", isEmail),
       // Day and month swapped is neither a match nor a conflict.
       dob: roleState(list, "dob", (r) => r.state === "exact" || (r.state === "similar" && !/swapped/.test(r.note))),
-      gender: roleState(list, "gender", matching), name: readName(rules, columns, pair.members, list)
+      gender: roleState(list, "gender", matching), name: readName(rules, columns, pair.members, all),
+      city: placeState(list.filter((r) => r.role === "place" && /CITY/i.test(r.column))), postal: placeState(list.filter((r) => r.role === "postal"))
     };
   }
 
   // ---- the rules of section 5. The first one that applies decides.
-  // Reasons are fixed words: they never hold a value of the file.
+  // Reasons are fixed words: they never hold a value of the file. The first one names the SOP rule.
+
+  const SOP = {
+    huf: "SOP No: HUF on one side only",
+    id: "SOP No: conflicting valid PAN or passport",
+    dob: "SOP No: conflicting real birth dates",
+    first: "SOP No: different first names",
+    yesId: "SOP Yes: matching PAN or passport",
+    yesDob: "SOP Yes: same or variant name, and same real birth date",
+    yesMobile: "SOP Yes: same or variant name, same mobile, and same city or postal code",
+    email: "SOP Maybe: name and email only",
+    noPlace: "SOP Maybe: name and mobile, without the same city or postal code",
+    fuzzy: "SOP Maybe: similar first name with only a mobile or email",
+    partial: "SOP Maybe: partial match without a PAN or passport",
+    mixed: "Not in the SOP, so Maybe: strong evidence disagrees"
+  };
 
   function suggest(rules, columns, pair, results) {
-    const { pan, passport, phone, email, dob, gender, name } = evidenceOf(rules, columns, pair, results);
+    const { pan, passport, phone, email, dob, gender, name, city, postal } = evidenceOf(rules, columns, pair, results);
     const id = pan === "match" ? "PAN" : passport === "match" ? "passport" : "";
     const contact = phone === "match" ? "mobile" : email === "match" ? "email" : "";
+    const sameDob = dob === "match";
+    // A different postal code is another locality, even in the same city.
+    const place = postal === "match" ? "postal code" : city === "match" && postal !== "differs" ? "city" : "";
     const say = (rule, decision, confidence, ...reasons) => ({ rule, decision, confidence, reasons: reasons.filter(Boolean) });
-    const names = name.same ? "same name" : name.weak === "spelling" ? "the first name is only similar"
-      : name.weak === "initial" ? "the first name is only an initial" : "similar name";
+    const names = name.sure === "same" ? "same name" : name.sure === "variant" ? "listed variant of the name"
+      : name.weak === "spelling" ? "the first name is only similar" : name.weak === "initial" ? "the first name is only an initial"
+        : "the full names are not the same";
     const noFit = name.missing ? "a name is missing" : "the names do not match well enough";
+    const contacts = [phone === "match" && "same mobile", email === "match" && "same email"];
 
     if (name.huf) {
-      return say(1, "no", pan === "conflict" ? "high" : "medium", "HUF on one side only: a family account, not the person", pan === "conflict" && "different PANs");
+      return say(1, "no", pan === "conflict" ? "high" : "medium", SOP.huf, "a family account, not the person", pan === "conflict" && "different PANs");
     }
     if (pan === "conflict") {
-      const agree = name.fits && dob === "match" && contact;
-      return say(2, "no", agree ? "low" : "high", "Different valid PANs", agree && `although the name, birth date and ${contact} agree`,
+      const agree = name.fits && sameDob && contact;
+      return say(2, "no", agree ? "low" : "high", SOP.id, "different valid PANs", agree && `although the name, birth date and ${contact} agree`,
         dob === "conflict" && "different birth dates", name.firstDiffers && "different first names");
     }
     if (dob === "conflict") {
-      if (id) return say(3, "maybe", "low", `Same ${id}, but different birth dates`);
+      if (id) return say(3, "maybe", "low", SOP.mixed, `same ${id}, but different birth dates`);
       const agree = name.fits && contact;
-      return say(4, "no", agree ? "medium" : "high", "Different birth dates, both real", agree && `although the ${contact} is the same`,
+      return say(4, "no", agree ? "medium" : "high", SOP.dob, "different birth dates, both real", agree && `although the ${contact} is the same`,
         name.firstDiffers && "different first names");
     }
     if (name.firstDiffers) {
-      if (id) return say(5, "maybe", "low", `Same ${id}, but different first names`);
+      if (id) return say(5, "maybe", "low", SOP.mixed, `same ${id}, but different first names`);
       const more = gender === "conflict" || passport === "conflict";
-      return say(6, "no", more ? "high" : "medium", "Different first names", contact && `same ${contact}: likely one family`,
+      return say(6, "no", more ? "high" : "medium", SOP.first, contact && `same ${contact}: likely one family`,
         gender === "conflict" && "different gender", passport === "conflict" && "different valid passports");
     }
-    if (passport === "conflict" && pan !== "match" && dob !== "match") return say(7, "no", "medium", "Different valid passports");
-    if ((id || contact) && name.fits) {
-      const [first, ...others] = [pan === "match" && "PAN", passport === "match" && "passport", phone === "match" && "mobile", email === "match" && "email"].filter(Boolean);
-      if (gender === "conflict") return say(8, "maybe", "low", `Same ${first}, but different gender`);
-      // An ID decides. A mobile or email is shared in families, so it needs a birth date, and a clear first name, for more.
-      const steps = id ? 0 : (dob === "match" ? 0 : 1) + (name.weak ? 1 : 0);
-      return say(9, "yes", LEVELS[steps], `Same ${first}`, ...others.map((o) => `same ${o}`), dob === "match" && "same birth date", names,
-        passport === "conflict" && "the passports differ, but they are renewed with a new number");
+    if (passport === "conflict" && !id && !sameDob) return say(7, "no", "medium", SOP.id, "different valid passports");
+    if (name.fits && gender === "conflict" && (id || contact || sameDob)) {
+      return say(8, "maybe", "low", SOP.mixed, `same ${id || contact || "birth date"}, but different gender`);
     }
-    if (id) return say(10, "maybe", "low", `Same ${id}, but ${noFit}`);
-    return say(11, "maybe", name.fits && !name.weak ? "medium" : "low",
-      contact ? `Same ${contact}, but ${noFit}` : "No PAN, passport, mobile or email matches", !contact && (name.fits ? names : noFit),
-      dob === "match" && "same birth date", gender === "conflict" && "different gender", passport === "conflict" && "different valid passports");
+    if (id && name.fits) {
+      return say(9, "yes", "high", SOP.yesId, pan === "match" && "same PAN", passport === "match" && "same passport", ...contacts,
+        sameDob && "same birth date", names, passport === "conflict" && "the passports differ, but they are renewed with a new number");
+    }
+    if (id) return say(10, "maybe", "low", SOP.mixed, `same ${id}, but ${noFit}`);
+    const passportsDiffer = passport === "conflict";                 // only with the same birth date: rule 7 took the others
+    if (name.sure && sameDob && !passportsDiffer) return say(11, "yes", contact ? "high" : "medium", SOP.yesDob, "same birth date", ...contacts, names);
+    if (name.sure && phone === "match" && place && !passportsDiffer) {
+      return say(12, "yes", "medium", SOP.yesMobile, ...contacts, `same ${place}`, names);
+    }
+    const mixed = name.fits && passportsDiffer;
+    const sop = mixed ? SOP.mixed : !name.fits || !contact || sameDob ? SOP.partial : name.weak ? SOP.fuzzy
+      : !name.sure ? SOP.partial : phone === "match" ? SOP.noPlace : SOP.email;
+    return say(13, "maybe", name.fits && !name.weak && !mixed ? "medium" : "low", sop,
+      mixed && "same birth date, but different valid passports",
+      ...(!contact ? ["no PAN, passport, mobile or email matches", name.fits ? names : noFit] : name.fits ? [...contacts, names] : [`same ${contact}, but ${noFit}`]),
+      sameDob && !mixed && "same birth date", phone === "match" && !place && (postal === "differs" ? "different postal codes" : city === "differs" && "different cities"),
+      gender === "conflict" && "different gender", passportsDiffer && !mixed && "different valid passports");
   }
 
   // list: [{suggested, confidence, decision}]. Counts only.

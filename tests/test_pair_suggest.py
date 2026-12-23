@@ -16,8 +16,8 @@ A_REVIEWED = "pair_review_batch_a_reviewed.xls"
 
 # Two people with nothing in common to compare. A test fills in what it is about.
 PAIR = """
-const COLUMNS = ["PAN|idNumber", "PASSPORT|idNumber", "DOB|dateVal", "GENDER|attrVal", "PERPHONE|phNumber", "EMAIL|emailAddr", "PERNAME|onmFirst"];
-const KEYS = ["pan", "passport", "dob", "gender", "phone", "email", "name"];
+const COLUMNS = ["PAN|idNumber", "PASSPORT|idNumber", "DOB|dateVal", "GENDER|attrVal", "PERPHONE|phNumber", "EMAIL|emailAddr", "PERNAME|onmFirst", "PERADDRESS|city", "PERADDRESS|postalcode", "PERADDRESS|district"];
+const KEYS = ["pan", "passport", "dob", "gender", "phone", "email", "name", "city", "zip", "district"];
 const pairOf = (given) => ({ members: [0, 1].map((m) => ({ values: KEYS.map((k) => (given[k] ? given[k][m] : "")) })) });
 const judge = (given) => suggest.suggest(rules, COLUMNS, pairOf(given));
 """
@@ -44,61 +44,110 @@ FAMILY = ["RAVI SHARMA", "MEENA SHARMA"]
 LAST_NAME = ["RAVI SHARMA", "RAVI PATEL"]
 HUF = ["RAVI SHARMA HUF", "RAVI SHARMA"]
 FAKE_DOB = ["1900-01-01", "1900-01-01"]
+LONGER = ["RAVI SHARMA", "RAVI KUMAR SHARMA"]
+LAST_SIMILAR = ["RAVI SHRIVASTAVA", "RAVI SHRIVASTAV"]
+TAGGED = ["RAVI KUMAR SHARMA STAFF", "RAVI KUMAR SHARMA"]
+SAME_CITY = ["PUNE", "Pune"]
+SAME_ZIP = ["411001", "411001"]
+TWO_ZIPS = ["411001", "411045"]
+FAKE_ZIP = ["000000", "000000"]
+
+YES_ID = "SOP Yes: matching PAN or passport"
+YES_DOB = "SOP Yes: same or variant name, and same real birth date"
+YES_MOBILE = "SOP Yes: same or variant name, same mobile, and same city or postal code"
+NO_HUF = "SOP No: HUF on one side only"
+NO_ID = "SOP No: conflicting valid PAN or passport"
+NO_DOB = "SOP No: conflicting real birth dates"
+NO_FIRST = "SOP No: different first names"
+EMAIL_ONLY = "SOP Maybe: name and email only"
+NO_PLACE = "SOP Maybe: name and mobile, without the same city or postal code"
+FUZZY = "SOP Maybe: similar first name with only a mobile or email"
+PARTIAL = "SOP Maybe: partial match without a PAN or passport"
+MIXED = "Not in the SOP, so Maybe: strong evidence disagrees"
 
 RULES = [
-    # rule, what the pair holds, suggestion, confidence, words the reasons must hold
-    (1, dict(name=HUF), "no", "medium", ["HUF on one side only"]),
-    (1, dict(name=HUF, pan=TWO_PANS), "no", "high", ["HUF on one side only", "different PANs"]),
-    (1, dict(name=HUF, pan=SAME_PAN, phone=SAME_PHONE), "no", "medium", ["HUF"]),
-    (2, dict(name=NAME, pan=TWO_PANS), "no", "high", ["Different valid PANs"]),
-    (2, dict(name=FAMILY, pan=TWO_PANS, dob=TWO_DOBS), "no", "high", ["Different valid PANs", "different birth dates", "different first names"]),
-    (2, dict(name=NAME, pan=TWO_PANS, dob=SAME_DOB, phone=SAME_PHONE), "no", "low", ["although the name, birth date and mobile agree"]),
-    (2, dict(name=NAME, pan=TWO_PANS, dob=SAME_DOB, email=SAME_EMAIL), "no", "low", ["although the name, birth date and email agree"]),
-    (3, dict(name=NAME, pan=SAME_PAN, dob=TWO_DOBS), "maybe", "low", ["Same PAN, but different birth dates"]),
-    (3, dict(name=NAME, passport=SAME_PASSPORT, dob=TWO_DOBS), "maybe", "low", ["Same passport, but different birth dates"]),
-    (4, dict(name=NAME, dob=TWO_DOBS), "no", "high", ["Different birth dates, both real"]),
-    (4, dict(name=NAME, dob=TWO_DOBS, phone=SAME_PHONE), "no", "medium", ["Different birth dates", "although the mobile is the same"]),
-    (4, dict(name=NAME, dob=TWO_DOBS, email=SAME_EMAIL), "no", "medium", ["although the email is the same"]),
-    (4, dict(name=FAMILY, dob=TWO_DOBS, phone=SAME_PHONE), "no", "high", ["different first names"]),
-    (5, dict(name=FAMILY, pan=SAME_PAN), "maybe", "low", ["Same PAN, but different first names"]),
-    (6, dict(name=FAMILY), "no", "medium", ["Different first names"]),
-    (6, dict(name=FAMILY, phone=SAME_PHONE, dob=SAME_DOB), "no", "medium", ["likely one family"]),
-    (6, dict(name=FAMILY, email=SAME_EMAIL), "no", "medium", ["same email", "likely one family"]),
-    (6, dict(name=FAMILY, gender=TWO_GENDERS), "no", "high", ["different gender"]),
-    (6, dict(name=FAMILY, passport=TWO_PASSPORTS), "no", "high", ["different valid passports"]),
-    (6, dict(name=["RAMESH SHARMA", "RAJESH SHARMA"], phone=SAME_PHONE), "no", "medium", ["Different first names"]),
-    (7, dict(name=NAME, passport=TWO_PASSPORTS), "no", "medium", ["Different valid passports"]),
-    (8, dict(name=NAME, pan=SAME_PAN, gender=TWO_GENDERS), "maybe", "low", ["Same PAN, but different gender"]),
-    (8, dict(name=NAME, phone=SAME_PHONE, gender=TWO_GENDERS), "maybe", "low", ["Same mobile, but different gender"]),
-    (9, dict(name=NAME, pan=SAME_PAN), "yes", "high", ["Same PAN", "same name"]),
-    (9, dict(name=NAME, passport=SAME_PASSPORT, phone=SAME_PHONE, dob=SAME_DOB), "yes", "high", ["Same passport", "same mobile", "same birth date"]),
-    (9, dict(name=NAME, phone=SAME_PHONE, dob=SAME_DOB), "yes", "high", ["Same mobile", "same birth date"]),
-    (9, dict(name=NAME, phone=SAME_PHONE), "yes", "medium", ["Same mobile", "same name"]),
-    (9, dict(name=NAME, email=SAME_EMAIL, dob=SAME_DOB), "yes", "high", ["Same email"]),
-    (9, dict(name=NAME, email=SAME_EMAIL), "yes", "medium", ["Same email"]),
-    (9, dict(name=VARIANT, phone=SAME_PHONE, dob=SAME_DOB), "yes", "high", ["similar name"]),
-    (9, dict(name=SIMILAR, pan=SAME_PAN), "yes", "high", ["Same PAN", "first name is only similar"]),
-    (9, dict(name=SIMILAR, phone=SAME_PHONE, dob=SAME_DOB), "yes", "medium", ["Same mobile", "first name is only similar"]),
-    (9, dict(name=SIMILAR, phone=SAME_PHONE), "yes", "low", ["first name is only similar"]),
-    (9, dict(name=SIMILAR, email=SAME_EMAIL), "yes", "low", ["first name is only similar"]),
-    (9, dict(name=INITIAL, phone=SAME_PHONE), "yes", "low", ["first name is only an initial"]),
-    (9, dict(name=NAME, passport=TWO_PASSPORTS, pan=SAME_PAN), "yes", "high", ["the passports differ"]),
-    (10, dict(name=LAST_NAME, pan=SAME_PAN), "maybe", "low", ["Same PAN, but the names do not match well enough"]),
-    (10, dict(pan=SAME_PAN), "maybe", "low", ["Same PAN, but a name is missing"]),
-    (11, dict(name=NAME), "maybe", "medium", ["No PAN, passport, mobile or email matches", "same name"]),
-    (11, dict(name=NAME, dob=SAME_DOB), "maybe", "medium", ["same birth date"]),
-    (11, dict(name=VARIANT, dob=SAME_DOB), "maybe", "medium", ["similar name"]),
-    (11, dict(name=SIMILAR, dob=SAME_DOB, gender=["F", "F"]), "maybe", "low", ["first name is only similar"]),
-    (11, dict(name=LAST_NAME, phone=SAME_PHONE), "maybe", "low", ["Same mobile, but the names do not match well enough"]),
-    (11, dict(), "maybe", "low", ["a name is missing"]),
+    # rule, what the pair holds, suggestion, confidence, the SOP rule that opens the reason, words the reason must hold
+    (1, dict(name=HUF), "no", "medium", NO_HUF, ["a family account, not the person"]),
+    (1, dict(name=HUF, pan=TWO_PANS), "no", "high", NO_HUF, ["different PANs"]),
+    (1, dict(name=HUF, pan=SAME_PAN, phone=SAME_PHONE), "no", "medium", NO_HUF, []),
+    (2, dict(name=NAME, pan=TWO_PANS), "no", "high", NO_ID, ["different valid PANs"]),
+    (2, dict(name=NAME, pan=TWO_PANS, passport=SAME_PASSPORT), "no", "high", NO_ID, ["different valid PANs"]),
+    (2, dict(name=FAMILY, pan=TWO_PANS, dob=TWO_DOBS), "no", "high", NO_ID, ["different birth dates", "different first names"]),
+    (2, dict(name=NAME, pan=TWO_PANS, dob=SAME_DOB, phone=SAME_PHONE, city=SAME_CITY), "no", "low", NO_ID, ["although the name, birth date and mobile agree"]),
+    (2, dict(name=NAME, pan=TWO_PANS, dob=SAME_DOB, email=SAME_EMAIL), "no", "low", NO_ID, ["although the name, birth date and email agree"]),
+    (3, dict(name=NAME, pan=SAME_PAN, dob=TWO_DOBS), "maybe", "low", MIXED, ["same PAN, but different birth dates"]),
+    (3, dict(name=NAME, passport=SAME_PASSPORT, dob=TWO_DOBS), "maybe", "low", MIXED, ["same passport, but different birth dates"]),
+    (4, dict(name=NAME, dob=TWO_DOBS), "no", "high", NO_DOB, ["different birth dates, both real"]),
+    (4, dict(name=NAME, dob=TWO_DOBS, phone=SAME_PHONE, city=SAME_CITY, zip=SAME_ZIP), "no", "medium", NO_DOB, ["although the mobile is the same"]),
+    (4, dict(name=NAME, dob=TWO_DOBS, email=SAME_EMAIL), "no", "medium", NO_DOB, ["although the email is the same"]),
+    (4, dict(name=FAMILY, dob=TWO_DOBS, phone=SAME_PHONE), "no", "high", NO_DOB, ["different first names"]),
+    (5, dict(name=FAMILY, pan=SAME_PAN), "maybe", "low", MIXED, ["same PAN, but different first names"]),
+    (6, dict(name=FAMILY), "no", "medium", NO_FIRST, []),
+    (6, dict(name=FAMILY, phone=SAME_PHONE, dob=SAME_DOB, city=SAME_CITY), "no", "medium", NO_FIRST, ["same mobile: likely one family"]),
+    (6, dict(name=FAMILY, email=SAME_EMAIL), "no", "medium", NO_FIRST, ["same email: likely one family"]),
+    (6, dict(name=FAMILY, gender=TWO_GENDERS), "no", "high", NO_FIRST, ["different gender"]),
+    (6, dict(name=FAMILY, passport=TWO_PASSPORTS), "no", "high", NO_FIRST, ["different valid passports"]),
+    (6, dict(name=["RAMESH SHARMA", "RAJESH SHARMA"], phone=SAME_PHONE), "no", "medium", NO_FIRST, []),
+    (7, dict(name=NAME, passport=TWO_PASSPORTS), "no", "medium", NO_ID, ["different valid passports"]),
+    (7, dict(name=NAME, passport=TWO_PASSPORTS, phone=SAME_PHONE, city=SAME_CITY), "no", "medium", NO_ID, ["different valid passports"]),
+    (8, dict(name=NAME, pan=SAME_PAN, gender=TWO_GENDERS), "maybe", "low", MIXED, ["same PAN, but different gender"]),
+    (8, dict(name=NAME, phone=SAME_PHONE, city=SAME_CITY, gender=TWO_GENDERS), "maybe", "low", MIXED, ["same mobile, but different gender"]),
+    (8, dict(name=NAME, dob=SAME_DOB, gender=TWO_GENDERS), "maybe", "low", MIXED, ["same birth date, but different gender"]),
+    # Yes, way 1: the ID
+    (9, dict(name=NAME, pan=SAME_PAN), "yes", "high", YES_ID, ["same PAN", "same name"]),
+    (9, dict(name=NAME, passport=SAME_PASSPORT, phone=SAME_PHONE, dob=SAME_DOB), "yes", "high", YES_ID, ["same passport", "same mobile", "same birth date"]),
+    (9, dict(name=SIMILAR, pan=SAME_PAN), "yes", "high", YES_ID, ["same PAN", "the first name is only similar"]),
+    (9, dict(name=NAME, passport=TWO_PASSPORTS, pan=SAME_PAN), "yes", "high", YES_ID, ["the passports differ"]),
+    (10, dict(name=LAST_NAME, pan=SAME_PAN), "maybe", "low", MIXED, ["same PAN, but the names do not match well enough"]),
+    (10, dict(pan=SAME_PAN), "maybe", "low", MIXED, ["same PAN, but a name is missing"]),
+    # Yes, way 2: name and birth date
+    (11, dict(name=NAME, dob=SAME_DOB), "yes", "medium", YES_DOB, ["same birth date", "same name"]),
+    (11, dict(name=NAME, dob=["1984-05-12", "12/05/1984"]), "yes", "medium", YES_DOB, []),
+    (11, dict(name=VARIANT, dob=SAME_DOB), "yes", "medium", YES_DOB, ["listed variant of the name"]),
+    (11, dict(name=TAGGED, dob=SAME_DOB), "yes", "medium", YES_DOB, ["same name"]),
+    (11, dict(name=NAME, dob=SAME_DOB, phone=SAME_PHONE), "yes", "high", YES_DOB, ["same mobile"]),
+    (11, dict(name=VARIANT, dob=SAME_DOB, email=SAME_EMAIL), "yes", "high", YES_DOB, ["same email"]),
+    # Yes, way 3: name, mobile and locality
+    (12, dict(name=NAME, phone=SAME_PHONE, city=SAME_CITY), "yes", "medium", YES_MOBILE, ["same mobile", "same city", "same name"]),
+    (12, dict(name=VARIANT, phone=SAME_PHONE, zip=SAME_ZIP), "yes", "medium", YES_MOBILE, ["same postal code", "listed variant of the name"]),
+    (12, dict(name=NAME, phone=SAME_PHONE, zip=SAME_ZIP, city=["BANGALORE", "BENGALURU"]), "yes", "medium", YES_MOBILE, ["same postal code"]),
+    (12, dict(name=NAME, phone=SAME_PHONE, zip=["000000", "411001"], city=SAME_CITY), "yes", "medium", YES_MOBILE, ["same city"]),
+    (12, dict(name=NAME, phone=SAME_PHONE, dob=FAKE_DOB, city=SAME_CITY), "yes", "medium", YES_MOBILE, []),
+    # everything else is Maybe
+    (13, dict(name=NAME, email=SAME_EMAIL), "maybe", "medium", EMAIL_ONLY, ["same email", "same name"]),
+    (13, dict(name=VARIANT, email=SAME_EMAIL, city=SAME_CITY, zip=SAME_ZIP), "maybe", "medium", EMAIL_ONLY, ["same email"]),
+    (13, dict(name=NAME, phone=SAME_PHONE), "maybe", "medium", NO_PLACE, ["same mobile", "same name"]),
+    (13, dict(name=NAME, phone=SAME_PHONE, email=SAME_EMAIL), "maybe", "medium", NO_PLACE, ["same mobile", "same email"]),
+    (13, dict(name=NAME, phone=SAME_PHONE, zip=FAKE_ZIP), "maybe", "medium", NO_PLACE, []),
+    (13, dict(name=NAME, phone=SAME_PHONE, zip=TWO_ZIPS), "maybe", "medium", NO_PLACE, ["different postal codes"]),
+    (13, dict(name=NAME, phone=SAME_PHONE, zip=TWO_ZIPS, city=SAME_CITY), "maybe", "medium", NO_PLACE, ["different postal codes"]),
+    (13, dict(name=NAME, phone=SAME_PHONE, city=["PUNE", "NAGPUR"]), "maybe", "medium", NO_PLACE, ["different cities"]),
+    (13, dict(name=NAME, phone=SAME_PHONE, city=["NA", "NA"], district=SAME_CITY), "maybe", "medium", NO_PLACE, []),
+    (13, dict(name=SIMILAR, phone=SAME_PHONE), "maybe", "low", FUZZY, ["same mobile", "the first name is only similar"]),
+    (13, dict(name=SIMILAR, phone=SAME_PHONE, city=SAME_CITY, zip=SAME_ZIP), "maybe", "low", FUZZY, ["the first name is only similar"]),
+    (13, dict(name=SIMILAR, email=SAME_EMAIL), "maybe", "low", FUZZY, ["same email"]),
+    (13, dict(name=INITIAL, phone=SAME_PHONE, city=SAME_CITY), "maybe", "low", FUZZY, ["the first name is only an initial"]),
+    (13, dict(name=SIMILAR, phone=SAME_PHONE, dob=SAME_DOB, city=SAME_CITY), "maybe", "low", PARTIAL, ["same birth date", "the first name is only similar"]),
+    (13, dict(name=LONGER, dob=SAME_DOB), "maybe", "medium", PARTIAL, ["same birth date", "the full names are not the same"]),
+    (13, dict(name=LAST_SIMILAR, dob=SAME_DOB), "maybe", "medium", PARTIAL, ["the full names are not the same"]),
+    (13, dict(name=LONGER, phone=SAME_PHONE, city=SAME_CITY), "maybe", "medium", PARTIAL, ["same mobile", "the full names are not the same"]),
+    (13, dict(name=NAME, dob=SAME_DOB, passport=TWO_PASSPORTS), "maybe", "low", MIXED, ["same birth date, but different valid passports"]),
+    (13, dict(name=NAME, dob=["1984-05-12", "1984-12-05"]), "maybe", "medium", PARTIAL, []),
+    (13, dict(name=NAME, dob=FAKE_DOB), "maybe", "medium", PARTIAL, ["same name"]),
+    (13, dict(name=NAME), "maybe", "medium", PARTIAL, ["no PAN, passport, mobile or email matches", "same name"]),
+    (13, dict(name=NAME, city=SAME_CITY, zip=SAME_ZIP), "maybe", "medium", PARTIAL, []),
+    (13, dict(name=SIMILAR, dob=SAME_DOB, gender=["F", "F"]), "maybe", "low", PARTIAL, ["the first name is only similar"]),
+    (13, dict(name=LAST_NAME, phone=SAME_PHONE), "maybe", "low", PARTIAL, ["same mobile, but the names do not match well enough"]),
+    (13, dict(), "maybe", "low", PARTIAL, ["a name is missing"]),
 ]
 
 
 @needs_node
-@pytest.mark.parametrize("rule,given,decision,confidence,words", RULES, ids=[f"{r[0]}-{'-'.join(r[1])}-{i}" for i, r in enumerate(RULES)])
-def test_each_rule_of_the_design(rule, given, decision, confidence, words):
+@pytest.mark.parametrize("rule,given,decision,confidence,sop,words", RULES, ids=[f"{r[0]}-{'-'.join(r[1])}-{i}" for i, r in enumerate(RULES)])
+def test_each_rule_of_the_design(rule, given, decision, confidence, sop, words):
     got = judge(**given)
     assert (got["rule"], got["decision"], got["confidence"]) == (rule, decision, confidence), got
+    assert got["reasons"][0] == sop
     for word in words:
         assert word in "; ".join(got["reasons"])
 
@@ -109,9 +158,11 @@ def test_each_rule_of_the_design(rule, given, decision, confidence, words):
     dict(name=SIMILAR, phone=["9999999999", "9999999999"]), dict(name=SIMILAR, phone=["01123456", "01123456"]),
     dict(name=SIMILAR, email=["NA", "NA"]), dict(name=SIMILAR, email=["none given", "none given"]),
     dict(name=SIMILAR, pan=["UNKNOWN", "UNKNOWN"]), dict(name=SIMILAR, pan=["ABC123", "ABC123"]),
-    dict(name=SIMILAR, passport=["0", "0"], dob=FAKE_DOB)
+    dict(name=SIMILAR, passport=["0", "0"], dob=FAKE_DOB),
+    dict(name=SIMILAR, phone=SAME_PHONE), dict(name=SIMILAR, email=SAME_EMAIL),
+    dict(name=SIMILAR, phone=SAME_PHONE, email=SAME_EMAIL, dob=SAME_DOB, city=SAME_CITY, zip=SAME_ZIP)
 ])
-def test_a_similar_first_name_alone_never_gives_yes(weak):
+def test_a_similar_first_name_without_an_id_never_gives_yes(weak):
     got = judge(**weak)
     assert got["decision"] == "maybe" and got["confidence"] == "low"
 
@@ -124,7 +175,7 @@ def test_placeholders_are_not_evidence_for_or_against():
 
 
 @needs_node
-def test_every_yes_has_a_match_and_no_reason_holds_a_value():
+def test_every_suggestion_follows_the_sop_and_no_reason_holds_a_value():
     got = page(PAIR + """
 const choices = {
   pan: [["", ""], ["ABCPK1234L", "ABCPK1234L"], ["ABCPK1234L", "ZZTPM9876Q"], ["NA", "NA"], ["ABC", "ABC"]],
@@ -136,50 +187,88 @@ const choices = {
   name: [["", ""], ["RAVI KUMAR CODE 771", "RAVI KUMAR"], ["LAXMI IYER", "LAKSHMI IYER"], ["MOHD KHAN", "MD KHAN"], ["RAVI SHAH", "MEENA SHAH"],
     ["RAVI SHAH HUF", "RAVI SHAH"], ["R SHAH", "RAVI SHAH"], ["RAMESH SHAH", "RAJESH SHAH"], ["ANITA DEVI", "ANITA"], ["RAVI S/O MOHAN", "RAVI"]]
 };
-const strong = { pan: 1, passport: 1, phone: 1, email: 1 };
+// The three ways to Yes and the grounds for No, written out again from the SOP. The names by their place in the list above.
+const PLACES = [{}, { city: ["PUNE", "PUNE"], zip: ["411001", "411001"] }, { city: ["NA", "NA"], zip: ["000000", "000000"], district: ["PUNE", "PUNE"] }];
+const sameName = [1, 3, 8, 9], fuzzy = [2, 6];
 let list = [{}];
-for (const k of KEYS) list = list.flatMap((g) => choices[k].map((v, i) => ({ ...g, [k]: v, ["i" + k]: i })));
-const bad = [], seen = new Set();
+for (const k of Object.keys(choices)) list = list.flatMap((g) => choices[k].map((v, i) => ({ ...g, [k]: v, ["i" + k]: i })));
+const bad = [], seen = new Set(), checked = { emailOnly: 0, fuzzyContact: 0, noPlace: 0 };
 let yes = 0;
-for (const given of list) {
+list.forEach((given, at) => {
+  given.place = (at + Math.floor(at / 7)) % 3; Object.assign(given, { city: ["", ""], zip: ["", ""], district: ["", ""] }, PLACES[given.place]);
   const got = judge(given), text = got.reasons.join("; ").toUpperCase();
   seen.add(got.rule);
-  if (got.decision === "yes") { yes += 1; if (!Object.keys(strong).some((k) => given["i" + k] === strong[k])) bad.push(["yes", given]); }
-  if (!text || KEYS.some((k) => given[k].some((v) => v.length > 2 && v.split(/[^A-Z0-9@.]+/i).some((w) => w.length > 2 && w !== "HUF" && text.includes(w.toUpperCase()))))) bad.push(["value", given, text]);
-}
+  const { ipan, ipassport, idob, iphone, iemail, iname, place } = given, id = ipan === 1 || ipassport === 1, named = sameName.includes(iname);
+  const allowed = id || (named && idob === 1) || (named && iphone === 1 && place === 1);
+  if (got.decision === "yes") { yes += 1; if (!allowed) bad.push(["yes", given]); }
+  const never = (what, holds) => { if (holds) { checked[what] += 1; if (got.decision === "yes") bad.push([what, given]); } };
+  never("emailOnly", !id && idob !== 1 && iphone !== 1 && iemail === 1);
+  never("fuzzyContact", !id && fuzzy.includes(iname) && (iphone === 1 || iemail === 1));
+  never("noPlace", !id && idob !== 1 && iphone === 1 && place !== 1);
+  if ((ipan === 2 || (idob === 2 && !id) || (ipassport === 2 && ipan !== 1 && idob !== 1)) && got.decision !== "no") bad.push(["conflict", given]);
+  if (!/^(SOP (Yes|No|Maybe): |Not in the SOP, so Maybe: )/.test(got.reasons[0]) || !got.reasons[0].includes({ yes: "Yes", no: "No", maybe: "Maybe" }[got.decision])) bad.push(["sop", given, got]);
+  if (!text || KEYS.some((k) => given[k].some((v) => v.length > 2 && v.split(/[^A-Z0-9@.]+/i).some((w) => w.length > 2 && !["HUF", "CODE"].includes(w) && text.includes(w.toUpperCase()))))) bad.push(["value", given, text]);
+});
 let turned = 0;
 for (let i = 0; i < list.length; i += 13) {
   const other = Object.fromEntries(Object.entries(list[i]).map(([k, v]) => [k, Array.isArray(v) ? [...v].reverse() : v]));
   if (JSON.stringify(judge(list[i])) !== JSON.stringify(judge(other))) turned += 1;
 }
-return [list.length, yes > 0, bad.slice(0, 3), turned, [...seen].sort((a, b) => a - b)];""")
-    assert got == [48000, True, [], 0, list(range(1, 12))]
+return [list.length, yes > 0, bad.slice(0, 3), turned, [...seen].sort((a, b) => a - b), Object.values(checked)];""")
+    assert got[:5] == [48000, True, [], 0, list(range(1, 14))]
+    assert all(n > 1000 for n in got[5]), "each ban was really tried"
 
 
 @needs_node
 def test_name_columns_are_read_as_one_name():
     got = page("""
 const judge = (columns, one, two) => { const s = suggest.suggest(rules, columns, { members: [{ values: one }, { values: two }] }); return [s.rule, s.decision, s.confidence, s.reasons.join("; ")]; };
-const parts = ["PERNAME|onmFirst", "PERNAME|onmMiddle", "PERNAME|onmLast", "PERPHONE|phNumber"], mobile = "9812345670";
+const parts = ["PERNAME|onmFirst", "PERNAME|onmMiddle", "PERNAME|onmLast", "PERPHONE|phNumber", "PERADDRESS|city"], mobile = "9812345670";
 return [
-  judge(parts, ["RAVI", "", "SHARMA", mobile], ["RAVI", "KUMAR", "SHARMA", mobile]),
-  judge(parts, ["RAVI", "", "SHARMA", mobile], ["RAVI", "", "PATEL", mobile]),
-  judge(parts, ["RAVI", "", "SHARMA", mobile], ["MEENA", "", "SHARMA", mobile]),
-  judge(parts, ["", "", "SHARMA", mobile], ["MEENA", "", "PATEL", mobile]),
-  judge(["PERNAME|onmLast", "PERNAME|onmFirst", "PERPHONE|phNumber"], ["SHARMA", "LAXMI", mobile], ["SHARMA", "LAKSHMI", mobile]),
-  judge(["FATHERNAME|onmFirst", "PERNAME|onmFirst", "PERPHONE|phNumber"], ["MOHAN SHARMA", "RAVI SHARMA", mobile], ["SURESH PATEL", "RAVI SHARMA", mobile]),
-  judge(["PERPHONE|phNumber", "MOBILE|phNumber", "PERNAME|onmFirst"], ["9712345671", mobile, "RAVI SHARMA"], [mobile, mobile, "RAVI SHARMA"])
+  judge(parts, ["RAVI", "", "SHARMA", mobile, "PUNE"], ["RAVI", "", "SHARMA", mobile, "PUNE"]),
+  judge(parts, ["RAVI", "", "SHARMA", mobile, "PUNE"], ["RAVI", "KUMAR", "SHARMA", mobile, "PUNE"]),
+  judge(parts, ["RAVI", "", "SHARMA", mobile, "PUNE"], ["RAVI", "", "PATEL", mobile, "PUNE"]),
+  judge(parts, ["RAVI", "", "SHARMA", mobile, "PUNE"], ["MEENA", "", "SHARMA", mobile, "PUNE"]),
+  judge(parts, ["", "", "SHARMA", mobile, "PUNE"], ["MEENA", "", "PATEL", mobile, "PUNE"]),
+  judge(["PERNAME|onmLast", "PERNAME|onmFirst", "PERPHONE|phNumber", "PERADDRESS|city"], ["SHARMA", "LAXMI", mobile, "PUNE"], ["SHARMA", "LAKSHMI", mobile, "PUNE"]),
+  judge(["FATHERNAME|onmFirst", "PERNAME|onmFirst", "PERPHONE|phNumber", "PERADDRESS|city"], ["MOHAN SHARMA", "RAVI SHARMA", mobile, "PUNE"], ["SURESH PATEL", "RAVI SHARMA", mobile, "PUNE"]),
+  judge(["PERPHONE|phNumber", "MOBILE|phNumber", "PERNAME|onmFirst", "PERADDRESS|city"], ["9712345671", mobile, "RAVI SHARMA", "PUNE"], [mobile, mobile, "RAVI SHARMA", "PUNE"]),
+  judge(["PERPHONE|phNumber", "PERNAME|onmFirst", "NOMINEEADDRESS|city"], [mobile, "RAVI SHARMA", "PUNE"], [mobile, "RAVI SHARMA", "PUNE"])
 ];""")
-    assert [g[:3] for g in got] == [[9, "yes", "medium"], [11, "maybe", "low"], [6, "no", "medium"], [11, "maybe", "low"], [9, "yes", "low"],
-                                    [9, "yes", "medium"], [9, "yes", "medium"]]
-    assert "a name is missing" in got[3][3]
+    assert [g[:3] for g in got] == [[12, "yes", "medium"], [13, "maybe", "medium"], [13, "maybe", "low"], [6, "no", "medium"], [13, "maybe", "low"],
+                                    [13, "maybe", "low"], [12, "yes", "medium"], [12, "yes", "medium"], [13, "maybe", "medium"]]
+    assert "a name is missing" in got[4][3]
 
 
 @needs_node
-def test_the_suggestions_agree_with_the_intended_answers_of_the_synthetic_file():
-    got = page("""const file = reader.open(bytes()), columns = file.attributes.map((a) => a.name);
-return file.pairs.filter((p) => suggest.suggest(rules, columns, p).decision !== p.decision).map((p) => p.number);""", A_REVIEWED)
-    assert got == []
+@pytest.mark.parametrize("columns,one,two", [
+    (["PERNAME|onmFirst", "NOMINEE|birthDt"], ["RAVI SHARMA", "1984-05-12"], ["RAVI SHARMA", "1984-05-12"]),
+    (["PERNAME|onmFirst", "NOMINEE|birthDt"], ["RAVI SHARMA", "1984-05-12"], ["RAVI SHARMA", "1991-11-30"]),
+    (["PERNAME|onmFirst", "SPOUSEPAN|PAN"], ["RAVI SHARMA", "ABCPK1234L"], ["RAVI SHARMA", "ABCPK1234L"]),
+])
+def test_the_columns_of_a_relative_are_not_evidence(columns, one, two):
+    got = page(f"return suggest.suggest(rules, {json.dumps(columns)}, {{ members: [{{ values: {json.dumps(one)} }}, {{ values: {json.dumps(two)} }}] }});")
+    assert [got["rule"], got["decision"]] == [13, "maybe"]
+
+
+COMPARED = """const file = reader.open(bytes()), columns = file.attributes.map((a) => a.name), counts = {};
+for (const p of file.pairs.filter((x) => x.decision)) { const s = suggest.suggest(rules, columns, p); const key = s.decision === p.decision ? "agree" : p.decision + " in the file: " + s.reasons.filter((r) => /^SOP|first name|full names/.test(r)).join("; "); counts[key] = (counts[key] || 0) + 1; }
+return counts;"""
+
+
+@needs_node
+def test_batch_a_differs_only_where_the_sop_asks_for_more():
+    assert page(COMPARED, A_REVIEWED) == {
+        "agree": 94,
+        f"yes in the file: {PARTIAL}; the first name is only an initial": 12,
+        f"yes in the file: {PARTIAL}; the full names are not the same": 8,
+        f"yes in the file: {NO_PLACE}": 6,
+    }
+
+
+@needs_node
+def test_batch_b_agrees_in_every_decided_pair():
+    assert page(COMPARED, B) == {"agree": 40}
 
 
 # ---------------------------------------------------------------- accuracy, counted by hand
@@ -355,8 +444,8 @@ def test_accuracy_of_a_reviewed_file():
     got = page(SCREEN + """tab("Accuracy"); return [css("pr-accuracy")[0].textContent, css("pr-share")[0].textContent, css("pr-matrix").map((n) => n.textContent), filtersShown()];
 function filtersShown() { return !css("pr-filters")[0].hidden; }""", A_REVIEWED)
     assert "Compared with 120 decisions" in got[0] and "Counts only: no names, IDs or pair numbers." in got[0]
-    assert "120 of 120 agree" in got[0] and got[1] == "100%" and len(got[2]) == 2 and got[3] is False
-    assert "54" in got[2][0] and "42" in got[2][0] and "24" in got[2][0]
+    assert "94 of 120 agree" in got[0] and got[1] == "78.3%" and len(got[2]) == 2 and got[3] is False
+    assert "Suggested Yes2800" in got[2][0] and "Suggested No0420" in got[2][0] and "Suggested Maybe26024" in got[2][0]
 
 
 @needs_node

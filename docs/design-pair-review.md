@@ -192,7 +192,7 @@ Titles, tags and relation parts are taken off first. Each remaining word is then
 - **Exact match** needs the same words in the same order, and no tag or relation part, unless the two values are completely equal.
 - **Shown under the names:** the pairings that are not plain equal words, for example "MOHD = MOHAMMED variant" and "STAFF left out". The characters that differ are marked, but only when at least half of the word is the same; otherwise the marks would cover everything.
 - **HUF is more than a suffix:** it is removed for the comparison, but HUF on one side only still leads to No (section 5, rule 1).
-- A name that fits never gives Yes alone. It also needs the same PAN, passport or mobile (rule 9).
+- A name that fits never gives Yes alone. What else it needs is in section 5.
 
 ```js
 const NAME_RULES = {           // the one place to edit: add a word or a row
@@ -243,7 +243,7 @@ const KNOWN_DIFFERENT_NAMES = [
 - Only the listed words are covered. RAJESH still fits its own misspelling RAJESHA, and the initial R.
 - A row says nothing about another row: SUDESH and SURESH are listed as different, SUDESH and RAMESH are left to the similarity.
 - A pair of words may not be in this list and in the variants. A test checks it.
-- **Remaining weakness:** two real names that are not listed can still count as similar. A similar first name is therefore weak evidence and never gives Yes alone (section 5). Add rows as you find them. The list is shown under "How pairs are compared".
+- **Remaining weakness:** two real names that are not listed can still count as similar. A similar first name is therefore weak evidence: only a matching PAN or passport can still give Yes (section 5). Add rows as you find them. The list is shown under "How pairs are compared".
 
 ### Details settled while building step 2
 - **Dates** are read as `YYYY-MM-DD` (also with a time), `YYYYMMDD` and `DD/MM/YYYY`, day before month. The same date in two forms is Similar, "same date, written differently". An impossible date is "not a valid date" and not evidence.
@@ -255,7 +255,13 @@ const KNOWN_DIFFERENT_NAMES = [
 - **Column roles:** city, district and state are checked before name, so a column such as "city name" is compared as a place.
 
 ## 5. Suggestions
-The first rule that applies decides. Reasons are plain words and contain no values.
+The first rule that applies decides. **The first words of the reason name the SOP rule**, for example "SOP Yes: matching PAN or passport; same PAN; same name". Reasons are fixed words and contain no values.
+
+**Yes is suggested in three ways only:**
+
+1. The same valid PAN or passport, and the names fit.
+2. The same or a variant name, and the same real birth date.
+3. The same or a variant name, the same mobile, and the same city or postal code.
 
 | # | Evidence | Suggestion | Confidence |
 |---|---|---|---|
@@ -266,21 +272,27 @@ The first rule that applies decides. Reasons are plain words and contain no valu
 | 5 | Different first names, but same PAN or passport | Maybe | Low |
 | 6 | Different first names, even with the same mobile or email (family) | No | High when gender or passport also conflicts, else Medium |
 | 7 | Different valid passports, with no matching PAN or birth date | No | Medium |
-| 8 | Same PAN, passport, mobile or email, name fits, but different gender | Maybe | Low |
-| 9 | Same PAN, passport, mobile or email, and name fits | Yes | PAN or passport: High. Mobile or email only: see below |
+| 8 | Same PAN, passport, mobile, email or birth date, name fits, but different gender | Maybe | Low |
+| 9 | Way 1: same PAN or passport, and name fits | Yes | High |
 | 10 | Same PAN or passport, but names do not fit, or a name is missing | Maybe | Low |
-| 11 | Anything else | Maybe | Medium when the names fit with a clear first name, else Low |
+| 11 | Way 2: same or variant name, and same real birth date | Yes | High with the same mobile or email, else Medium |
+| 12 | Way 3: same or variant name, same mobile, and same city or postal code | Yes | Medium |
+| 13 | Anything else | Maybe | Medium when the names fit with a clear first name, else Low |
 
-Rule 9 with only a mobile or email, which families share:
+Common cases of rule 13:
 
-| First name | Same birth date | No matching birth date |
-|---|---|---|
-| Clear: the same, or a listed variant | High | Medium |
-| Weak: only similar in spelling, or only an initial | Medium | Low |
+| Evidence | Reason starts with |
+|---|---|
+| Name and email only | SOP Maybe: name and email only |
+| Name and mobile, but the city and postal code differ, are blank or are placeholders | SOP Maybe: name and mobile, without the same city or postal code |
+| First name only similar or an initial, with a mobile or email | SOP Maybe: similar first name with only a mobile or email |
+| Same name and birth date, but different valid passports (Low) | Not in the SOP, so Maybe: strong evidence disagrees |
+| Any other partial match | SOP Maybe: partial match without a PAN or passport |
 
-- **Yes always needs a matching PAN, passport, mobile or email.** Placeholders never match. A name, however similar, never gives Yes on its own, and neither do a birth date or an address.
-- **Text in an email column** that is not an email address ("none given") is not a match.
-- Columns for relatives (father, mother, spouse, nominee, guardian) are not read as the person's name. First, middle and last name columns are read as one name.
+- **Same or variant name:** every word is the same or a listed variant (section 4). Tags such as STAFF and optional words do not count. An initial, a word that is only similar, or an extra word such as a middle name on one side makes it a partial match.
+- **Same city or postal code:** one of them must match and be real. A different postal code is another locality, even in the same city. District and address lines are not used.
+- **Placeholders never match**, and neither does text in an email column that is not an email address ("none given").
+- Columns about relatives (father, mother, spouse, nominee, guardian) are not used at all. First, middle and last name columns are read as one name.
 - Columns of one kind count together: a match in any of them wins over a conflict in another.
 
 - Rules 3, 5, 8 and 10 are my addition: the SOP does not say what to do when strong evidence disagrees (decision 3).
@@ -289,7 +301,7 @@ Rule 9 with only a mobile or email, which families share:
 - **Nothing goes into Same? without an explicit accept.** "Accept all" starts at **High confidence only**; Medium or Low must be chosen each time. It first shows how many pairs it will change.
 - On the Review tab suggestions are hidden by default, so they do not influence a manual review. The "Suggestion" switch shows them until the file is closed.
 
-On synthetic batch A the rules agree with the intended answer for all 120 pairs. **This proves little, because I made both the data and the rules.** On batch B they agree for 27 of the 40 decided pairs. The other 13 share an email and a name but nothing else: the file says Maybe, rule 9 says Yes with Medium confidence, so "Accept all" at High leaves them alone. The accuracy tab on your reviewed files is the real test.
+On synthetic batch A the rules agree with the intended answer for 94 of 120 pairs. The other 26 are Yes in the file and Maybe here, because the SOP asks for more: 12 hold initials and 8 lack the middle name on one side (all 20 with the same birth date and mobile), and 6 have the same mobile but another city, with no real birth date. No suggested Yes or No is wrong. On batch B they agree for all 40 decided pairs. **This proves little, because I made both the data and the rules.** The accuracy tab on your reviewed files is the real test.
 
 ## 6. Thresholds
 - **Autolink** = the lowest score where the reviewed pairs at or above it are at least X% Yes.
@@ -441,6 +453,7 @@ Added 2026-12-23:
 9. A review report can be opened beside the `.xls`; only pair number and "Decided by" are read.
 10. Working files hold only the reviewer's pairs and need not be MDM files. Merge writes into the original.
 11. The name word lists in section 4.
+12. Suggestions follow the SOP exactly: Yes only in the three ways of section 5. Name and email only is Maybe.
 
 ## 13. Borrowed ideas
 Added 2026-12-22, after trying another tool for reviewing pairs with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.

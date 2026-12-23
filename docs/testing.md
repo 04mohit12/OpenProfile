@@ -35,7 +35,7 @@ python -m pytest -q tests
 - `test_pair_saving`: saving to the opened file, downloaded copies, permission, a changed or locked file, automatic saves and the reminder, with a file on disk acted out in Node.
 - `test_pair_table`: the table with multi-select, bulk rules with their preview, and Undo for both.
 - `test_pair_thresholds`: suggested lines and what-if areas with hand-worked counts, score rules left out and included, the chart, and the threshold report.
-- `test_pair_suggest`: each suggestion rule, a similar first name never gives Yes alone (also over 48,000 made-up pairs), accept one and all with Undo, the strip on the Review tab, and the accuracy counts.
+- `test_pair_suggest`: each suggestion rule, Yes only in the three ways of the SOP (also over 48,000 made-up pairs), the SOP rule in each reason, accept one and all with Undo, the strip on the Review tab, and the accuracy counts.
 - `test_pair_report`: the review report in both formats, no customer values in it, and a report opened beside its file (relabels, never changes a decision).
 - `test_requirements`: every requirement pinned with `==`.
 - `test_env_example`: `.env.example` lists exactly the settings the app reads, with no real secret values.
