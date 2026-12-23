@@ -3,7 +3,8 @@
 (function (root) {
   "use strict";
 
-  const HEADERS = ["Pair number", "Score", "Suggestion", "Confidence", "Reasons", "Final decision", "Decided by", "Rule", "Reviewer", "Time"];
+  const HEADERS = ["Pair number", "Score", "Suggestion", "Confidence", "Reasons", "Final decision", "Decided by", "Rule", "Reviewer", "Time", "Note"];
+  const CANDIDATE_HEADERS = ["Pair number", "memrecno 1", "memrecno 2", "Note"];
   const WORD = { yes: "Yes", no: "No", maybe: "Maybe" }, NOT_KNOWN = "Not known";
   // "Decided by" in a report -> what a pair is marked with.
   const SOURCES = {
@@ -25,14 +26,21 @@
     return `${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())} ${two(when.getHours())}:${two(when.getMinutes())}`;
   }
 
-  // tools: {suggestion(item), levelWord, ruleText(rule)}
+  const header = (names) => names.map((value) => ({ value, style: "header" }));
+  // tools: {suggestion(item), levelWord, ruleText(rule), noteOf(item)}
   function rows(items, tools, reviewer) {
-    return [HEADERS.map((value) => ({ value, style: "header" })), ...items.map((item) => {
+    return [header(HEADERS), ...items.map((item) => {
       const s = tools.suggestion(item), here = Boolean(item.decision) && item.from !== "file" && !item.fromReport;
       return [item.pair.number, item.score === null ? "" : item.score, WORD[s.decision], tools.levelWord[s.confidence], s.reasons.join("; "),
         WORD[item.decision] || "Undecided", sourceOf(item), item.from !== "rule" ? "" : item.rule ? tools.ruleText(item.rule) : NOT_KNOWN,
-        here ? reviewer : "", !item.decision ? "" : item.time ? stamp(item.time) : NOT_KNOWN];
+        here ? reviewer : "", !item.decision ? "" : item.time ? stamp(item.time) : NOT_KNOWN, tools.noteOf(item)];
     })];
+  }
+
+  // For the MDM team: joint and spouse names. Not the pairs a reviewer decided otherwise, or took the note from.
+  const candidates = (items) => items.filter((item) => item.joint && !item.noteOff && (!item.decision || item.decision === "no"));
+  function candidateRows(items, note) {
+    return [header(CANDIDATE_HEADERS), ...candidates(items).map(({ pair }) => [pair.number, ...pair.members.map((m) => (m.memrecno == null ? "" : m.memrecno)), note])];
   }
 
   // ---- reading a report. Only the columns "Pair number" and "Decided by" are used.
@@ -151,9 +159,9 @@
     reset();
 
     function exportAs(type) {
-      const tools = { suggestion: kit.suggestion, levelWord: kit.levelWord, ruleText: kit.ruleText };
+      const tools = { suggestion: kit.suggestion, levelWord: kit.levelWord, ruleText: kit.ruleText, noteOf: kit.session().noteOf };
       kit.saveReport(`${kit.reportBase()}_review_report.${type}`,
-        [{ name: "Review report", rows: rows(kit.session().items, tools, reviewer.trim()), widths: [12, 10, 12, 12, 60, 15, 22, 40, 16, 18], freezeRows: 1 }]);
+        [{ name: "Review report", rows: rows(kit.session().items, tools, reviewer.trim()), widths: [12, 10, 12, 12, 60, 15, 22, 40, 16, 18, 36], freezeRows: 1 }]);
     }
     function dialog() {
       kit.ask("Review report", [
@@ -163,6 +171,17 @@
           "aria-label": "Reviewer name for the report", autocomplete: "off", on: { input: (event) => { reviewer = event.target.value; } } }),
           h("small", {}, "Optional. Written beside the decisions made since the file was opened."))
       ], [["Cancel"], ["Export CSV", () => exportAs("csv")], ["Export Excel", () => exportAs("xlsx"), true]]);
+    }
+
+    function exportCandidates(type) {
+      kit.saveReport(`${kit.reportBase()}_false_positive_candidates.${type}`,
+        [{ name: "False positive candidates", rows: candidateRows(kit.session().items, kit.rules.JOINT_NAMES.note), widths: [12, 16, 16, 36], freezeRows: 1 }]);
+    }
+    function candidatesDialog() {
+      kit.ask("False positive candidates", [
+        h("p", {}, `${plural(candidates(kit.session().items).length, "pair")} for the MDM team: joint or spouse names that are undecided or No. Pairs marked Yes or Maybe, or without the note, are left out.`),
+        h("p", {}, "The file holds pair numbers, memrecno and the note, and no names.")
+      ], [["Cancel"], ["Export CSV", () => exportCandidates("csv")], ["Export Excel", () => exportCandidates("xlsx"), true]]);
     }
 
     async function open(file) {
@@ -198,7 +217,8 @@
 
     const box = () => h("section", { class: "pr-rule-box" }, h("h2", {}, "Review report"),
       h("p", {}, "Pair numbers, suggestions, decisions and who decided, as a separate file. The .xls never gets extra columns."),
-      h("div", { class: "pr-rule-actions" }, button("report-export", "Review report", dialog)),
+      h("div", { class: "pr-rule-actions" }, button("report-export", "Review report", dialog),
+        button("joint-export", "False positive candidates", candidatesDialog, { disabled: !candidates(kit.session().items).length })),
       h("p", {}, "Opened a file that was reviewed before? Open its review report beside it, to see who decided what. It changes no decision. Use the report of this file: the app cannot tell when it belongs to another one."),
       h("label", { class: "pr-report-file" }, "Open a review report (.xlsx or .csv)",
         h("input", { type: "file", accept: ".xlsx,.csv", key: "report-open", disabled: busy, on: { change: (event) => open(event.target.files[0]) } })),

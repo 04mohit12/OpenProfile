@@ -7,11 +7,11 @@ import json
 
 import pytest
 
-from test_pair_review import needs_node, page
+from test_pair_review import COUPLES_SHOWN, MDM_NOTE, needs_node, page
 from test_pair_suggest import A_REVIEWED, SCREEN
 from test_pair_table import B
 
-HEADERS = ["Pair number", "Score", "Suggestion", "Confidence", "Reasons", "Final decision", "Decided by", "Rule", "Reviewer", "Time"]
+HEADERS = ["Pair number", "Score", "Suggestion", "Confidence", "Reasons", "Final decision", "Decided by", "Rule", "Reviewer", "Time", "Note"]
 
 # One pair of each origin: 41 by a person, one accepted suggestion, one table mark, and the rule on the screen.
 MIXED = SCREEN + """
@@ -80,6 +80,48 @@ const all1 = (made + Buffer.from(data).toString("latin1")).toUpperCase();
 const words = new Set(reader.open(first).pairs.flatMap((p) => p.members.flatMap((m) => [...m.values, m.source])).filter((v) => String(v || "").length > 5).map((v) => String(v).toUpperCase()));
 return [words.size > 50, [...words].filter((w) => all1.includes(w))];""")
     assert got == [True, []]
+
+
+# ---------------------------------------------------------------- the note for the MDM team
+
+NOTED = COUPLES_SHOWN + """const last = () => downloads[downloads.length - 1];
+const openTab = (name) => click(one(all((n) => n.reviewKey === "tab:" + name)));
+const candidates = (kind) => { openTab("suggestions"); click(one(all((n) => n.reviewKey === "joint-export"))); click(button("Export " + kind, dialogBox())); return last(); };
+const back = () => { openTab("review"); click(one(all((n) => n.reviewKey === "previous"))); };       // on the tab bar the arrow keys change the tab
+const report = () => { openTab("suggestions"); click(button("Review report")); click(button("Export CSV", dialogBox())); return last()[1]; };
+"""
+
+
+@needs_node
+def test_the_note_column_of_the_report():
+    got = page(NOTED + """const out = [report()]; openTab("review"); press("n"); out.push(report()); back(); click(noteButton()); out.push(report()); return out;""")
+    notes = [[r["Note"] for r in rows_of(text)] for text in got]
+    assert notes == [["", "", "", MDM_NOTE], [MDM_NOTE, "", "", MDM_NOTE], ["", "", "", MDM_NOTE]]
+    assert rows_of(got[0])[0]["Reasons"].endswith(MDM_NOTE), "before the decision the suggestion names the filter"
+
+
+@needs_node
+def test_the_export_for_the_mdm_team_holds_numbers_and_the_note_only():
+    got = page(NOTED + """const first = candidates("CSV"); openTab("review"); press("n"); const same = candidates("CSV")[1] === first[1];
+        back(); click(noteButton()); const removed = candidates("CSV")[1]; return [first, same, removed];""")
+    (name, text), same, removed = got
+    assert name.endswith("_false_positive_candidates.csv") and same
+    # Pair 3 is decided Yes, so it is not for the filter.
+    assert [list(r.values()) for r in rows_of(text)] == [["1", "501", "502", MDM_NOTE], ["4", "507", "508", MDM_NOTE]]
+    assert list(rows_of(text)[0]) == ["Pair number", "memrecno 1", "memrecno 2", "Note"]
+    assert "NAIR" not in text and "RAVI" not in text and [r["Pair number"] for r in rows_of(removed)] == ["4"]
+
+
+@needs_node
+def test_the_candidates_as_excel_and_a_file_without_any():
+    import base64
+    import openpyxl
+    got = page(NOTED + """const [name, data] = candidates("Excel"); return [name, Buffer.from(data).toString("base64")];""")
+    sheet = openpyxl.load_workbook(io.BytesIO(base64.b64decode(got[1]))).worksheets[0]
+    assert got[0].endswith("_false_positive_candidates.xlsx")
+    assert [[c.value for c in row][3] for row in sheet.iter_rows()] == ["Note", MDM_NOTE, MDM_NOTE] and sheet.max_column == 4
+    assert page(COUPLES_SHOWN.replace("open: couples", "open: () => ({ ...couples(), pairs: couples().pairs.slice(1, 2) })")
+                + """click(button("Suggestions")); return one(all((n) => n.reviewKey === "joint-export")).disabled;""") is True
 
 
 @needs_node

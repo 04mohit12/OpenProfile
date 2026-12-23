@@ -64,6 +64,7 @@ START = "const app = mount(); await app.openFile(fileOf()); "
     ("{from: 8, to: 12}", ["12", "14", "13"]),
     ("{from: 12, to: 8}", []),
     ("{conflict: true}", ["14"]),
+    ("{joint: true}", []),
     ("{by: 'file'}", ["11", "13", "21"]),
     ("{by: 'person'}", []),
     ("{status: 'undecided', from: 9, conflict: true}", ["14"]),
@@ -513,6 +514,64 @@ def test_the_aadhaar_is_masked_again_in_the_next_file_and_has_a_command():
     assert got == [True, False]
 
 
+# Pair 1 holds a couple on one side, pair 2 one person, pair 3 a wife and her husband, decided Yes in the file.
+COUPLES = """
+const person = (memrecno, values) => ({ memrecno, source: "SRC", more: null, values });
+const two = (number, decision, one, other) => ({ number, score: 9, original: 9, decision, problem: null, members: [one, other] });
+const couples = () => ({ attributes: ["PERNAME|onmFirst", "GENDER|attrVal"].map((name) => ({ name })), scoreCounts: null, pairs: [
+  two("1", null, person(501, ["RAVI NAIR MRS ASHA NAIR", "M"]), person(502, ["RAVI NAIR", "M"])),
+  two("2", null, person(503, ["RAVI NAIR", "M"]), person(504, ["RAVI NAIR", "M"])),
+  two("3", "yes", person(505, ["ASHA NAIR W/O RAVI NAIR", "F"]), person(506, ["RAVI NAIR", "M"])),
+  two("4", "no", person(507, ["RAVI NAIR ASHA", "F"]), person(508, ["RAVI NAIR", "M"]))] });
+"""
+COUPLES_SHOWN = COUPLES + """const app = mount({ reader: { ...reader, open: couples } }); await app.openFile(fileOf());
+const noteLine = () => css("pr-mdm-note").map((n) => n.textContent).join("|"), noteButton = () => one(all((n) => n.reviewKey === "mdm-note"));
+"""
+MDM_NOTE = "Apply False Positive Filter in MDM"
+
+
+@needs_node
+def test_a_joint_pair_marked_no_gets_the_note_and_the_reviewer_can_remove_it():
+    got = page(COUPLES + """const s = review.createSession(couples(), rules), notes = () => s.items.map((i) => s.noteOf(i)), out = [notes()]; s.goToNext = false;
+        s.goTo("1"); s.decide("no", 1); out.push(notes()); s.setNote(s.find("1"), false); out.push(notes());
+        s.setNote(s.find("1"), true); out.push(notes()); s.setNote(s.find("1"), false);
+        s.decide("maybe", 2); out.push(notes()); s.undo(); out.push(notes());           // Undo brings the removed note back as removed
+        s.decide("yes", 3); s.decide("no", 4); out.push(notes());                       // a new No has the note again
+        s.goTo("2"); s.decide("no", 5); out.push(notes());                              // not a joint name: no note
+        s.setFilter({ joint: true }); out.push(s.view().list.map((i) => i.number)); return out;""")
+    none, first = ["", "", "", MDM_NOTE], [MDM_NOTE, "", "", MDM_NOTE]
+    assert got == [none, first, none, first, none, none, first, first, ["1", "3", "4"]]
+
+
+@needs_node
+def test_every_way_to_no_adds_the_note():
+    got = page(COUPLES + """const fresh = () => review.createSession(couples(), rules), noted = (s) => s.items.filter((i) => s.noteOf(i)).map((i) => i.number), out = [];
+        let s = fresh(); s.mark(s.items, "no", 1); out.push(noted(s)); s = fresh();
+        s.accept(s.items, (i) => suggest.suggest(rules, s.columns, i.pair, i.results), 1); out.push(noted(s)); s = fresh();
+        s.applyRule({ value: "no", conditions: [{ column: "score", test: "max", value: 10 }] }, 1); out.push(noted(s)); return out;""")
+    assert got == [["1", "3", "4"], ["1", "4"], ["1", "4"]]
+
+
+@needs_node
+def test_the_note_on_the_screen():
+    got = page(COUPLES_SHOWN + """const out = [noteLine()];
+        one(all((n) => n.reviewKey === "go-to-next")).checked = false; fire(one(all((n) => n.reviewKey === "go-to-next")), "change");
+        press("n"); out.push(message(), noteLine()); click(noteButton()); out.push(message(), noteLine()); click(noteButton()); out.push(noteLine());
+        press("y"); out.push(message(), noteLine()); return out;""")
+    assert got[0] == "" and got[1].startswith(f"Pair 1 marked No, with the note: {MDM_NOTE}")
+    assert got[2] == f"Note for the report: {MDM_NOTE}Remove the note" and got[3].startswith("Note removed from pair 1")
+    assert got[4] == "The note for MDM was removed.Add the note" and got[5] == got[2]
+    assert got[6].startswith("Pair 1 marked Yes") and "note" not in got[6] and got[7] == ""
+
+
+@needs_node
+def test_the_filter_for_false_positive_candidates():
+    got = page(COUPLES_SHOWN + """const toggle = () => button("False positive candidates"), shownText = () => css("pr-shown")[0].textContent; const out = [toggle().getAttribute("aria-pressed")];
+        click(toggle()); out.push(toggle().getAttribute("aria-pressed"), shownText()); click(button("Clear filters")); out.push(shownText(), toggle().getAttribute("aria-pressed"));
+        press("k", { ctrlKey: true }); type(field("Pair number or command"), "false positive"); press("Enter"); out.push(shownText()); return out;""")
+    assert got == ["false", "true", "3 pairs shown", "", "false", "3 pairs shown"]
+
+
 @needs_node
 def test_the_key_fields_and_the_table_show_the_new_ids():
     got = page(AADHAAR + """const chips = () => css("pr-chip").map((n) => n.childNodes[0]); const out = [chips()]; press("ArrowRight"); out.push(chips());
@@ -581,7 +640,7 @@ def test_the_rule_lists_can_be_read_on_the_screen():
     assert "Different names, however similar: SUNIL, SUSHIL" in text and "Different names, however similar: PRIYA, PRIYANKA" in text
     assert "Short real names, never read as initials: OM, JAI, RAM, RAJ, ANU, SAI, DEV, " in text
     assert "Initials written together: RK is read as R K when each letter fits a name of the other member, in order." in text
-    for part in ["MR, MRS, MS, SMT, SHRI, SH, KUMARI, DR", "STAFF, STF, HUF, CODE", "S/O, D/O, W/O, C/O",
+    for part in ["MR, MRS, MS, SMT, SHRI, SH, KUMARI, DR", "STAFF, STF, HUF, CODE", "S/O, D/O, W/O, H/O, C/O",
                  "MOHD = MD = MOHAMMAD = MOHAMMED = MUHAMMAD", "GH = GHULAM", "SK = SHAIKH = SHEIKH", "BHAT = BHATT = BUTT",
                  "KR = KUMAR", "DEVI, KUMARI", "1900-01-01", "000000", "9999999999",
                  "Name: NA, UNKNOWN, TEST", "Phone: one digit repeated, fewer than 10 digits, 0000000000", "Aadhaar: one digit repeated, 123456789012",

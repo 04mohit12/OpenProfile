@@ -41,7 +41,7 @@
   const NAME_RULES = {
     titles: ["MR", "MRS", "MS", "SMT", "SHRI", "SH", "KUMARI", "DR"],   // left out; KUMARI only at the front of a name
     tags: ["STAFF", "STF", "HUF", "CODE"],                              // left out and noted; CODE also takes the number after it
-    relations: ["S/O", "D/O", "W/O", "C/O"],                            // left out together with all the text after them
+    relations: ["S/O", "D/O", "W/O", "H/O", "C/O"],                     // left out together with all the text after them
     variants: [                                                         // each row is one name
       ["MOHD", "MD", "MOHAMMAD", "MOHAMMED", "MUHAMMAD"],
       ["GH", "GHULAM"],
@@ -51,6 +51,19 @@
     ],
     optional: ["DEVI", "KUMARI"]                                        // may be missing on one side, unless it is the first word
   };
+
+  // Joint and spouse names: one name that may hold a second person. MDM matches such pairs by mistake.
+  const JOINT_NAMES = {
+    titles: ["MRS", "MR"],                                              // between two names
+    relations: ["W/O", "H/O"],                                          // the text after them is the husband or the wife
+    joiners: ["AND", "&"],                                              // between two names
+    alone: ["JT"],                                                      // joint, anywhere in a name
+    male: ["MR", "SHRI", "SH"],                                         // titles that tell the gender
+    female: ["MRS", "MS", "SMT", "KUMARI"],                             // KUMARI only at the front of a name
+    note: "Apply False Positive Filter in MDM"                          // for the review report and the export
+  };
+  // Name columns about another person: they say nothing about the member.
+  const RELATIVE = /FATHER|MOTHER|SPOUSE|HUSBAND|WIFE|NOMINEE|GUARDIAN/i;
 
   // What a column holds, from its SEGMENT|field name. The first match counts.
   const ROLE_WORDS = [
@@ -157,14 +170,21 @@
 
   // ---------------------------------------------------------------- names
 
+  // The name before the first relation (S/O and so on), that relation, and the text after it.
+  function splitRelation(text) {
+    let first = { own: text, relation: "", rest: "" }, cut = -1;
+    for (const relation of NAME_RULES.relations) {                                   // also S / O and S/O.
+      const found = new RegExp("(?<![\\p{L}\\p{N}])" + relation.split("/").join("\\s*/\\s*"), "u").exec(text);
+      if (!found || (cut >= 0 && found.index >= cut)) continue;
+      cut = found.index;
+      first = { own: text.slice(0, cut), relation, rest: text.slice(cut + found[0].length) };
+    }
+    return first;
+  }
+
   // The words of a name that count, and what was left out.
   function nameParts(value) {
-    let text = clean(value), cut = -1, relation = "";
-    for (const r of NAME_RULES.relations) {                                          // also S / O and S/O.
-      const at = text.search(new RegExp("(?<![\\p{L}\\p{N}])" + r.split("/").join("\\s*/\\s*"), "u"));
-      if (at >= 0 && (cut < 0 || at < cut)) { cut = at; relation = r; }
-    }
-    if (cut >= 0) text = text.slice(0, cut);
+    const { own: text, relation } = splitRelation(clean(value));
     const all = wordsOf(text), words = [], tags = [];
     for (let i = 0; i < all.length; i++) {
       let w = all[i];
@@ -273,7 +293,86 @@
     return how ? [(how.initials || joined) && "initials", how.absent && "middle name absent"].filter(Boolean).join(", ") : "";
   }
 
+  // ---- joint and spouse names
+
+  const isPersonWord = (w) => /\p{L}/u.test(w) && ![NAME_RULES.titles, NAME_RULES.tags, JOINT_NAMES.titles, JOINT_NAMES.joiners, JOINT_NAMES.alone].some((list) => list.includes(w));
+  // The markers of a second person in one name, or null. people: the words of everyone in it;
+  // splits: how many of them stand before each marker between two names.
+  function secondPerson(value) {
+    const { own, relation, rest } = splitRelation(clean(value));
+    const [all, after] = [own, rest].map((text) => text.replace(/&/g, " & ").split(/[^\p{L}\p{M}\p{N}&]+/u).filter(Boolean));
+    const words = all.filter(isPersonWord), others = JOINT_NAMES.relations.includes(relation) ? after.filter(isPersonWord) : [];
+    const splits = all.flatMap((w, i) => (JOINT_NAMES.titles.includes(w) || JOINT_NAMES.joiners.includes(w) ? [all.slice(0, i).filter(isPersonWord).length] : []))
+      .filter((n) => n > 0 && n < words.length);
+    const spouse = words.length > 0 && others.length > 0, joint = words.length > 0 && all.some((w) => JOINT_NAMES.alone.includes(w));
+    return spouse || joint || splits.length ? { people: words.concat(others), splits, spouse, joint } : null;
+  }
+
+  // Whether exactly one of two names holds a second person beside the person of the other name: "spouse", "joint" or "".
+  // The other name must name one of the two: a shared surname alone is not enough.
+  function holdsSecond(x, y) {
+    const [a, b] = [secondPerson(x), secondPerson(y)];
+    if (Boolean(a) === Boolean(b)) return "";
+    const found = a || b, [full, other] = a ? [x, y] : [y, x], words = nameParts(other).words, { people, splits } = found;
+    if (!words.length) return "";
+    const kinds = (w) => WORD_KINDS.filter((k) => people.some((p) => k[1](w, p))).map((k) => k[0]);
+    const first = kinds(words[0]);
+    // A first name that is only an initial needs one more word that fits.
+    if (!first.length || (first.join() === "initial" && !words.slice(1).some((w) => kinds(w).length))) return "";
+    if (found.spouse) {
+      const own = nameParts(full).words;                                             // MEENA W/O RAVI beside MEENA is one person
+      return own.length && (wordFits(own[0], words[0]) || compareWords(own, words).fits) ? "same" : "spouse";
+    }
+    if (found.joint) return "joint";
+    // The second person stands on the other side of the marker. In SHARMA MR RAVI there is none beside RAVI SHARMA.
+    const align = alignNames(people, words).slice(0, people.length);
+    const extra = (from, to) => align.slice(from, to).some((g, i) => people[from + i].length > 1 && ["only", "different"].includes(g[2]));
+    const named = (from, to) => people.slice(from, to).some((p) => wordFits(p, words[0]));
+    return splits.some((n) => (named(0, n) && extra(n, people.length)) || (named(n, people.length) && extra(0, n))) ? "joint" : "";
+  }
+
+  // The shorter name, with one or more extra words after it: RAVI SHARMA and RAVI SHARMA MEENA.
+  function longerByNames(x, y) {
+    if (secondPerson(x) && secondPerson(y)) return false;
+    const [a, b] = [x, y].map((name) => coreWords(nameParts(name).words)).sort((p, q) => p.length - q.length);
+    return a.length > 0 && a.every((w, i) => w === b[i] || inOneRow(NAME_RULES.variants, w, b[i])) && b.slice(a.length).some((w) => w.length > 1);
+  }
+
+  const sexOf = (value) => (/^M(ALE)?$/.test(clean(value)) ? "male" : /^F(EMALE)?$/.test(clean(value)) ? "female" : "");
+  const sexesOfTitles = (name) => ["male", "female"].filter((sex) => wordsOf(splitRelation(clean(name)).own)
+    .some((w, i, all) => JOINT_NAMES[sex].includes(w) && !(optionalWord(w) && (i > 0 || all.length === 1))));
+
+  // A false positive candidate for MDM. sexes: the readable genders of both members; differ: whether they are different.
+  function isJointPair(x, y, sexes, differ) {
+    const kind = holdsSecond(x, y), titles = [x, y].flatMap(sexesOfTitles), both = new Set(sexes.concat(titles)).size > 1;
+    if (kind === "spouse") return true;
+    if (kind === "same") return differ;
+    return kind === "joint" ? differ || both || titles.length > 0 : (differ || both) && longerByNames(x, y);
+  }
+
+  // The name of a person can fill several columns. They are read as one name, first name first.
+  // picked: the columns used (or undefined) for the first, middle and last name; names: the name of each member.
+  const namePart = (column) => (/LAST|SUR|FAMILY/i.test(column) ? 2 : /MIDDLE/i.test(column) ? 1 : 0);
+  function personNames(columns, members) {
+    // A part such as NA or TEST is left out, like a blank one.
+    const text = (m, i) => (isPlaceholder("name", clean(members[m].values[i])) ? "" : String(members[m].values[i] == null ? "" : members[m].values[i]).trim());
+    const own = columns.map((column, i) => ({ i, column })).filter((c) => roleOf(c.column) === "name" && !RELATIVE.test(c.column));
+    const picked = [0, 1, 2].map((part) => {
+      const list = own.filter((c) => namePart(c.column) === part).map((c) => c.i);
+      const found = list.find((i) => text(0, i) && text(1, i));
+      return found !== undefined ? found : list.find((i) => text(0, i) || text(1, i));
+    });
+    const names = [0, 1].map((m) => picked.filter((i) => i !== undefined).map((i) => text(m, i)).filter(Boolean).join(" "));
+    return { picked, names, complete: picked[0] !== undefined && Boolean(text(0, picked[0]) && text(1, picked[0])) };
+  }
+
   function compareNames(x, y) {
+    const result = compareWholeNames(x, y);
+    if (!result.fits || holdsSecond(x, y) !== "joint") return result;
+    return { ...result, state: "different", note: "one name may hold two people", fits: false, firstDiffers: false };
+  }
+
+  function compareWholeNames(x, y) {
     const a = nameParts(x), b = nameParts(y), same = x === y;
     const tags = [...new Set(a.tags.concat(b.tags))];
     const huf = a.tags.includes("HUF") !== b.tags.includes("HUF");
@@ -282,7 +381,13 @@
 
     if (a.words.join(" ") === b.words.join(" ")) return { state: left ? "similar" : "exact", note: left, huf, fits: true, align: alignNames(a.words, b.words), tags };
 
-    const read = readInitials(a.words, b.words);
+    const found = compareWords(a.words, b.words);
+    return { ...found, note: found.fits ? [found.note, left].filter(Boolean).join("; ") : found.note, huf, tags };
+  }
+
+  // Two lists of words that are not equal: { state, note, fits, firstDiffers, align }.
+  function compareWords(one, two) {
+    const read = readInitials(one, two);
     const align = alignNames(read.a, read.b).map((w) => (read.joined && w[2] === "same" && w[0].length === 1 ? [w[0], w[1], "initial"] : w));
     const has = (kind) => align.some((w) => w[2] === kind);
     const shorter = Math.min(coreWords(read.a).length, coreWords(read.b).length);
@@ -293,11 +398,11 @@
       const optional = align.filter((w) => w[2] === "optional").map((w) => w[0] || w[1]);
       const notes = [has("variant") && "spelling variant", has("initial") && "initials match", has("spelling") && "similar spelling",
         has("only") && "one name is shorter", optional.length && optional.join(", ") + " optional"].filter(Boolean);
-      return { state: "similar", note: [notes.slice(0, 2).join(", ") || "word order differs", left].filter(Boolean).join("; "), huf, fits: true, align, tags };
+      return { state: "similar", note: notes.slice(0, 2).join(", ") || "word order differs", fits: true, align };
     }
-    const [p, q] = [a.words[0], b.words[0]];
-    const firstDiffers = ![p, q].some(couldBeInitials) && !wordFits(p, q) && !b.words.includes(p) && !a.words.includes(q);
-    return { state: "different", note: firstDiffers ? "different first name" : "different name", huf, firstDiffers, align, tags };
+    const [p, q] = [one[0], two[0]];
+    const firstDiffers = ![p, q].some(couldBeInitials) && !wordFits(p, q) && !two.includes(p) && !one.includes(q);
+    return { state: "different", note: firstDiffers ? "different first name" : "different name", fits: false, firstDiffers, align };
   }
 
   // ---------------------------------------------------------------- any value
@@ -334,7 +439,7 @@
       return p[0] === q[0] && p[1] === q[2] && p[2] === q[1] ? is("similar", "day and month swapped") : is("conflict", "both valid");
     }
     // Half of all people share a gender: only a difference says something.
-    if (role === "gender") return a === b ? is("none", "the same, but not an identifier") : is("conflict");
+    if (role === "gender") return (sexOf(a) || a) === (sexOf(b) || b) ? is("none", "the same, but not an identifier") : is("conflict");
     if (role === "email" && !(VALID.email.test(a) && VALID.email.test(b))) return is("none", "not a valid email");
     if (a === b) return is("exact");
     if (role === "address") {
@@ -353,11 +458,24 @@
   // The role of a KYC column is the kind of ID, when both values are of one kind.
   function comparePair(columns, pair) {
     const [one, two] = pair.members;
-    return columns.map((column, i) => {
+    const results = columns.map((column, i) => {
       const named = roleOf(column), kinds = named === "kyc" ? [kindOfId(one.values[i]), kindOfId(two.values[i])] : [];
       const role = kinds[0] && kinds[0] === kinds[1] ? kinds[0] : named;
       return Object.assign({ column, role }, compareValues(role, one.values[i], two.values[i]));
     });
+    markJoint(columns, pair.members, results);
+    return results;
+  }
+
+  // The name columns of a false positive candidate are marked: those that differ, or else the first one.
+  function markJoint(columns, members, results) {
+    const { picked, names } = personNames(columns, members), used = picked.filter((i) => i !== undefined);
+    if (!names[0] || !names[1]) return;
+    const genders = results.map((r, i) => i).filter((i) => results[i].role === "gender" && !RELATIVE.test(columns[i]));
+    const sexes = genders.flatMap((i) => members.map((member) => sexOf(member.values[i]))).filter(Boolean);
+    if (!isJointPair(...names, sexes, genders.some((i) => results[i].state === "conflict"))) return;
+    const differing = used.filter((i) => !["exact", "none"].includes(results[i].state));
+    for (const i of differing.length ? differing : used.slice(0, 1)) Object.assign(results[i], { joint: true, state: "conflict", note: "possible joint or spouse name" });
   }
 
   // ---------------------------------------------------------------- difference marks
@@ -424,7 +542,6 @@
     return c.shared < MARK_MIN_SHARED ? [plain(a), plain(b)] : [parts(a, c.one), parts(b, c.two)];
   }
 
-  const holdsPlaceholder = (role, value) => isPlaceholder(role, clean(value));
 
   // The same parts, with every Aadhaar number masked.
   function maskedMarks(marks, role, value) {
@@ -488,7 +605,7 @@
   }
 
   const api = {
-    PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, holdsPlaceholder, NAME_RULES, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, ROLE_WORDS, VALID, ID_WORD, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
+    PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, NAME_RULES, JOINT_NAMES, RELATIVE, personNames, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, ROLE_WORDS, VALID, ID_WORD, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
     RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

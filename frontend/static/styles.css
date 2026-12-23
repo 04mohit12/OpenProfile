@@ -965,7 +965,8 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 .pr-is-conflict i { color: var(--bad); }
 .pr-is-different { color: var(--text-2); }
 .pr-is-none { color: var(--muted); font-weight: 400; }
-.pr-problem { margin: 0; padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--border); background: var(--warn-bg); font-size: var(--fs-sm); }
+.pr-problem, .pr-mdm-note { margin: 0; padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--border); background: var(--warn-bg); font-size: var(--fs-sm); }
+.pr-mdm-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 
 /* Both values use one monospace font and start at the same place, so the characters line up. */
 .pr-grid { border-top: 1px solid var(--border); }
@@ -1163,7 +1164,7 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
   .pr-filters .pr-group button { flex: 1 0 auto; padding: 0 7px; }
   .pr-card-head { gap: var(--sp-2) var(--sp-4); }
   .pr-tools { width: 100%; margin-left: 0; }
-  .pr-card-head, .pr-chips, .pr-problem { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  .pr-card-head, .pr-chips, .pr-problem, .pr-mdm-note { padding-left: var(--sp-3); padding-right: var(--sp-3); }
   /* Member 1 straight above member 2, same left edge, so the characters still line up */
   .pr-row { grid-template-columns: minmax(0, 1fr) auto; }
   .pr-row-head, .pr-label small { display: none; }

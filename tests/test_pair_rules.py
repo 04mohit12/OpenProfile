@@ -24,7 +24,9 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
 
 TITLES = ["MR", "MRS", "MS", "SMT", "SHRI", "SH", "KUMARI", "DR"]
 TAGS = ["STAFF", "STF", "HUF", "CODE"]
-RELATIONS = ["S/O", "D/O", "W/O", "C/O"]
+RELATIONS = ["S/O", "D/O", "W/O", "H/O", "C/O"]
+JOINT = {"titles": ["MRS", "MR"], "relations": ["W/O", "H/O"], "joiners": ["AND", "&"], "alone": ["JT"],
+         "male": ["MR", "SHRI", "SH"], "female": ["MRS", "MS", "SMT", "KUMARI"], "note": "Apply False Positive Filter in MDM"}
 VARIANTS = [["MOHD", "MD", "MOHAMMAD", "MOHAMMED", "MUHAMMAD"], ["GH", "GHULAM"], ["SK", "SHAIKH", "SHEIKH"],
             ["BHAT", "BHATT", "BUTT"], ["KR", "KUMAR"]]
 OPTIONAL = ["DEVI", "KUMARI"]
@@ -100,6 +102,8 @@ CASES = [
     ("place", "PUNE", "MUMBAI", "different", None),
     # not evidence
     ("gender", "F", "f", "none", "the same, but not an identifier"),
+    ("gender", "M", "Male", "none", "the same, but not an identifier"),
+    ("gender", "FEMALE", "M", "conflict", None),
     ("aadhaar", "999941057058", "999941057059", "none", "not a valid Aadhaar"),                  # one digit wrong
     ("aadhaar", "999941057059", "999941057059", "none", "not a valid Aadhaar"),                  # equal, but invalid
     ("aadhaar", "99994105705", "999941057058", "none", "not a valid Aadhaar"),
@@ -283,7 +287,8 @@ def test_compare(results, i):
 
 
 def test_the_lists_are_named_constants_with_the_agreed_values():
-    got = node("return [R.NAME_RULES, R.PLACEHOLDERS, R.PLACEHOLDER_EMAILS, R.PLACEHOLDER_SHAPES.map((s) => [s.role, s.text])];")
+    got = node("return [R.NAME_RULES, R.PLACEHOLDERS, R.PLACEHOLDER_EMAILS, R.PLACEHOLDER_SHAPES.map((s) => [s.role, s.text]), R.JOINT_NAMES];")
+    assert got[4] == JOINT
     assert got[0] == {"titles": TITLES, "tags": TAGS, "relations": RELATIONS, "variants": VARIANTS, "optional": OPTIONAL}
     assert got[1] == PLACEHOLDERS
     assert got[2] == {"names": EMAIL_NAMES, "domains": EMAIL_DOMAINS}
@@ -494,6 +499,84 @@ def test_an_aadhaar_is_masked_to_its_last_four_digits():
         ["aadhaar", "999941057058"], ["aadhaar", "9999 4105 7058"], ["aadhaar", 999941057058], ["aadhaar", "99994105705"], ["aadhaar", ""], ["aadhaar", None],
         ["kyc", "9999-4105-7058"], ["kyc", "ABCPK1234L"], ["pan", "ABCPK1234L"], ["phone", "919812345670"]])
     assert got == ["XXXXXXXX7058", "XXXX XXXX 7058", "XXXXXXXX7058", "XXXXXXX5705", "", "", "XXXX-XXXX-7058", "ABCPK1234L", "ABCPK1234L", "919812345670"]
+
+
+# ---------------------------------------------------------------- joint and spouse names
+
+COUPLE = "RAVI SHARMA MRS MEENA SHARMA"
+# name 1, name 2, gender 1, gender 2, whether the pair is a false positive candidate
+JOINT_PAIRS = [
+    (COUPLE, "RAVI SHARMA", "", "", True),                                       # a title appears
+    (COUPLE, "RAVI SHARMA", "M", "M", True),
+    (COUPLE, "MEENA SHARMA", "F", "F", True),
+    ("MEENA SHARMA MR RAVI SHARMA", "MEENA SHARMA", "", "", True),
+    ("MEENA SHARMA W/O RAVI SHARMA", "RAVI SHARMA", "", "", True),
+    ("MEENA W / O RAVI SHARMA", "RAVI SHARMA", "F", "M", True),
+    ("RAVI SHARMA H/O MEENA SHARMA", "MEENA SHARMA", "", "", True),
+    ("MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA", "F", "M", True),            # the genders differ
+    ("RAVI AND MEENA SHARMA", "RAVI SHARMA", "M", "F", True),
+    ("RAVI SHARMA & MEENA SHARMA", "MEENA SHARMA", "M", "F", True),
+    ("RAVI SHARMA&MEENA SHARMA", "MEENA SHARMA", "Male", "Female", True),
+    ("RAVI SHARMA JT", "RAVI SHARMA", "M", "F", True),
+    ("MR RAVI AND SMT MEENA SHARMA", "RAVI SHARMA", "", "", True),
+    ("SHRI RAVI AND MEENA SHARMA", "RAVI SHARMA", "", "", True),
+    ("RAVI SHARMA MEENA", "RAVI SHARMA", "F", "M", True),                        # the shorter name and extra given names
+    ("RAVI MEENA", "RAVI", "F", "M", True),
+    ("MOHAMMED KHAN SALMA", "MOHD KHAN", "F", "M", True),
+    ("RAVI SHARMA MEENA", "MR RAVI SHARMA", "F", "", True),                      # MR on one side, a woman on the other
+    # one person, or nothing that says there are two
+    ("RAVI SHARMA", "RAVI SHARMA", "M", "F", False),
+    ("RAVI KUMAR SHARMA", "RAVI SHARMA", "M", "F", False),                       # a middle name, not a longer name
+    ("RAVI SHARMA MEENA", "RAVI SHARMA", "M", "M", False),
+    ("RAVI SHARMA MEENA", "RAVI SHARMA", "", "", False),
+    ("RAVI SHARMA K", "RAVI SHARMA", "M", "F", False),                           # an initial is no given name
+    ("ANITA DEVI", "ANITA", "F", "M", False),
+    ("RAVI KUMAR", "MR RAVI", "", "", False),                                    # one title, one person
+    ("RAVI AND MEENA SHARMA", "RAVI SHARMA", "", "", False),
+    ("RAVI AND MEENA SHARMA", "RAVI SHARMA", "M", "M", False),
+    ("RAVI & MEENA SHARMA", "RAVI AND MEENA SHARMA", "M", "F", False),           # both hold two people
+    ("SHARMA MR RAVI", "RAVI SHARMA", "", "", False),                            # the surname first
+    ("SHARMA MR RAVI KUMAR", "RAVI SHARMA", "M", "M", False),
+    ("RAVI SHARMA MRS", "RAVI SHARMA", "", "", False),                           # nobody after the marker
+    ("MEENA SHARMA W/O", "MEENA SHARMA", "F", "F", False),
+    ("MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA", "F", "F", False),           # the same wife
+    ("MEENA SHARMA W/O RAVI SHARMA", "PRIYA SHARMA", "F", "F", False),           # only the surname is shared
+    (COUPLE, "PRIYA SHARMA", "", "", False),
+    (COUPLE, "SUNIL PATEL", "M", "F", False),
+    ("RAVI SHARMA S/O MOHAN SHARMA", "MOHAN SHARMA", "M", "M", False),
+    (COUPLE, "NA", "M", "F", False),
+    (COUPLE, "", "M", "F", False),
+]
+
+
+def test_joint_and_spouse_names_are_found_whatever_the_order_of_the_members():
+    got = node("""
+const columns = ["PERNAME|onmFirst", "GENDER|attrVal"];
+return args[0].map(([x, y, g, k]) => [[[x, g], [y, k]], [[y, k], [x, g]]].map((m) => {
+  const r = R.comparePair(columns, { members: m.map((values) => ({ values })) })[0]; return [Boolean(r.joint), r.state, r.note]; }));
+""", JOINT_PAIRS)
+    for case, (one, two) in zip(JOINT_PAIRS, got):
+        assert one[0] == two[0] == case[4] and one[1] == two[1], (case, one, two)
+        if case[4]:
+            assert one[1:] == two[1:] == ["conflict", "possible joint or spouse name"], case
+
+
+def test_a_name_that_may_hold_two_people_does_not_fit_one_of_them():
+    for x, y in [("RAVI AND MEENA SHARMA", "RAVI SHARMA"), ("RAVI SHARMA & MEENA SHARMA", "MEENA SHARMA"), ("RAVI SHARMA JT", "RAVI SHARMA")]:
+        for a, b in ((x, y), (y, x)):
+            got = node("return R.compareValues('name', args[0], args[1]);", a, b)
+            assert (got["state"], got["note"], got["fits"], got["firstDiffers"]) == ("different", "one name may hold two people", False, False), (a, b)
+
+
+def test_a_joint_name_over_several_columns_is_marked_once_and_not_for_relatives():
+    got = node("""
+const columns = ["PERNAME|onmFirst", "PERNAME|onmMiddle", "PERNAME|onmLast", "GENDER|attrVal", "FATHERNAME|onmFirst", "NOMINEE|gender"];
+const joint = (one, two) => R.comparePair(columns, { members: [{ values: one }, { values: two }] }).map((r) => (r.joint ? r.state : "-")).join(" ");
+return [joint(["RAVI", "", "SHARMA MRS MEENA", "M", "", ""], ["RAVI", "", "SHARMA", "M", "", ""]),
+  joint(["RAVI", "SHARMA", "MEENA", "F", "", ""], ["RAVI", "SHARMA", "", "M", "", ""]),
+  joint(["RAVI", "", "SHARMA", "M", "MOHAN SHARMA MRS UMA SHARMA", ""], ["RAVI", "", "SHARMA", "M", "MOHAN SHARMA", ""]),
+  joint(["RAVI", "SHARMA", "MEENA", "", "", "M"], ["RAVI", "SHARMA", "", "", "", "F"])];""")
+    assert got == ["- - conflict - - -", "conflict - - - - -", "- - - - - -", "- - - - - -"]
 
 
 def test_compare_pair_reads_a_file_from_the_reader():

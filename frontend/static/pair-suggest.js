@@ -5,7 +5,6 @@
 
   const KINDS = ["yes", "no", "maybe"], WORD = { yes: "Yes", no: "No", maybe: "Maybe" };
   const LEVELS = ["high", "medium", "low"], LEVEL_WORD = { high: "High", medium: "Medium", low: "Low" };
-  const RELATIVE = /FATHER|MOTHER|SPOUSE|HUSBAND|WIFE|NOMINEE|GUARDIAN/i;
   const ID_ROLES = ["pan", "aadhaar", "passport", "licence", "voter"];
   const IDS_WORD = { aadhaar: "Aadhaar numbers", passport: "passports", licence: "driving licences", voter: "voter IDs" };
   const SHOWN = 6, SHOW_MORE = 25;                // pairs listed per confidence
@@ -19,22 +18,13 @@
     return list.some((r) => r.state === "conflict") ? "conflict" : "none";
   }
 
-  // The name of a person can fill several columns. They are compared as one name, first name first.
-  // Without a first name on both sides nothing can be said about it.
-  const namePart = (column) => (/LAST|SUR|FAMILY/i.test(column) ? 2 : /MIDDLE/i.test(column) ? 1 : 0);
-  function readName(rules, columns, members, results) {
-    // A part such as NA or TEST is left out, like a blank one.
-    const text = (m, i) => (rules.holdsPlaceholder("name", members[m].values[i]) ? "" : String(members[m].values[i] == null ? "" : members[m].values[i]).trim());
-    const own = results.map((r, i) => ({ i, role: r.role, part: namePart(columns[i]) })).filter((c) => c.role === "name" && !RELATIVE.test(columns[c.i]));
-    const picked = [0, 1, 2].map((part) => {
-      const list = own.filter((c) => c.part === part);
-      return list.find((c) => text(0, c.i) && text(1, c.i)) || list.find((c) => text(0, c.i) || text(1, c.i));
-    });
+  // The name columns are compared as one name. Without a first name on both sides nothing can be said about it.
+  function readName(rules, columns, members) {
+    const { picked, names: [one, two], complete } = rules.personNames(columns, members);
     const missing = { missing: true, huf: false, fits: false, firstDiffers: false, sure: "", weak: "", compatible: "" };
-    if (!picked[0]) return missing;
-    const [one, two] = [0, 1].map((m) => picked.filter(Boolean).map((c) => text(m, c.i)).filter(Boolean).join(" "));
+    if (picked[0] === undefined) return missing;
     const found = rules.compareValues("name", one, two);
-    if (found.state === "none" || !text(0, picked[0].i) || !text(1, picked[0].i)) return { ...missing, huf: found.huf };
+    if (found.state === "none" || !complete) return { ...missing, huf: found.huf };
     return { missing: false, huf: found.huf, fits: found.fits, firstDiffers: found.firstDiffers, sure: found.fits ? sureness(found.align || []) : "",
       weak: found.fits ? weakness(rules, found.align || [], one, two) : "", compatible: found.fits ? rules.compatibleNames(one, two) : "" };
   }
@@ -55,7 +45,7 @@
   // The address lines, read as one text: "match", "similar", "differs" or "none".
   // Only a real address counts: at least three words, with the same house or plot numbers on both sides.
   function lineState(rules, columns, members, all) {
-    const [one, two] = members.map((member) => all.map((r, i) => (r.role === "address" && !RELATIVE.test(columns[i]) && r.state !== "none" ? member.values[i] : ""))
+    const [one, two] = members.map((member) => all.map((r, i) => (r.role === "address" && !rules.RELATIVE.test(columns[i]) && r.state !== "none" ? member.values[i] : ""))
       .join(" ").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean));
     const numbers = (words) => words.filter((w) => /\d/.test(w)).sort().join(" ");
     if (Math.min(one.length, two.length) < 3 || !numbers(one)) return "none";
@@ -65,7 +55,7 @@
 
   // Columns about a relative say nothing about the person.
   function evidenceOf(rules, columns, pair, results) {
-    const all = results || rules.comparePair(columns, pair), list = all.filter((r, i) => !RELATIVE.test(columns[i]));
+    const all = results || rules.comparePair(columns, pair), list = all.filter((r, i) => !rules.RELATIVE.test(columns[i]));
     const matching = (r) => r.state === "exact" || r.state === "similar";
     // "match", "differs" or "none". Blanks and placeholders such as 000000 are "none".
     const placeState = (found) => (found.some((r) => r.state === "exact") ? "match" : found.some((r) => r.state === "different") ? "differs" : "none");
@@ -75,7 +65,7 @@
       // Day and month swapped is neither a match nor a conflict.
       dob: roleState(list, "dob", (r) => r.state === "exact" || (r.state === "similar" && !/swapped/.test(r.note))),
       // The same gender is no evidence, so this is "conflict" or "none".
-      gender: roleState(list, "gender", () => false), name: readName(rules, columns, pair.members, all),
+      gender: roleState(list, "gender", () => false), name: readName(rules, columns, pair.members), joint: all.some((r) => r.joint),
       city: placeState(list.filter((r) => r.role === "place" && /CITY/i.test(r.column))), region: placeState(list.filter((r) => r.role === "place" && /STATE/i.test(r.column))),
       line: lineState(rules, columns, pair.members, all), postal: placeState(list.filter((r) => r.role === "postal"))
     };
@@ -86,6 +76,7 @@
 
   const SOP = {
     huf: "SOP No: HUF on one side only",
+    joint: "SOP No: joint or spouse name",
     id: "SOP No: conflicting valid PAN or passport",
     dob: "SOP No: conflicting real birth dates",
     first: "SOP No: different first names",
@@ -104,7 +95,7 @@
   };
 
   function suggest(rules, columns, pair, results) {
-    const { ids, phone, email, dob, gender, name, city, region, line, postal } = evidenceOf(rules, columns, pair, results);
+    const { ids, phone, email, dob, gender, name, joint, city, region, line, postal } = evidenceOf(rules, columns, pair, results);
     const { pan, passport, aadhaar } = ids, sameIds = ID_ROLES.filter((role) => ids[role] === "match");
     const id = sameIds.length ? rules.ID_WORD[sameIds[0]] : "";
     const otherIds = ID_ROLES.filter((role) => role !== "pan" && ids[role] === "conflict");     // different PANs are rule 2
@@ -130,6 +121,12 @@
 
     if (name.huf) {
       return say(1, "no", pan === "conflict" ? "high" : "medium", SOP.huf, "a family account, not the person", pan === "conflict" && "different PANs");
+    }
+    // MDM matched one person with a couple. It has number 16, but comes before rule 2: no matching ID outweighs it.
+    if (joint) {
+      const although = id || contact || (sameDob ? "birth date" : "");
+      return say(16, "no", "high", SOP.joint, "one name may hold a second person", although && `although the ${although} is the same`, gender === "conflict" && "different gender",
+        pan === "conflict" && "different valid PANs", dob === "conflict" && "different birth dates", ...differ, rules.JOINT_NAMES.note);
     }
     if (pan === "conflict") {
       const agree = !name.fits ? "" : aadhaar === "match" ? "name and Aadhaar" : sameDob && contact ? `name, birth date and ${contact}` : "";

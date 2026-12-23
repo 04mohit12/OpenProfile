@@ -53,6 +53,11 @@ UNFIT = ["RK SHARMA", "MEENA SHARMA"]                       # could be initials,
 FAMILY = ["RAVI SHARMA", "MEENA SHARMA"]
 LAST_NAME = ["RAVI SHARMA", "RAVI PATEL"]
 HUF = ["RAVI SHARMA HUF", "RAVI SHARMA"]
+JOINT = ["RAVI SHARMA MRS MEENA SHARMA", "RAVI SHARMA"]
+WIFE = ["MEENA SHARMA W/O RAVI SHARMA", "RAVI SHARMA"]
+EXTRA = ["RAVI SHARMA", "RAVI SHARMA MEENA"]
+BOTH = ["RAVI AND MEENA SHARMA", "RAVI SHARMA"]
+MDM_NOTE = "Apply False Positive Filter in MDM"
 FAKE_DOB = ["1900-01-01", "1900-01-01"]
 LONGER = ["RAVI SHARMA", "RAVI KUMAR SHARMA"]
 LAST_SIMILAR = ["RAVI SHRIVASTAVA", "RAVI SHRIVASTAV"]
@@ -69,6 +74,7 @@ YES_DOB = "SOP Yes: same or variant name, and same real birth date"
 YES_ADDRESS = "SOP Yes: same, variant or compatible name, a matching identifier, and the same address"
 YES_MOBILE = "SOP Yes: same or variant name, same mobile or email, and same city or postal code"
 NO_HUF = "SOP No: HUF on one side only"
+NO_JOINT = "SOP No: joint or spouse name"
 NO_ID = "SOP No: conflicting valid PAN or passport"
 NO_DOB = "SOP No: conflicting real birth dates"
 NO_FIRST = "SOP No: different first names"
@@ -86,6 +92,15 @@ RULES = [
     (1, dict(name=HUF), "no", "medium", NO_HUF, ["a family account, not the person"]),
     (1, dict(name=HUF, pan=TWO_PANS), "no", "high", NO_HUF, ["different PANs"]),
     (1, dict(name=HUF, pan=SAME_PAN, phone=SAME_PHONE), "no", "medium", NO_HUF, []),
+    # joint and spouse names, the decision of the SOP owner of 2026-12-23
+    (16, dict(name=JOINT), "no", "high", NO_JOINT, ["one name may hold a second person", MDM_NOTE]),
+    (16, dict(name=WIFE, phone=SAME_PHONE, city=SAME_CITY, zip=SAME_ZIP), "no", "high", NO_JOINT, ["although the mobile is the same", MDM_NOTE]),
+    (16, dict(name=EXTRA, gender=TWO_GENDERS, pan=SAME_PAN), "no", "high", NO_JOINT, ["although the PAN is the same", "different gender", MDM_NOTE]),
+    (16, dict(name=JOINT, pan=TWO_PANS), "no", "high", NO_JOINT, ["different valid PANs", MDM_NOTE]),
+    (16, dict(name=JOINT, dob=TWO_DOBS), "no", "high", NO_JOINT, ["different birth dates", MDM_NOTE]),
+    (16, dict(name=BOTH, gender=TWO_GENDERS, dob=SAME_DOB, email=SAME_EMAIL), "no", "high", NO_JOINT, ["although the email is the same", MDM_NOTE]),
+    (14, dict(name=BOTH, dob=SAME_DOB, phone=SAME_PHONE, city=SAME_CITY, zip=SAME_ZIP), "maybe", "low", PARTIAL, ["the names do not match well enough"]),
+    (10, dict(name=BOTH, pan=SAME_PAN, zip=SAME_ZIP), "maybe", "low", MIXED, ["same PAN, but the names do not match well enough"]),
     (2, dict(name=NAME, pan=TWO_PANS), "no", "high", NO_ID, ["different valid PANs"]),
     (2, dict(name=NAME, pan=TWO_PANS, passport=SAME_PASSPORT), "no", "high", NO_ID, ["different valid PANs"]),
     (2, dict(name=FAMILY, pan=TWO_PANS, dob=TWO_DOBS), "no", "high", NO_ID, ["different birth dates", "different first names"]),
@@ -407,7 +422,8 @@ const choices = {
   email: [["", ""], ["RAVI.K@POST.INVALID", "ravi.k@post.invalid"], ["NA", "NA"], ["a@b.co", "c@d.co"]],
   name: [["", ""], ["RAVI KUMAR CODE 771", "RAVI KUMAR"], ["LAXMI IYER", "LAKSHMI IYER"], ["MOHD KHAN", "MD KHAN"], ["RAVI SHAH", "MEENA SHAH"],
     ["RAVI SHAH HUF", "RAVI SHAH"], ["R SHAH", "RAVI SHAH"], ["RAMESH SHAH", "RAJESH SHAH"], ["ANITA DEVI", "ANITA"], ["RAVI S/O MOHAN", "RAVI"],
-    ["RAVI SHAH", "RAVI KUMAR SHAH"], ["RK SHAH", "RAVI KUMAR SHAH"], ["RK SHAH", "MEENA SHAH"], ["RAM SHAH", "RAVI SHAH"]]
+    ["RAVI SHAH", "RAVI KUMAR SHAH"], ["RK SHAH", "RAVI KUMAR SHAH"], ["RK SHAH", "MEENA SHAH"], ["RAM SHAH", "RAVI SHAH"],
+    ["RAVI SHAH MRS MEENA SHAH", "RAVI SHAH"], ["RAVI SHAH", "RAVI SHAH MEENA"]]
 };
 // The five ways to Yes and the grounds for No, written out again from the SOP. The names by their place in the list above.
 const PLACES = [{}, { city: ["PUNE", "PUNE"], zip: ["411001", "411001"] }, { city: ["NA", "NA"], zip: ["000000", "000000"], district: ["PUNE", "PUNE"] },
@@ -415,7 +431,7 @@ const PLACES = [{}, { city: ["PUNE", "PUNE"], zip: ["411001", "411001"] }, { cit
 const sameName = [1, 3, 8, 9], fuzzy = [2], compatible = [6, 10, 11], couldBeInitials = [11, 12], otherFirst = [4, 7, 13];
 let list = [{}];
 for (const k of Object.keys(choices)) list = list.flatMap((g) => choices[k].map((v, i) => ({ ...g, [k]: v, ["i" + k]: i })));
-const bad = [], seen = new Set(), checked = { addressOnly: 0, definite: 0, fuzzyContact: 0, noPlace: 0, noDob: 0, dobOnly: 0, compatibleYes: 0, initialsNo: 0, otherNo: 0, otherMaybe: 0 };
+const bad = [], seen = new Set(), checked = { addressOnly: 0, definite: 0, fuzzyContact: 0, noPlace: 0, noDob: 0, dobOnly: 0, compatibleYes: 0, initialsNo: 0, otherNo: 0, otherMaybe: 0, joint: 0 };
 let yes = 0;
 list.forEach((given, at) => {
   given.place = (at + Math.floor(at / 7)) % 5; Object.assign(given, { city: ["", ""], zip: ["", ""], district: ["", ""], state: ["", ""] }, PLACES[given.place]);
@@ -430,6 +446,10 @@ list.forEach((given, at) => {
   if (definite && ipan !== 2 && ipassport !== 2 && idob !== 2 && given.igender !== 2) {
     checked.definite += 1; if (got.decision !== "yes" || got.confidence !== "high" || got.rule !== 15) bad.push(["definite", given, got]);
   }
+  // A joint or spouse name is always No, High, with the note for the MDM team. No other pair gets the note.
+  const joint = iname === 14 || (iname === 15 && given.igender === 2);
+  if (joint) checked.joint += 1;
+  if (joint !== (got.decision === "no" && got.confidence === "high" && got.rule === 16) || joint !== text.endsWith("APPLY FALSE POSITIVE FILTER IN MDM")) bad.push(["joint", given, got]);
   const never = (what, holds) => { if (holds) { checked[what] += 1; if (got.decision === "yes") bad.push([what, given]); } };
   never("addressOnly", !id && idob !== 1 && !contact && city);
   never("fuzzyContact", !id && fuzzy.includes(iname) && (iphone === 1 || iemail === 1));
@@ -456,7 +476,7 @@ for (let i = 0; i < list.length; i += 13) {
   if (JSON.stringify(judge(list[i])) !== JSON.stringify(judge(other))) turned += 1;
 }
 return [list.length, yes > 0, bad.slice(0, 3), turned, [...seen].sort((a, b) => a - b), checked];""")
-    assert got[:5] == [67200, True, [], 0, list(range(1, 16))]
+    assert got[:5] == [76800, True, [], 0, list(range(1, 17))]
     assert min(got[5].values()) >= 100, f"each ban, and the ways four and five, were really tried: {got[5]}"
 
 

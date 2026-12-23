@@ -69,7 +69,7 @@
 
   // ---------------------------------------------------------------- the review itself
 
-  const noFilter = () => ({ status: "all", from: null, to: null, conflict: false, by: "any" });
+  const noFilter = () => ({ status: "all", from: null, to: null, conflict: false, joint: false, by: "any" });
 
   function createSession(file, rules) {
     const columns = file.attributes.map((a) => a.name);
@@ -79,6 +79,8 @@
         index, pair, results, number: String(pair.number),
         score: isBlank(pair.score) || !Number.isFinite(Number(pair.score)) ? null : Number(pair.score),
         conflict: results.some((r) => r.state === "conflict"),
+        joint: results.some((r) => r.joint),      // a joint or spouse name: a false positive candidate for MDM
+        noteOff: false,                           // the reviewer took the note for MDM away
         decision: pair.decision,
         inFile: pair.decision,                    // what the opened file holds
         saved: pair.decision,                     // the last save, in the file or in a downloaded copy
@@ -103,10 +105,10 @@
       if (!list.length) return list;
       history.push({ back, before: list.map((item) => ({ item, was: {
         decision: item.decision, from: item.from, time: item.time, rule: item.rule, bulk: item.bulk,
-        byScore: item.byScore, fromReport: item.fromReport
+        byScore: item.byScore, fromReport: item.fromReport, noteOff: item.noteOff
       } })) });
       for (const item of list) {
-        Object.assign(item, { decision: null, from: "", time: null, rule: null, bulk: false, byScore: false, fromReport: false },
+        Object.assign(item, { decision: null, from: "", time: null, rule: null, bulk: false, byScore: false, fromReport: false, noteOff: false },
           typeof to === "function" ? to(item) : to);
       }
       return list;
@@ -117,6 +119,7 @@
       && (filter.from === null || (item.score !== null && item.score >= filter.from))
       && (filter.to === null || (item.score !== null && item.score <= filter.to))
       && (!filter.conflict || item.conflict)
+      && (!filter.joint || item.joint)
       && (filter.by === "any" || item.from === filter.by);
 
     const session = {
@@ -161,6 +164,10 @@
         chosen = (value && session.goToNext && list[at + 1]) || item;
         return item;
       },
+      // The note for the review report: every joint or spouse name that is No has it, however it was decided,
+      // until the reviewer takes it away. That is no step of Undo; a new decision brings the note back.
+      noteOf: (item) => (item.joint && item.decision === "no" && !item.noteOff ? rules.JOINT_NAMES.note : ""),
+      setNote(item, on) { item.noteOff = !on; },
       // Gives undecided pairs the decision their suggestion names. of(item) returns the suggestion.
       // moveOn: go to the next pair, as after a decision on the Review tab.
       accept(list, of, now, moveOn) {
@@ -445,11 +452,16 @@
       const next = session.view().item;
       const unsaved = session.counts().changed, remind = !saveEvery && unsaved >= remindAt;
       if (remind) remindAt += REMIND_AFTER;
-      say(`Pair ${item.number} ${value ? `marked ${DECISION_WORD[value]}` : "is undecided again"}` +
+      say(`Pair ${item.number} ${value ? `marked ${DECISION_WORD[value]}` : "is undecided again"}` + (session.noteOf(item) ? `, with the note: ${session.noteOf(item)}` : "") +
         (remind ? `. ${plural(unsaved, "unsaved change")}, time to save` : ""), true);
       if (next && next !== item) live.textContent = `${message.text}. Now pair ${next.number}.`;
       draw();
       saveIfDue();
+    }
+    function setNote(item, on) {
+      session.setNote(item, on);
+      say(on ? `Note added to pair ${item.number}` : `Note removed from pair ${item.number}`);
+      draw();
     }
     function undo() {
       const items = session.undo();
@@ -916,6 +928,7 @@
       add("Filter", `Show Undecided (${count(n.undecided)})`, () => showOnly({ status: "undecided" }));
       for (const [value, word] of DECISIONS) add("Filter", `Show ${word} (${count(n[value])})`, () => showOnly({ status: value }));
       add("Filter", "Show pairs with a conflict", () => showOnly({ conflict: true }));
+      add("Filter", "Show false positive candidates", () => showOnly({ joint: true }));
       for (const rule of starters) add("Rules, opens the preview", `${rule.name}: ${DECISION_WORD[rule.value]}`, () => { useRule(rule); showTab("rules"); });
       const words = typed.split(/\s+/);
       return all.filter((c) => words.every((w) => `${c.where} ${c.name}`.toLowerCase().includes(w)));
@@ -1085,6 +1098,7 @@
       bar.from = score("from", "Score from");
       bar.to = score("to", "Score to");
       bar.conflict = h("button", { type: "button", class: "pr-toggle", on: { click: () => setFilter({ conflict: !session.filter.conflict }) } }, "Has a conflict");
+      bar.joint = h("button", { type: "button", class: "pr-toggle", title: "Joint or spouse names", on: { click: () => setFilter({ joint: !session.filter.joint }) } }, "False positive candidates");
       bar.by = h("select", { on: { change: (event) => setFilter({ by: event.target.value }) } },
         [["any", "Anyone"], ...Object.entries(DECIDED_BY)].map(([value, text]) => h("option", { value }, text)));
       bar.shown = h("span", { class: "pr-shown" });
@@ -1092,7 +1106,7 @@
       bar.number = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", "aria-label": "Pair number" });
       return [
         h("div", { class: "pr-group", role: "group", "aria-label": "Decision" }, bar.status.map((s) => s.node)),
-        h("span", { class: "pr-range" }, "Score ", bar.from, " to ", bar.to), bar.conflict,
+        h("span", { class: "pr-range" }, "Score ", bar.from, " to ", bar.to), bar.conflict, bar.joint,
         h("label", {}, "Decided by ", bar.by), bar.shown, bar.clear,
         h("form", { class: "pr-goto", on: { submit: (event) => {
           event.preventDefault();
@@ -1112,6 +1126,7 @@
         if (numberOf(bar[key].value) !== filter[key]) bar[key].value = filter[key] === null ? "" : String(filter[key]);
       }
       bar.conflict.setAttribute("aria-pressed", String(filter.conflict));
+      bar.joint.setAttribute("aria-pressed", String(filter.joint));
       bar.by.value = filter.by;
       bar.shown.textContent = session.filtered ? `${plural(shown, "pair")} shown` : "";
       bar.clear.hidden = !session.filtered;
@@ -1136,6 +1151,11 @@
         valueCell(row, 0), valueCell(row, 1),
         h("div", { class: "pr-result", role: "cell" }, row.result && [evidence(row.state), row.result.note && h("small", {}, row.result.note)]),
         notes.length > 0 && h("div", { class: "pr-words", role: "cell" }, notes.map(([word, text]) => h("span", {}, h("b", {}, word), ` ${text}`))));
+    }
+    function noteLine(item) {
+      const note = session.noteOf(item);
+      return h("p", { class: "pr-mdm-note" }, h("span", {}, note ? `Note for the report: ${note}` : "The note for MDM was removed."),
+        button("mdm-note", note ? "Remove the note" : "Add the note", () => setNote(item, !note)));
     }
     function pairCard({ list, item, at }) {
       const problem = !item.decision && PROBLEM_TEXT[item.pair.problem];
@@ -1167,6 +1187,7 @@
             ["Label", "Member 1", "Member 2", "Comparison"].map((t) => h("div", { role: "columnheader" }, t))),
           gridRows(item, labels, layout, rowOrder).map(gridRow)),
         suggestions.strip(item),
+        item.joint && item.decision === "no" && noteLine(item),
         h("div", { class: "pr-bar" },
           button("previous", "\u2190", () => step(-1), { disabled: at === 0, "aria-label": "Previous pair" }),
           DECISIONS.map(([value, word]) => button(`decide:${value}`, [word, keysOn && kbd(word[0])], () => decide(value),
