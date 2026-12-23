@@ -152,8 +152,8 @@ SIMILAR_WORDS = [
     ("LAXMI", "LAKSHMI", 1.0, True), ("LAXMAN", "LAKSHMAN", 1.0, True), ("DIXIT", "DIKSHIT", 1.0, True),
     ("SRINIVAS", "SHRINIVAS", 0.967, True), ("PRASAD", "PRASHAD", 0.971, True), ("SURESH", "SURESHA", 0.971, True),
     ("SANTOSH", "SANTHOSH", 0.932, True), ("RAJKUMAR", "RAJKUMARI", 0.978, True), ("PRAVIN", "PRAVEEN", 0.910, True),
-    ("ANITA", "ANIKA", 0.907, True), ("SUBHASH", "SUBASH", 0.908, True),
-    ("RAMESH", "RAJESH", 0.911, True),                             # two real names: the price of 0.90
+    ("SUBHASH", "SUBASH", 0.908, True), ("MAHESHA", "MAHESH", 0.971, True), ("PRIYANKA", "PRIYANCA", 0.950, True),
+    ("KAVITA", "KAVITHA", 0.971, True),
     # just below 0.90
     ("SUNIL", "SUNITA", 0.893, False), ("VIJAY", "VINAY", 0.893, False), ("PRASAD", "PRASANNA", 0.892, False),
     ("KAVITA", "SAVITA", 0.889, False), ("RAJENDRA", "RAVINDRA", 0.867, False), ("SURESH", "RAMESH", 0.778, False),
@@ -165,6 +165,15 @@ SIMILAR_WORDS = [
 ]
 CASES += [("name", f"{a} NAIR", f"{b} NAIR", "similar" if same else "different", "similar spelling" if same else "different first name")
           for a, b, _, same in SIMILAR_WORDS]
+# The list of 2026-12-23: real names that look alike. Listed words are different, whatever their similarity.
+KNOWN_DIFFERENT = [
+    ["RAMESH", "RAJESH", "RAKESH", "MAHESH", "NARESH", "SURESH", "DINESH", "MUKESH", "RITESH", "HITESH"],
+    ["SUNIL", "SUSHIL"], ["ANITA", "ANIKA", "ANKITA"], ["SUDESH", "SURESH"], ["VINOD", "VIJAY"], ["PRIYA", "PRIYANKA"],
+]
+LISTED_PAIRS = [(a, b) for row in KNOWN_DIFFERENT for i, a in enumerate(row) for b in row[i + 1:]]
+CASES += [("name", f"{a} NAIR", f"{b} NAIR", "different", "different first name") for a, b in LISTED_PAIRS]
+CASES += [("name", f"RAVI {a}", f"RAVI {b}", "different", "different name") for a, b in LISTED_PAIRS]      # as a last name too
+CASES += [("name", f"{a} NAIR", f"{a} NAIR", "exact", "") for a in sorted({w for row in KNOWN_DIFFERENT for w in row})]
 CASES += [("name", f"{t} RAVI NAIR", "RAVI NAIR", "exact", "") for t in TITLES]
 CASES += [("name", f"RAVI NAIR {t}", "RAVI NAIR", "similar", f"{t} left out") for t in TAGS]
 CASES += [("name", f"RAVI NAIR {r} MOHAN LAL", "RAVI NAIR", "similar", f"{r} part left out") for r in RELATIONS]
@@ -231,6 +240,46 @@ return [...before, first("SUNIL", "SUNITA"), first("RAJ", "RAJA")];
     assert got == ["different first name"] * 2 + ["similar spelling"] * 2
 
 
+def test_the_known_different_names_are_a_named_list():
+    assert node("return R.KNOWN_DIFFERENT_NAMES;") == KNOWN_DIFFERENT
+
+
+def test_the_list_overrides_a_similarity_above_the_limit():
+    """These reach 0.90 on their own, so without the list they would be similar."""
+    pairs = [["RAMESH", "RAJESH"], ["SURESH", "SUDESH"], ["ANITA", "ANIKA"], ["ANITA", "ANKITA"], ["PRIYA", "PRIYANKA"]]
+    got = node("""
+const look = () => args[0].map(([a, b]) => R.compareValues("name", a + " NAIR", b + " NAIR").note);
+const over = args[0].map(([a, b]) => R.wordSimilarity(a, b) >= R.SIMILAR_WORDS.atLeast), listed = look();
+R.KNOWN_DIFFERENT_NAMES.length = 0;
+return [over, listed, look()];
+""", pairs)
+    assert got == [[True] * 5, ["different first name"] * 5, ["similar spelling"] * 5]
+
+
+def test_a_name_can_be_added_to_the_known_different_names():
+    got = node("""
+const look = () => ["PRAVINA", "PRAVIN"].map((w) => R.compareValues("name", "PRAVEEN RAO", w + " RAO").note), before = look();
+R.KNOWN_DIFFERENT_NAMES.push(["PRAVEEN", "PRAVIN"]);
+return [before, look()];
+""")
+    assert got[0][1] == "similar spelling" and got[1][1] == "different first name"
+    assert got[0][0] == got[1][0]                                  # only the words that were added
+
+
+def test_no_two_words_are_both_variants_and_known_different():
+    assert node("""
+return R.KNOWN_DIFFERENT_NAMES.flatMap((row) => R.NAME_RULES.variants.filter((v) => row.filter((w) => v.includes(w)).length > 1));
+""") == []
+
+
+def test_a_listed_name_still_fits_its_own_misspelling_and_initial():
+    got = node("""
+return [["RAJESH", "RAJESHA"], ["SURESH", "SURESHH"], ["RAMESH", "R"], ["ANITA", "ANITHA"]]
+  .map(([a, b]) => R.compareValues("name", a + " KUMAR NAIR", b + " KUMAR NAIR").note);
+""")
+    assert got == ["similar spelling", "similar spelling", "initials match", "similar spelling"]
+
+
 def test_the_most_similar_word_is_paired_first():
     got = node("return R.compareValues('name', args[0], args[1]).align;", "RAMESH SURESH", "RAJESH RAMESHA SURESHA")
     assert ["RAMESH", "RAMESHA", "spelling"] in got and ["SURESH", "SURESHA", "spelling"] in got
@@ -268,7 +317,7 @@ def test_pairings_say_which_word_went_with_which():
 
 def test_random_names_give_the_same_result_with_the_members_swapped():
     got = node("""
-const words = ["R", "K", "RAVI", "KUMAR", "KR", "KUMARI", "DEVI", "MOHD", "MD", "SURESH", "SURESHA", "SURASH", "RAMESH", "RAJESH", "RAMESHA", "LAXMI", "LAKSHMI", "S", "STAFF", "HUF", "SMT", "S/O", "BHAT", "BUTT"];
+const words = ["R", "K", "RAVI", "KUMAR", "KR", "KUMARI", "DEVI", "MOHD", "MD", "SURESH", "SURESHA", "SURASH", "RAMESH", "RAJESH", "SUDESH", "RAMESHA", "LAXMI", "LAKSHMI", "S", "STAFF", "HUF", "SMT", "S/O", "BHAT", "BUTT"];
 let seed = 7; const next = (n) => (seed = (seed * 48271) % 2147483647) % n;
 const name = () => Array.from({ length: 1 + next(5) }, () => words[next(words.length)]).join(" ");
 const bad = [], states = {};

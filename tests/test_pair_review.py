@@ -531,6 +531,8 @@ def test_leaving_the_screen_closes_dialogs_and_focus_mode():
 def test_the_rule_lists_can_be_read_on_the_screen():
     text = page(START + """click(button("How pairs are compared")); return css("pr-dialog")[0].textContent;""")
     assert "Similar spelling: Jaro-Winkler similarity of at least 0.90. Words under 5 letters must be equal or listed. X is read as KSH." in text
+    assert "Different names, however similar: RAMESH, RAJESH, RAKESH, MAHESH, NARESH, SURESH, DINESH, MUKESH, RITESH, HITESH" in text
+    assert "Different names, however similar: SUNIL, SUSHIL" in text and "Different names, however similar: PRIYA, PRIYANKA" in text
     for part in ["MR, MRS, MS, SMT, SHRI, SH, KUMARI, DR", "STAFF, STF, HUF, CODE", "S/O, D/O, W/O, C/O",
                  "MOHD = MD = MOHAMMAD = MOHAMMED = MUHAMMAD", "GH = GHULAM", "SK = SHAIKH = SHEIKH", "BHAT = BHATT = BUTT",
                  "KR = KUMAR", "DEVI, KUMARI", "1900-01-01", "000000", "9999999999"]:

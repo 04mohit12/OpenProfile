@@ -45,6 +45,15 @@
   // Two name words are similar from this Jaro-Winkler similarity on. Words under minLetters must be equal
   // or listed as variants, because one letter weighs too much in them: RAJ and RAJA reach 0.94.
   const SIMILAR_WORDS = { atLeast: 0.90, minLetters: 5 };
+  // Real names that look alike. Two words in one row are different names, whatever their similarity. Add rows or words here.
+  const KNOWN_DIFFERENT_NAMES = [
+    ["RAMESH", "RAJESH", "RAKESH", "MAHESH", "NARESH", "SURESH", "DINESH", "MUKESH", "RITESH", "HITESH"],
+    ["SUNIL", "SUSHIL"],
+    ["ANITA", "ANIKA", "ANKITA"],
+    ["SUDESH", "SURESH"],
+    ["VINOD", "VIJAY"],
+    ["PRIYA", "PRIYANKA"]
+  ];
   const SAME_SOUND = [[/X/g, "KSH"]]; // read alike before measuring: LAXMI and LAKSHMI
   const ADDRESS_MIN_SHARED = 0.6;     // part of the words that must be the same
   const MARK_MIN_SHARED = 0.5;        // mark characters only when at least half of them agree
@@ -120,7 +129,9 @@
     while (start < 4 && start < a.length && a[start] === b[start]) start++;
     return jaro + start * 0.1 * (1 - jaro);
   }
-  const similarWords = (a, b) => Math.min(a.length, b.length) >= SIMILAR_WORDS.minLetters && wordSimilarity(a, b) >= SIMILAR_WORDS.atLeast;
+  const inOneRow = (rows, a, b) => a !== b && rows.some((row) => row.includes(a) && row.includes(b));
+  const similarWords = (a, b) => Math.min(a.length, b.length) >= SIMILAR_WORDS.minLetters &&
+    !inOneRow(KNOWN_DIFFERENT_NAMES, a, b) && wordSimilarity(a, b) >= SIMILAR_WORDS.atLeast;
 
   const optionalWord = (w) => NAME_RULES.optional.includes(w);
   // In DEVI PRASAD, DEVI is the first name and counts.
@@ -128,7 +139,7 @@
 
   const WORD_KINDS = [                                                                // strongest first
     ["same", (a, b) => a === b],
-    ["variant", (a, b) => a !== b && NAME_RULES.variants.some((row) => row.includes(a) && row.includes(b))],
+    ["variant", (a, b) => inOneRow(NAME_RULES.variants, a, b)],
     ["spelling", (a, b) => !optionalWord(a) && !optionalWord(b) && similarWords(a, b)],
     ["initial", (a, b) => a.length !== b.length && (a.length === 1 || b.length === 1) && a[0] === b[0]]
   ];
@@ -351,7 +362,7 @@
   }
 
   const api = {
-    PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, SAME_SOUND, ROLE_WORDS, VALID, roleOf, nameParts, wordSimilarity, compareValues, comparePair, differenceMarks,
+    PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SAME_SOUND, ROLE_WORDS, VALID, roleOf, nameParts, wordSimilarity, compareValues, comparePair, differenceMarks,
     RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

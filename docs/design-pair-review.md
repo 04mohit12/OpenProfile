@@ -230,9 +230,20 @@ const SAME_SOUND = [[/X/g, "KSH"]];
 | PRASAD, PRASHAD | 0.97 | SUNIL, SUNITA | 0.89 |
 | SRINIVAS, SHRINIVAS | 0.97 | VIJAY, VINAY | 0.89 |
 | SANTOSH, SANTHOSH | 0.93 | KAVITA, SAVITA | 0.89 |
-| **RAMESH, RAJESH** | 0.91 | SURESH, RAMESH | 0.78 |
+| PRAVIN, PRAVEEN | 0.91 | SURESH, RAMESH | 0.78 |
 
-- **Known weakness:** RAMESH and RAJESH are two real names, but at 0.90 they count as similar. So do ANITA and ANIKA. No limit separates them from true variants: PRAVIN and PRAVEEN reach the same 0.91. A similar name is amber and never gives Yes alone.
+### Known different names
+```js
+const KNOWN_DIFFERENT_NAMES = [
+  ["RAMESH", "RAJESH", "RAKESH", "MAHESH", "NARESH", "SURESH", "DINESH", "MUKESH", "RITESH", "HITESH"],
+  ["SUNIL", "SUSHIL"], ["ANITA", "ANIKA", "ANKITA"], ["SUDESH", "SURESH"], ["VINOD", "VIJAY"], ["PRIYA", "PRIYANKA"]
+];
+```
+- **Two words in one row are different names, whatever their similarity.** RAMESH and RAJESH reach 0.91, the same as PRAVIN and PRAVEEN, so no limit separates real names from spelling variants. This list does.
+- Only the listed words are covered. RAJESH still fits its own misspelling RAJESHA, and the initial R.
+- A row says nothing about another row: SUDESH and SURESH are listed as different, SUDESH and RAMESH are left to the similarity.
+- A pair of words may not be in this list and in the variants. A test checks it.
+- **Remaining weakness:** two real names that are not listed can still count as similar. A similar first name is therefore weak evidence and never gives Yes alone (section 5). Add rows as you find them. The list is shown under "How pairs are compared".
 
 ### Details settled while building step 2
 - **Dates** are read as `YYYY-MM-DD` (also with a time), `YYYYMMDD` and `DD/MM/YYYY`, day before month. The same date in two forms is Similar, "same date, written differently". An impossible date is "not a valid date" and not evidence.

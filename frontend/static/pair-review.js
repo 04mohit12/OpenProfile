@@ -805,7 +805,7 @@
     }
 
     function rulesDialog() {
-      const { NAME_RULES: names, PLACEHOLDERS: empty, SIMILAR_WORDS: similar, SAME_SOUND: sound } = rules;
+      const { NAME_RULES: names, PLACEHOLDERS: empty, SIMILAR_WORDS: similar, KNOWN_DIFFERENT_NAMES: apart, SAME_SOUND: sound } = rules;
       const line = (word, text) => h("li", {}, h("strong", {}, word), ` ${text}`);
       const state = (name, text) => h("li", {}, evidence(name), h("span", {}, text));
       ask("How pairs are compared", [
@@ -824,6 +824,7 @@
           line("Similar spelling:", `Jaro-Winkler similarity of at least ${similar.atLeast.toFixed(2)}. ` +
             `Words under ${similar.minLetters} letters must be equal or listed. ` +
             sound.map(([from, to]) => `${from.source} is read as ${to}.`).join(" ")),
+          apart.map((row) => line("Different names, however similar:", row.join(", "))),
           line("May be missing on one side:", names.optional.join(", "))),
         h("h3", {}, "Values that only fill a field"),
         h("ul", { class: "pr-rules" }, Object.entries(empty).map(([role, values]) =>
