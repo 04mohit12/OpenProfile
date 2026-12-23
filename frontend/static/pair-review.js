@@ -4,7 +4,8 @@
  * createSession() holds the pairs, the filters, the decisions and Undo. It knows nothing about the page.
  * mount() draws the screen from it. Section 3 of docs/design-pair-review.md describes both.
  *
- * Customer values are only shown, as text: they are never put in a field and never written.
+ * Customer values are only shown, as text: they are never put in a field and never changed.
+ * Saving writes the opened file (Edge, Chrome) or downloads a copy; only Same? differs.
  * Nothing is sent anywhere. The browser keeps one thing: which labels are shown, and in which order.
  */
 (function (root) {
@@ -39,11 +40,25 @@
   const PAUSE_MS = 5 * 60 * 1000;                 // a longer gap is a break, not review time
   const MESSAGE_MS = 6000;
 
+  const SAVE_EVERY = 0;                           // decisions between automatic saves when a file is opened; 0 = off
+  const SAVE_EVERY_OFFER = 10;                    // the number the Save dialog suggests
+  const REMIND_AFTER = 25;                        // unsaved decisions before the reminder, and between reminders
+  const SAVE_PROBLEMS = {
+    permission: "The browser needs your permission to write to this file.",
+    changed: "The file was changed by another program since you opened it, so it was not overwritten. You can download a copy with your decisions.",
+    gone: "The file was moved, renamed or deleted since you opened it. You can download a copy with your decisions.",
+    locked: "The file may be open in Excel. Close it in Excel, then save again.",
+    unchecked: "The file was written, but reading it back did not give the same content. Do not use the file until a save succeeds, or download a copy."
+  };
+
   const count = (n) => Number(n).toLocaleString("en-IN");
   const plural = (n, word) => `${count(n)} ${word}${n === 1 ? "" : "s"}`;
   const isBlank = (value) => value === null || value === undefined || String(value).trim() === "";
   const numberOf = (text) => (text.trim() === "" || !Number.isFinite(Number(text)) ? null : Number(text));
   const scoreText = (score) => (score === null ? "-" : score.toFixed(1));
+  const everyText = (n) => (n === 1 ? "every decision" : `every ${count(n)} decisions`);
+  const copyName = (name) => `${name.replace(/\.xls$/i, "").replace(/_reviewed$/i, "")}_reviewed.xls`;
+  const sameBytes = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 
   // ---------------------------------------------------------------- the review itself
 
@@ -57,7 +72,10 @@
         index, pair, results, number: String(pair.number),
         score: isBlank(pair.score) || !Number.isFinite(Number(pair.score)) ? null : Number(pair.score),
         conflict: results.some((r) => r.state === "conflict"),
-        decision: pair.decision, saved: pair.decision, from: pair.decision ? "file" : "", time: null
+        decision: pair.decision,
+        inFile: pair.decision,                    // what the opened file holds
+        saved: pair.decision,                     // the last save, in the file or in a downloaded copy
+        from: pair.decision ? "file" : "", time: null
       };
     });
     const byNumber = new Map(items.map((item) => [item.number, item]));
@@ -136,6 +154,16 @@
           if (item.decision !== item.saved) n.changed += 1;
         }
         return n;
+      },
+      // What the opened file still lacks: pair number -> decision, as the writer takes it.
+      toWrite() { return new Map(items.filter((i) => i.decision !== i.inFile).map((i) => [i.number, i.decision])); },
+      // Saving takes a moment and the review goes on, so a save marks what it wrote, not what is decided by then.
+      snapshot() { return items.map((i) => i.decision); },
+      markSaved(snapshot, inFile) {
+        items.forEach((item, i) => {
+          item.saved = snapshot[i];
+          if (inFile) item.inFile = snapshot[i];
+        });
       },
       // Pairs an hour over the last decisions made here, without breaks; null while there are too few.
       speed() {
@@ -246,6 +274,11 @@
     let compact = false, focusMode = false, keysOn = true;
     let message = null, messageTimer = null;
     let keyed = new Map();
+    // Saving. handle: the opened file when the browser may write to it, else null. base: its bytes as last seen.
+    // attempt: bytes that were being written when something went wrong.
+    let handle = null, base = null, attempt = null, saving = false, lastSave = "", saveProblem = "";
+    let saveEvery = SAVE_EVERY, remindAt = REMIND_AFTER;
+    let picking = false, pickerBlocked = false;
 
     // ---- elements
 
@@ -332,15 +365,20 @@
       const item = session.decide(value, now());
       if (!item) return;
       const next = session.view().item;
-      say(`Pair ${item.number} ${value ? `marked ${DECISION_WORD[value]}` : "is undecided again"}`, true);
+      const unsaved = session.counts().changed, remind = !saveEvery && unsaved >= remindAt;
+      if (remind) remindAt += REMIND_AFTER;
+      say(`Pair ${item.number} ${value ? `marked ${DECISION_WORD[value]}` : "is undecided again"}` +
+        (remind ? `. ${plural(unsaved, "unsaved change")}, time to save` : ""), true);
       if (next && next !== item) live.textContent = `${message.text}. Now pair ${next.number}.`;
       draw();
+      saveIfDue();
     }
     function undo() {
       const item = session.undo();
       if (!item) return;
       say(`Pair ${item.number} put back to ${DECISION_WORD[item.decision] || "undecided"}`);
       draw();
+      saveIfDue();
     }
     function step(by) {
       if (!session.step(by)) return;
@@ -368,7 +406,40 @@
     }
     function setRowOrder(order) { rowOrder = order; keepLayout(); draw(); }
 
-    async function openFile(file) {
+    // Edge and Chrome only give write access to a file chosen in their own picker, or dropped.
+    async function pick() {
+      if (picking || busy) return;
+      picking = true;
+      try {
+        const [chosen] = await options.window.showOpenFilePicker({
+          id: "pair-file", types: [{ description: "MDM pair file", accept: { "application/vnd.ms-excel": [".xls"] } }]
+        });
+        await openFile(await chosen.getFile(), chosen);
+      } catch (error) {
+        if (!error || error.name !== "AbortError") {             // AbortError: the reviewer cancelled
+          pickerBlocked = true;
+          openMessage = "This browser does not let the page save to your file. Choose the file again: you can download a copy instead.";
+          draw();
+        }
+      }
+      picking = false;
+    }
+    async function dropped(data) {
+      const files = data ? data.files : [];
+      if (files.length > 1) { openMessage = "Drop one file at a time."; draw(); return; }
+      // The browser answers this only during the drop itself, so it is asked before anything else.
+      const item = [...((data && data.items) || [])].find((i) => i.kind === "file");
+      let found = null;
+      try {
+        found = item && item.getAsFileSystemHandle ? await item.getAsFileSystemHandle() : null;
+      } catch (error) {
+        found = null;   // no write access: the file opens all the same, and saving downloads a copy
+      }
+      await openFile(files[0], found && found.kind === "file" ? found : null);
+    }
+
+    // from: the file's handle, when the browser gave one.
+    async function openFile(file, from) {
       if (!file || busy || session) return;
       busy = true;
       openMessage = `Reading ${file.name}`;
@@ -377,6 +448,8 @@
         const bytes = new Uint8Array(await file.arrayBuffer());
         await new Promise((done) => setTimeout(done, 20));   // lets the message appear before the work starts
         start(reader.open(bytes), file.name);
+        handle = from || null;
+        base = bytes;
         openMessage = "";
       } catch (error) {
         openMessage = error && error.name === "PairFileError" ? error.message : "This file could not be read. Nothing was changed.";
@@ -387,6 +460,10 @@
     function start(file, name) {
       session = createSession(file, rules);
       fileName = name;
+      attempt = null;
+      lastSave = saveProblem = "";
+      saveEvery = SAVE_EVERY;
+      remindAt = REMIND_AFTER;
       labels = labelsOf(session.columns, rules.roleOf);
       const saved = readLayout();
       layout = applyLayout(labels, saved);
@@ -394,14 +471,179 @@
       filters.replaceChildren(...filterBar());
     }
     function closeFile() {
+      if (saving) { say("Wait until the file is saved"); drawMessage(); return; }
       const changed = session.counts().changed;
       const close = () => {
-        session = null; message = null; labels = layout = []; live.textContent = "";
+        session = null; message = null; handle = base = attempt = null; labels = layout = []; live.textContent = "";
         filters.replaceChildren(); setFocusMode(false);
       };
       if (!changed) { close(); return; }
-      ask("Close without saving?", [h("p", {}, `${plural(changed, "decision")} will be lost.`)],
-        [["Stay"], ["Close without saving", close]]);
+      ask("Close without saving?", [h("p", {}, `${plural(changed, "decision")} ${changed === 1 ? "is" : "are"} not saved.`)],
+        [["Stay"], ["Close without saving", close],
+          handle ? ["Save and close", () => saveToFile({ then: close }), true] : ["Download a copy", downloadCopy, true]]);
+    }
+
+    // ---- saving
+
+    const problem = (kind, text) => Object.assign(new Error(text || SAVE_PROBLEMS[kind]), { kind });
+    const readDisk = async () => new Uint8Array(await (await handle.getFile()).arrayBuffer());
+    const clock = () => new Date(now()).toTimeString().slice(0, 5);
+
+    function sameAs(bytes, disk) {
+      if (sameBytes(bytes, disk)) return true;
+      try {
+        return reader.sameValues(bytes, disk);
+      } catch (error) {
+        return false;   // no longer a file the reader knows
+      }
+    }
+
+    // Writes the decisions into the opened file: check, build, write, read back. Throws problem().
+    async function writeFile(mayAsk) {
+      let disk;
+      try {
+        const mode = { mode: "readwrite" };
+        let allowed = await handle.queryPermission(mode);
+        if (allowed !== "granted" && mayAsk) allowed = await handle.requestPermission(mode);
+        if (allowed !== "granted") throw problem("permission");
+        disk = await readDisk();
+      } catch (error) {
+        throw writeProblem(error);
+      }
+      if (!sameAs(base, disk)) {
+        if (!attempt || !sameAs(attempt.bytes, disk)) throw problem("changed");
+        session.markSaved(attempt.snapshot, true);     // the last save did arrive, only the check of it failed
+      }
+      base = disk;
+      attempt = null;
+      const snapshot = session.snapshot(), changes = session.toWrite();
+      if (changes.size) {
+        const bytes = build(changes);
+        try {
+          const writer = await handle.createWritable();
+          attempt = { bytes, snapshot };
+          try {
+            await writer.write(bytes);
+            await writer.close();                       // the file is replaced here, not before
+          } catch (error) {
+            try { await writer.abort(); } catch (again) { /* already closed */ }
+            throw error;
+          }
+        } catch (error) {
+          throw writeProblem(error);
+        }
+        let written = null;
+        try { written = await readDisk(); } catch (error) { /* reported below */ }
+        if (!written || !sameBytes(bytes, written)) throw problem("unchecked");
+        base = bytes;
+        attempt = null;
+      }
+      session.markSaved(snapshot, true);
+    }
+    function build(changes) {
+      try {
+        return reader.save(base, changes).bytes;
+      } catch (error) {
+        throw problem("check", error && error.name === "PairFileError" ? error.message : "The new file could not be built. Nothing was written.");
+      }
+    }
+    function writeProblem(error) {
+      if (error && error.kind) return error;
+      return problem({ NotAllowedError: "permission", SecurityError: "permission", NotFoundError: "gone" }[error && error.name] || "locked");
+    }
+
+    // wanted: { every: decisions between automatic saves, then: what to do once it is saved, auto: no questions asked }
+    async function saveToFile(wanted) {
+      if (saving) return;
+      const changed = session.toWrite().size;
+      saving = true;
+      drawState();
+      let failed = null;
+      try {
+        await new Promise((done) => setTimeout(done, 20));   // lets the state appear before the work starts
+        await writeFile(!wanted.auto);
+      } catch (error) {
+        failed = error.kind ? error : problem("locked");
+      }
+      saving = false;
+      if (failed) { notSaved(failed, wanted); return; }
+      saveProblem = "";
+      lastSave = `All changes saved, ${clock()}`;
+      remindAt = REMIND_AFTER;
+      if (wanted.every !== undefined) saveEvery = wanted.every;
+      if (wanted.then) { wanted.then(); return; }
+      if (!wanted.auto) say(`Saved ${plural(changed, "change")}`);
+      drawState();
+      saveIfDue();
+    }
+    function notSaved(failed, wanted) {
+      const stopped = wanted.auto ? ` Saving ${everyText(saveEvery)} has stopped.` : "";
+      if (wanted.auto) saveEvery = 0;
+      saveProblem = `${failed.message}${stopped}`;
+      say(`Not saved. ${saveProblem}`, session.canUndo);
+      drawState();
+      if (wanted.auto || !isActive()) return;            // never a question over another screen
+      const again = () => saveToFile(wanted), copy = ["Download a copy", downloadCopy];
+      ask("Not saved", [h("p", {}, failed.message), h("p", {}, "Your decisions are still here.")], {
+        permission: [["Cancel"], copy, ["Allow and save", again, true]],
+        locked: [["Cancel"], copy, ["Try again", again, true]],
+        unchecked: [["Cancel"], copy, ["Try again", again, true]],
+        check: [["Close"]]
+      }[failed.kind] || [["Cancel"], [...copy, true]]);
+    }
+    function saveIfDue() {
+      if (saveEvery && !saving && session && session.counts().changed >= saveEvery) saveToFile({ auto: true });
+    }
+
+    function downloadCopy() {
+      if (saving) return;
+      const snapshot = session.snapshot(), name = copyName(fileName);
+      let bytes;
+      try {
+        bytes = build(session.toWrite());
+      } catch (error) {
+        notSaved(error, {});
+        return;
+      }
+      const web = options.window, url = web.URL.createObjectURL(new web.Blob([bytes], { type: "application/vnd.ms-excel" }));
+      const link = h("a", { href: url, download: name });
+      doc.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => web.URL.revokeObjectURL(url), 10000);
+      session.markSaved(snapshot, false);
+      saveProblem = "";
+      lastSave = `Downloaded as ${name}, ${clock()}`;
+      remindAt = REMIND_AFTER;
+      say(`Downloaded as ${name}. Check that it is there before you close this file`);
+      drawState();
+    }
+
+    const unsavedPairs = () => (handle ? session.toWrite().size : session.counts().changed);
+    function saveDialog() {
+      if (saving) return;
+      const pairs = unsavedPairs();
+      if (!pairs) { say("No unsaved changes"); drawMessage(); return; }
+      const box = h("input", { type: "checkbox", checked: saveEvery > 0, disabled: !handle });
+      const number = h("input", { type: "number", min: 1, step: 1, value: String(saveEvery || SAVE_EVERY_OFFER), disabled: !handle,
+        "aria-label": "Decisions between saves", on: { input: () => { box.checked = true; } } });
+      const every = () => (box.checked ? Math.max(1, Math.floor(Number(number.value)) || SAVE_EVERY_OFFER) : 0);
+      const rows = reader.WRITE_ROWS === "both" ? "both rows" : "the first row";
+      ask(handle ? `Save to ${fileName}?` : "Download a copy?", [
+        h("p", {}, `${plural(pairs, "pair")} changed. Only Same? is written, on ${rows} of each pair. Everything else stays as it is.`),
+        h("p", {}, handle ? "The new file is checked before it replaces the old one, and read back afterwards."
+          : `This browser cannot write to the file you opened. The changes go into a copy named ${copyName(fileName)}, and the original is left alone.`),
+        h("div", { class: "pr-save-every" }, h("label", {}, box, " From now on, save every "), number, " decisions"),
+        !handle && h("p", {}, "That needs Edge or Chrome, and a file opened there with the file picker or by dropping it.")
+      ].filter(Boolean), handle
+        ? [["Cancel"], ["Download a copy", downloadCopy], ["Save", () => saveToFile({ every: every() }), true]]
+        : [["Cancel"], ["Download a copy", downloadCopy, true]]);
+    }
+    function stateText(n) {
+      if (saving) return "Writing and checking the file";
+      const every = saveEvery ? ` \u00b7 Saves ${everyText(saveEvery)}` : "";
+      if (!n.changed) return (lastSave || "No unsaved changes") + every;
+      return plural(n.changed, "unsaved change") + (saveEvery ? every : n.changed >= REMIND_AFTER ? ". Time to save." : "");
     }
 
     // ---- dialogs
@@ -422,11 +664,14 @@
       });
     }
 
+    // buttons: [text, what it does, is it the main one]. The main one has the focus.
     function ask(title, body, buttons) {
       dialog.replaceChildren(h("h2", { id: "pairDialogTitle" }, title), ...body,
-        h("div", { class: "pr-dialog-actions" }, buttons.map(([text, run]) =>
-          button(`dialog:${text}`, text, () => { dialog.close(); if (run) run(); }))));
+        h("div", { class: "pr-dialog-actions" }, buttons.map(([text, run, main]) =>
+          button(`dialog:${text}`, text, () => { dialog.close(); if (run) run(); }, { class: main && "button-primary" }))));
       show(dialog);
+      const main = buttons.find((b) => b[2]);
+      if (main) keyed.get(`dialog:${main[0]}`).focus();
     }
 
     function moveLabel(from, to) {
@@ -514,6 +759,9 @@
       if (/^\d+$/.test(number)) return [];
       const n = session.counts();
       if (session.canUndo) add("Actions", "Undo the last decision", undo, "Ctrl Z");
+      add("Actions", handle ? "Save" : "Save as a downloaded copy", saveDialog, "Ctrl S");
+      if (handle) add("Actions", "Download a copy", downloadCopy);
+      if (saveEvery) add("Actions", `Stop saving ${everyText(saveEvery)}`, () => { saveEvery = 0; say("Saving is up to you again"); draw(); });
       add("Actions", focusMode ? "Leave focus mode" : "Focus on the pair", () => setFocusMode(!focusMode), "F");
       add("Actions", "Differences first", () => setRowOrder("differences"));
       add("Actions", "Rows as in the file", () => setRowOrder("file"));
@@ -576,13 +824,15 @@
     // ---- keys. They never change a filter: on a list, letters and side arrows are kept from it.
 
     function onKey(event) {
-      if (!isActive() || !session || dialog.open || palette.open) return;
-      const key = String(event.key).toLowerCase(), target = event.target || {};
+      if (!isActive() || !session) return;
+      const key = String(event.key).toLowerCase(), target = event.target || {}, command = event.ctrlKey || event.metaKey;
+      // The browser's own "Save page" would write the customer values on screen to a file.
+      if (command && key === "s") event.preventDefault();
+      if (dialog.open || palette.open) return;
       const typing = target.tagName === "INPUT" && target.type !== "checkbox";
-      if (event.ctrlKey || event.metaKey) {
+      if (command) {
         if (key === "k") { event.preventDefault(); openPalette(); }
-        // The browser's own "Save page" would write the customer values on screen to a file.
-        if (key === "s") { event.preventDefault(); say("Saving is not available yet"); drawMessage(); }
+        if (key === "s" && !event.repeat) saveDialog();
         if (key === "z" && !event.shiftKey && !typing) { event.preventDefault(); undo(); }
         return;
       }
@@ -605,7 +855,7 @@
 
     // Reloading or closing the page loses the decisions: the browser asks first.
     if (options.window) options.window.addEventListener("beforeunload", (event) => {
-      if (session && session.counts().changed) { event.preventDefault(); event.returnValue = true; }
+      if (session && (saving || session.counts().changed)) { event.preventDefault(); event.returnValue = true; }
     });
 
     // A file dropped beside the drop area would replace this page and lose every decision.
@@ -622,13 +872,17 @@
 
     function openScreen() {
       const zone = h("label", { class: "dropzone", on: {
+        click: (event) => {
+          if (!options.window || !options.window.showOpenFilePicker || pickerBlocked) return;   // the plain file field opens
+          event.preventDefault();
+          pick();
+        },
         dragover: (event) => { event.preventDefault(); zone.classList.add("drag-over"); },
         dragleave: () => zone.classList.remove("drag-over"),
         drop: (event) => {
           event.preventDefault();
           zone.classList.remove("drag-over");
-          const files = event.dataTransfer ? event.dataTransfer.files : [];
-          if (files.length > 1) { openMessage = "Drop one file at a time."; draw(); } else openFile(files[0]);
+          dropped(event.dataTransfer);
         }
       } },
         h("input", { type: "file", accept: ".xls", key: "open", disabled: busy, on: { change: (event) => openFile(event.target.files[0]) } }),
@@ -643,8 +897,10 @@
             point("Nothing is uploaded.", "The file is read in this browser."),
             point("Only Same? can change.", "Customer values are read-only."),
             point("Nothing from the file is kept.", "The browser remembers only which labels you show, and their order."))),
-          h("div", {}, h("h2", {}, "Being built"), h("ul", {},
-            point("Saving is not available yet.", "You can review pairs, but the decisions are lost when you close the file or the page."))))];
+          h("div", {}, h("h2", {}, "Saving"), h("ul", {},
+            point("Edge and Chrome", "save to the file you opened, after asking for your permission."),
+            point("Other browsers", "download a copy. The original is left alone."),
+            point("Unsaved decisions", "are lost when the page is closed. You are asked first."))))];
     }
 
     function drawHead() {
@@ -658,12 +914,14 @@
         h("div", { class: "pr-file" },
           h("div", {}, h("h2", {}, fileName), h("p", {}, facts.join(" \u00b7 "))),
           h("div", { class: "pr-actions" },
+            h("span", { class: `pr-save-state${n.changed ? " pr-unsaved" : ""}` }, stateText(n)),
+            button("save", [handle ? "Save " : "Download a copy ", kbd("Ctrl S")], saveDialog,
+              { class: "button-primary", disabled: saving || !unsavedPairs() }),
             button("undo", "Undo", undo, { disabled: !session.canUndo }),
             button("commands", ["Commands ", kbd("Ctrl K")], openPalette),
             button("rules", "How pairs are compared", rulesDialog),
             button("close", "Close file", closeFile))),
-        h("p", { class: "pr-notice" }, h("strong", {}, n.changed ? `${plural(n.changed, "decision")} not saved.` : "Saving is not available yet."),
-          " Decisions are lost when you close this file or the page."),
+        ...(saveProblem ? [h("p", { class: "pr-notice" }, h("strong", {}, "Not saved."), ` ${saveProblem}`)] : []),
         h("div", { class: "pr-progress", role: "img", "aria-label": `${count(done)} of ${count(n.all)} pairs decided` },
           ["yes", "no", "maybe", "undecided"].filter((d) => n[d]).map((d) => h("i", { class: `pr-bar-${d}`, style: `flex:${n[d]}` }))),
         h("div", { class: "pr-progress-text" },
@@ -768,9 +1026,21 @@
             on: { change: (event) => { keysOn = event.target.checked; draw(); } } }), " Letter and arrow keys"),
           dock));
     }
-    function draw() {
+    // Redrawing removes the focused button; the new one takes the focus, or the pair does.
+    function keepingFocus(paint) {
       const active = doc.activeElement, key = active && active.reviewKey;
       const inView = Boolean(key) && !dialog.open && !palette.open;
+      paint();
+      if (inView && !active.isConnected) {
+        const again = keyed.get(key);
+        const next = again && !again.disabled ? again : keyed.get("card") || keyed.get("open");
+        if (next) next.focus({ preventScroll: true });
+      }
+    }
+    // While a save runs, the pair itself is not drawn again: that could swallow a click on it.
+    function drawState() { keepingFocus(() => { drawHead(); drawMessage(); }); }
+    function draw() { keepingFocus(drawAll); }
+    function drawAll() {
       keyed = new Map();
       host.classList.toggle("pr-open", Boolean(session));
       drawMessage();
@@ -785,12 +1055,6 @@
           h("h2", {}, "No pairs match these filters"),
           h("p", {}, "Change or clear the filters to see pairs again."),
           button("clear-empty", "Clear filters", clearFilter), dock));
-      }
-      // Redrawing removes the focused button; the new one takes the focus, or the pair does.
-      if (inView && !active.isConnected) {
-        const again = keyed.get(key);
-        const next = again && !again.disabled ? again : keyed.get("card") || keyed.get("open");
-        if (next) next.focus({ preventScroll: true });
       }
     }
     draw();
@@ -807,7 +1071,7 @@
   }
 
   const api = {
-    LAYOUT_KEY, createSession, timeLeft, labelsOf, applyLayout, layoutToSave, gridRows, nameNotes, mount
+    LAYOUT_KEY, createSession, timeLeft, labelsOf, applyLayout, layoutToSave, gridRows, nameNotes, copyName, mount
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfilePairReview = api;

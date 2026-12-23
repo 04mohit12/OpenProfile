@@ -51,12 +51,14 @@ class Node {
     this.append(...items);
     if (document.active && !document.active.isConnected) document.active = null;   // as a browser does
   }
+  remove() { this.parentNode.childNodes = this.parentNode.childNodes.filter((n) => n !== this); this.parentNode = null; }
   setAttribute(name, value) { this.attributes[name] = String(value); if (name === "id") this.id = String(value); }
   getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; }
   removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(event, run) { (this.listeners[event] = this.listeners[event] || []).push(run); }
   focus() { if (this.isConnected && !this.disabled) document.active = this; }
   scrollIntoView() {}
+  click() { fire(this, "click"); if (this.getAttribute("download")) downloads.push([this.getAttribute("download"), blobs.get(this.getAttribute("href"))]); }
   showModal() { this.open = true; this.before = document.activeElement; }
   // As in a browser: with nothing to return to, the focus still reads as inside the closed dialog.
   contains(node) { let n = node; while (n && n !== this) n = n.parentNode; return Boolean(n); }
@@ -73,7 +75,13 @@ const document = {
   createElement: (tag) => new Node(tag),
   addEventListener: Node.prototype.addEventListener
 };
-const windowListeners = { listeners: {}, addEventListener: Node.prototype.addEventListener };
+// What the page downloaded: [name, bytes].
+const downloads = [], blobs = new Map();
+const windowListeners = {
+  listeners: {}, addEventListener: Node.prototype.addEventListener,
+  Blob: class { constructor(parts) { this.bytes = parts[0]; } },
+  URL: { createObjectURL: (blob) => { blobs.set(`blob:${blobs.size}`, blob.bytes); return `blob:${blobs.size - 1}`; }, revokeObjectURL() {} }
+};
 
 function fire(node, name, more) {
   const event = { type: name, target: node, defaultPrevented: false, preventDefault() { event.defaultPrevented = true; }, ...more };
@@ -103,6 +111,41 @@ const message = () => one(css("pr-message")).childNodes.map((n) => n.textContent
 const rowLabels = () => css("pr-row").slice(1).map((r) => r.children[0].childNodes[0]);
 const bytes = () => new Uint8Array(fs.readFileSync(pairFile));
 const fileOf = (name = "batch.xls", data = bytes()) => ({ name, arrayBuffer: async () => data });
+const failure = (name) => Object.assign(new Error(name), { name });
+// A file on the disk with a handle, as Edge and Chrome give it. The tests set the fields that act out a problem.
+const onDisk = (name = "batch.xls", data = bytes()) => {
+  const file = {
+    kind: "file", name, data, permission: "prompt", answer: "granted", asked: 0, writes: 0,
+    readError: "", openError: "", closeError: "", spoil: false, afterWrite: null,
+    async getFile() { if (file.readError) throw failure(file.readError); return fileOf(name, file.data); },
+    async queryPermission({ mode }) { return mode === "readwrite" ? file.permission : "granted"; },
+    async requestPermission() { file.asked += 1; file.permission = file.answer; return file.answer; },
+    async createWritable() {
+      if (file.permission !== "granted") throw failure("NotAllowedError");
+      if (file.openError) throw failure(file.openError);
+      let next = null;
+      return {
+        async write(data) { next = data; }, async abort() {},
+        async close() {
+          if (file.closeError) throw failure(file.closeError);
+          file.data = file.spoil ? next.slice(0, -512) : next.slice();
+          file.writes += 1;
+          if (file.afterWrite) file.afterWrite();
+        }
+      };
+    }
+  };
+  return file;
+};
+const decisionsIn = (data) => Object.fromEntries(reader.open(data).pairs.filter((p) => p.decision).map((p) => [p.number, p.decision]));
+const dialogBox = () => css("pr-dialog")[0];
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+const until = async (test) => {
+  for (let i = 0; i < 1000; i++) { if (test()) return; await pause(5); }
+  throw new Error(`waited too long for ${test}`);
+};
+const saveState = () => one(css("pr-save-state")).textContent;
+const notices = () => css("pr-notice").map((n) => n.textContent);
 
 const state = { active: true, time: 1766480000000, theme: 0 };
 const mount = (more) => review.mount({
@@ -111,7 +154,8 @@ const mount = (more) => review.mount({
 });
 
 const names = { fs, document, windowListeners, root, stored, storage, reader, rules, review, all, css, one, button, click, press,
-  change, type, field, labelled, title, message, rowLabels, bytes, fileOf, fire, state, mount };
+  change, type, field, labelled, title, message, rowLabels, bytes, fileOf, fire, state, mount,
+  downloads, onDisk, failure, decisionsIn, dialogBox, pause, until, saveState, notices };
 const { script } = JSON.parse(fs.readFileSync(0, "utf8"));
 const run = new (Object.getPrototypeOf(async () => {}).constructor)(...Object.keys(names), script);
 run(...Object.values(names)).then((value) => {

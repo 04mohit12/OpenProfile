@@ -755,6 +755,7 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 }
 
 @media (max-width: 480px) {
+  .breadcrumb span { display: none; }
   .signin { padding: var(--sp-6) var(--sp-4); }
   .signin-form-col { padding: var(--sp-5); }
   .signin-form .button { justify-self: stretch; }
@@ -903,7 +904,9 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 .pr-file { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 .pr-file h2 { font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; }
 .pr-file p { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.pr-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.pr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.pr-save-state { margin-right: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.pr-save-state.pr-unsaved { color: var(--text); font-weight: 600; }
 .pr-notice { margin: var(--sp-3) 0; padding: 6px var(--sp-3); background: var(--warn-bg); color: var(--text); font-size: var(--fs-sm); box-shadow: inset 3px 0 0 var(--warn-bar); }
 .pr-progress { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: var(--radius-sm); }
 .pr-progress i { min-width: 2px; }
@@ -1008,6 +1011,8 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 #pairReviewView .pr-dialog h2 { margin-bottom: var(--sp-2); font-size: var(--fs-lg); font-weight: 600; }
 .pr-dialog h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-md); font-weight: 600; }
 .pr-dialog p { margin: 0 0 var(--sp-3); }
+.pr-save-every { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 var(--sp-3); }
+.pr-save-every input[type="number"] { width: 72px; }
 .pr-dialog-actions { position: sticky; bottom: calc(-1 * var(--sp-4)); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); margin: var(--sp-3) 0 calc(-1 * var(--sp-4)); padding: var(--sp-3) 0 var(--sp-4); background: var(--surface); }
 .pr-labels, .pr-rules, .pr-palette ul { margin: 0; padding: 0; list-style: none; }
 .pr-labels li { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
@@ -1036,6 +1041,7 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 @media (max-width: 760px) {
   .pr-facts { grid-template-columns: minmax(0, 1fr); }
   .pr-pace, .pr-goto { margin-left: 0; }
+  .pr-save-state { width: 100%; }
   .pr-filters .pr-group { width: 100%; overflow-x: auto; scrollbar-width: none; }
   .pr-filters .pr-group button { flex: 1 0 auto; padding: 0 7px; }
   .pr-card-head { gap: var(--sp-2) var(--sp-4); }

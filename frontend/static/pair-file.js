@@ -742,6 +742,20 @@
     return compareBooks(openBook(before), openBook(after));
   }
 
+  // Do both files hold the same sheets and the same filled cells, Same? included? Styles and other
+  // bytes do not count: Excel writes the user name into a file just by opening it.
+  function sameValues(before, after) {
+    const filled = (sheet) => new Map(sheet.cells.filter((c) => c.kind !== "blank").map((c) => [`${c.row},${c.col}`, c]));
+    const a = openBook(before).sheets, b = openBook(after).sheets;
+    return a.length === b.length && a.every((sheet, i) => {
+      const one = filled(sheet), two = filled(b[i]);
+      return sheet.name === b[i].name && one.size === two.size && [...one].every(([place, cell]) => {
+        const other = two.get(place);
+        return other && other.kind === cell.kind && Object.is(other.value, cell.value);
+      });
+    });
+  }
+
   // decisions: Map(pair number -> "yes" | "no" | "maybe" | null for undecided).
   // Pairs that are not in the map keep their cells exactly as they are.
   function save(input, decisions, options) {
@@ -786,7 +800,7 @@
     return { bytes, cells: changes.size };
   }
 
-  const api = { SAME_CODES, WRITE_ROWS, FIXED_COLUMNS, PairFileError, open, save, differences };
+  const api = { SAME_CODES, WRITE_ROWS, FIXED_COLUMNS, PairFileError, open, save, differences, sameValues };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfilePairFile = api;
 })(typeof self !== "undefined" ? self : this);

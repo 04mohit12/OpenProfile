@@ -184,6 +184,12 @@ def test_sidebar_has_only_profiling_and_the_pair_module():
     assert 'aria-current="page"' in first and "aria-current" not in second
 
 
+def test_the_page_name_has_the_header_to_itself_on_a_phone():
+    # "Sample Pair Manager" took three lines beside "Workspace /" at 375 px.
+    phone = _css_no_comments().split("@media (max-width: 480px)")[1].split("@media")[0]
+    assert ".breadcrumb span { display: none; }" in phone
+
+
 def test_every_sidebar_item_can_be_reached_on_a_narrow_screen():
     # Only the icon shows there, so the item needs a tooltip, and none may be hidden.
     narrow = _css_no_comments().split("@media (max-width: 980px)")[1].split("@media")[0]

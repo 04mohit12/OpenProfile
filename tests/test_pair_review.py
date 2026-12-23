@@ -359,13 +359,13 @@ def test_letter_and_arrow_keys_can_be_switched_off():
         box.checked = false; fire(box, "change");
         press("y"); press("ArrowRight"); const out = [title(), all((n) => n.tagName === "KBD").map((n) => n.textContent)];
         press("k", { ctrlKey: true }); out.push(css("pr-palette")[0].open);
-        return out;""") == ["Pair 1", ["Ctrl K"], True]
+        return out;""") == ["Pair 1", ["Ctrl S", "Ctrl K"], True]
 
 
 @needs_node
 def test_ctrl_s_never_saves_the_page_with_customer_values():
     assert page(START + """return [press("s", { ctrlKey: true }).defaultPrevented, message(), title()];""") == [
-        True, "Saving is not available yet", "Pair 1"]
+        True, "No unsaved changes", "Pair 1"]
 
 
 @needs_node
@@ -482,16 +482,14 @@ def test_nothing_but_the_labels_is_stored_and_nothing_is_sent():
 def test_closing_asks_first_when_decisions_would_be_lost():
     assert page(START + """const out = [], dialog = css("pr-dialog")[0];
         const leaving = () => fire(windowListeners, "beforeunload").defaultPrevented;
-        out.push(leaving(), css("pr-notice")[0].textContent);
-        press("y"); out.push(leaving(), css("pr-notice")[0].textContent);
+        out.push(leaving(), saveState());
+        press("y"); out.push(leaving(), saveState());
         click(button("Close file")); out.push(dialog.open, dialog.children[1].textContent);
         click(button("Stay")); out.push(title());
         click(button("Close file")); click(button("Close without saving")); out.push(css("dropzone").length, leaving(), root.textContent.includes("batch.xls"));
         await app.openFile(fileOf()); click(button("Close file")); out.push(css("dropzone").length);
         return out;""") == [
-        False, "Saving is not available yet. Decisions are lost when you close this file or the page.",
-        True, "1 decision not saved. Decisions are lost when you close this file or the page.",
-        True, "1 decision will be lost.", "Pair 2", 1, False, False, 1]
+        False, "No unsaved changes", True, "1 unsaved change", True, "1 decision is not saved.", "Pair 2", 1, False, False, 1]
 
 
 @needs_node

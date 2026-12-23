@@ -591,6 +591,34 @@ return Object.fromEntries(args[1].map((n) => [n, P.differences(read(args[0] + "/
 
 
 @needs_node
+def test_same_values_sees_every_changed_cell_and_nothing_else(tmp_path):
+    """Excel writes the user name into a file just by opening it. That must not count as a change."""
+    base = pair_rows(4)
+    make = lambda rows, counts=SCORES, **kw: build.xls([("Sample Pairs", rows), ("Score Counts", counts)], **kw)
+    edit = lambda r, c, v: change([list(row) for row in base], r, c, v)
+    files = {
+        "itself": make(base),
+        "style": make(base, style=lambda row, col: 17 if (row, col) == (3, 7) else 15 + (col == 0)),
+        "properties": make(base, others=[("\x05SummaryInformation", b"other" * 30)]),
+        "same": make(edit(3, 0, "Yes")), "name": make(edit(3, 7, "OTHER")), "number as text": make(edit(3, 1, "2")),
+        "frequency": make(base, change([list(r) for r in SCORES], 3, 1, 121)), "extra row": make(base + [base[-1]]),
+        "sheet name": build.xls([("Sample Pairs", base), ("Score Count", SCORES)]),
+    }
+    for name, data in files.items():
+        (tmp_path / f"{name}.xls").write_bytes(data)
+    got = node("""
+const names = args[1], first = read(args[0] + "/itself.xls");
+const out = Object.fromEntries(names.map((n) => [n, P.sameValues(first, read(args[0] + "/" + n + ".xls"))]));
+const opened = read(args[2]), before = opened.slice();
+const at = opened.findIndex((b, i) => b === 0x5C && opened[i + 1] === 0 && opened[i + 2] === 0x70 && opened[i + 3] === 0);
+for (let i = 0; i < 16; i++) opened[at + 7 + i] ^= 1;
+out["opened in Excel"] = at > 0 && P.sameValues(before, opened);
+return out;
+""", str(tmp_path), list(files), str(UNDECIDED))
+    assert {name for name, same in got.items() if same} == {"itself", "style", "properties", "opened in Excel"}
+
+
+@needs_node
 def test_a_save_that_would_change_another_cell_is_stopped(tmp_path):
     """Breaks the writer on purpose: it numbers a text wrongly, so a check must stop the save."""
     source = MODULE.read_text(encoding="utf-8")

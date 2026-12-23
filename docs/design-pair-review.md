@@ -344,11 +344,18 @@ No new library in the app, no backend change. The profiling engines are not touc
 ## 10. Build steps
 Each step is one commit, with failing tests first. Before step 1, two small commits: the GitHub Actions trigger and the sidebar.
 
-Built so far: steps 1 to 3. Settled while building step 3:
+Built so far: steps 1 to 4. Settled while building step 3:
 
 - The browser remembers only the label names, which are shown, their order and the row order. Row spacing and the key switch return to their defaults on every visit.
 - Letter and arrow keys can be switched off, in the decision bar or from the commands.
-- Until step 4 adds saving, the screen says that decisions are lost when the file or the page is closed, and asks before either.
+
+Settled while building step 4:
+
+- "Save every N decisions" is offered in the Save dialog, so it starts with a save that worked. Later automatic saves never ask for permission. When one fails it stops, and a notice stays on the page until a save works.
+- A downloaded copy does not count as saved in the opened file. After a copy, Save still writes those decisions to the original.
+- When the check after writing fails, the reviewer is told not to use the file. "Try again" recognises what was written, so it is not taken for a change by another program.
+- Ctrl+S never opens the browser's own "Save page", which would write the customer values to disk.
+- Not tested on a real disk yet: a file that Excel has open. The tests act out the errors the browser gives for it.
 
 | Step | Content | Main tests |
 |---|---|---|
