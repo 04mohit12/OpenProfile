@@ -95,12 +95,16 @@ RULES = [
     # joint and spouse names, the decision of the SOP owner of 2026-12-23
     (16, dict(name=JOINT), "no", "high", NO_JOINT, ["one name may hold a second person", MDM_NOTE]),
     (16, dict(name=WIFE, phone=SAME_PHONE, city=SAME_CITY, zip=SAME_ZIP), "no", "high", NO_JOINT, ["although the mobile is the same", MDM_NOTE]),
-    (16, dict(name=EXTRA, gender=TWO_GENDERS, pan=SAME_PAN), "no", "high", NO_JOINT, ["although the PAN is the same", "different gender", MDM_NOTE]),
+    (16, dict(name=EXTRA, gender=TWO_GENDERS, pan=SAME_PAN), "no", "high", NO_JOINT, ["same PAN - likely the primary holder's", "different gender", MDM_NOTE]),
+    (16, dict(name=JOINT, pan=SAME_PAN, phone=SAME_PHONE, dob=SAME_DOB, city=SAME_CITY, zip=SAME_ZIP), "no", "high", NO_JOINT, ["same PAN - likely the primary holder's", MDM_NOTE]),
+    (16, dict(name=BOTH), "no", "high", NO_JOINT, ["one name may hold a second person", MDM_NOTE]),
+    (16, dict(name=["MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA"], gender=["F", "F"], pan=SAME_PAN), "no", "high", NO_JOINT, ["same PAN - likely the primary holder's", MDM_NOTE]),
     (16, dict(name=JOINT, pan=TWO_PANS), "no", "high", NO_JOINT, ["different valid PANs", MDM_NOTE]),
     (16, dict(name=JOINT, dob=TWO_DOBS), "no", "high", NO_JOINT, ["different birth dates", MDM_NOTE]),
     (16, dict(name=BOTH, gender=TWO_GENDERS, dob=SAME_DOB, email=SAME_EMAIL), "no", "high", NO_JOINT, ["although the email is the same", MDM_NOTE]),
-    (14, dict(name=BOTH, dob=SAME_DOB, phone=SAME_PHONE, city=SAME_CITY, zip=SAME_ZIP), "maybe", "low", PARTIAL, ["the names do not match well enough"]),
-    (10, dict(name=BOTH, pan=SAME_PAN, zip=SAME_ZIP), "maybe", "low", MIXED, ["same PAN, but the names do not match well enough"]),
+    (15, dict(name=NAME, licence=["MH12", "mh-12"], zip=SAME_ZIP), "yes", "high", YES_ADDRESS, ["same driving licence"]),
+    (14, dict(name=["RAVI SHARMA", "RAVI PATEL"], dob=SAME_DOB, phone=SAME_PHONE, city=SAME_CITY, zip=SAME_ZIP), "maybe", "low", PARTIAL, ["the names do not match well enough"]),
+    (10, dict(name=["RAVI SHARMA", "RAVI PATEL"], pan=SAME_PAN, zip=SAME_ZIP), "maybe", "low", MIXED, ["same PAN, but the names do not match well enough"]),
     (2, dict(name=NAME, pan=TWO_PANS), "no", "high", NO_ID, ["different valid PANs"]),
     (2, dict(name=NAME, pan=TWO_PANS, passport=SAME_PASSPORT), "no", "high", NO_ID, ["different valid PANs"]),
     (2, dict(name=FAMILY, pan=TWO_PANS, dob=TWO_DOBS), "no", "high", NO_ID, ["different birth dates", "different first names"]),
@@ -387,7 +391,8 @@ def test_placeholders_are_not_evidence_for_or_against():
     for given in (dict(pan=["AAAAA0000A", "AAAAA0000A"]), dict(pan=["AAAAA0000A", "ABCPK1234L"]), dict(passport=["K0000000", "K0000000"]),
                   dict(aadhaar=["1234 5678 9012", "123456789012"]), dict(dob=["01-01-1970", "1970-01-01"]), dict(phone=["8888888888", "8888888888"]),
                   dict(phone=["98765", "98765"]), dict(email=["na@post.invalid", "na@post.invalid"]), dict(email=["ravi@example.com", "ravi@example.com"]),
-                  dict(voter=["ABX0000000", "ABX0000000"]), dict(licence=["MH0000000000000", "MH0000000000000"])):
+                  dict(voter=["ABX0000000", "ABX0000000"]), dict(licence=["MH0000000000000", "MH0000000000000"]),
+                  dict(pan=["ABCDE1234F", "ABCDE1234F"]), dict(phone=["9876543210", "+91 98765 43210"]), dict(licence=["N.A.", "NA"])):
         assert judge(name=NAME, **given) == plain, given
 
 
@@ -425,7 +430,8 @@ const choices = {
   name: [["", ""], ["RAVI KUMAR CODE 771", "RAVI KUMAR"], ["LAXMI IYER", "LAKSHMI IYER"], ["MOHD KHAN", "MD KHAN"], ["RAVI SHAH", "MEENA SHAH"],
     ["RAVI SHAH HUF", "RAVI SHAH"], ["R SHAH", "RAVI SHAH"], ["RAMESH SHAH", "RAJESH SHAH"], ["ANITA DEVI", "ANITA"], ["RAVI S/O MOHAN", "RAVI"],
     ["RAVI SHAH", "RAVI KUMAR SHAH"], ["RK SHAH", "RAVI KUMAR SHAH"], ["RK SHAH", "MEENA SHAH"], ["RAM SHAH", "RAVI SHAH"],
-    ["RAVI SHAH MRS MEENA SHAH", "RAVI SHAH"], ["RAVI SHAH", "RAVI SHAH MEENA"]]
+    ["RAVI SHAH MRS MEENA SHAH", "RAVI SHAH"], ["RAVI SHAH", "RAVI SHAH MEENA"],
+    ["RAVI & MEENA SHAH", "RAVI SHAH"], ["RAVI", "RAVI SHAH"]]
 };
 // The five ways to Yes and the grounds for No, written out again from the SOP. The names by their place in the list above.
 const PLACES = [{}, { city: ["PUNE", "PUNE"], zip: ["411001", "411001"] }, { city: ["NA", "NA"], zip: ["000000", "000000"], district: ["PUNE", "PUNE"] },
@@ -451,7 +457,9 @@ list.forEach((given, at) => {
     checked.definite += 1; if (got.decision !== "yes" || got.confidence !== "high" || got.rule !== 15) bad.push(["definite", given, got]);
   }
   // A joint or spouse name is always No, High, with the note for the MDM team. No other pair gets the note.
-  const joint = iname === 14 || (iname === 15 && given.igender === 2);
+  // A marker is enough. Without one: another given name and different genders, and never for a surname more.
+  const joint = iname === 14 || iname === 16 || (iname === 15 && given.igender === 2);
+  if (joint && (ipan === 1) !== text.includes("SAME PAN - LIKELY THE PRIMARY HOLDER'S")) bad.push(["primary holder", given, got]);
   if (joint) checked.joint += 1;
   if (joint !== (got.decision === "no" && got.confidence === "high" && got.rule === 16) || joint !== text.endsWith("APPLY FALSE POSITIVE FILTER IN MDM")) bad.push(["joint", given, got]);
   const never = (what, holds) => { if (holds) { checked[what] += 1; if (got.decision === "yes") bad.push([what, given]); } };
@@ -483,7 +491,7 @@ for (let i = 0; i < list.length; i += 13) {
 return [judged, yes, bad.slice(0, 3), turned, [...seen], checked];"""
     runs = [page(script.replace("%PART%", str(part))) for part in range(4)]
     judged, yes, bad, turned, seen, checked = zip(*runs)
-    assert (sum(judged), sum(bad, []), sum(turned), sorted(set(sum(seen, [])))) == (76800, [], 0, list(range(1, 17)))
+    assert (sum(judged), sum(bad, []), sum(turned), sorted(set(sum(seen, [])))) == (86400, [], 0, list(range(1, 17)))
     total = {what: sum(run[what] for run in checked) for what in checked[0]}
     assert sum(yes) > 0 and min(total.values()) >= 100, f"each ban, and the ways four and five, were really tried: {total}"
 

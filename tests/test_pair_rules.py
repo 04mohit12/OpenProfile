@@ -25,22 +25,22 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
 TITLES = ["MR", "MRS", "MS", "SMT", "SHRI", "SH", "KUMARI", "DR"]
 TAGS = ["STAFF", "STF", "HUF", "CODE"]
 RELATIONS = ["S/O", "D/O", "W/O", "H/O", "C/O"]
-JOINT = {"titles": ["MRS", "MR"], "relations": ["W/O", "H/O"], "joiners": ["AND", "&"], "alone": ["JT"],
-         "male": ["MR", "SHRI", "SH"], "female": ["MRS", "MS", "SMT", "KUMARI"], "note": "Apply False Positive Filter in MDM"}
+JOINT = {"titles": ["MRS", "MR", "SMT"], "relations": ["W/O", "H/O"], "joiners": ["AND", "&"], "alone": ["JT"],
+         "note": "Apply False Positive Filter in MDM"}
 VARIANTS = [["MOHD", "MD", "MOHAMMAD", "MOHAMMED", "MUHAMMAD"], ["GH", "GHULAM"], ["SK", "SHAIKH", "SHEIKH"],
             ["BHAT", "BHATT", "BUTT"], ["KR", "KUMAR"]]
 OPTIONAL = ["DEVI", "KUMARI"]
 PLACEHOLDERS = {
     "name": ["NA", "UNKNOWN", "TEST"],
     "dob": ["1900-01-01", "1901-01-01", "1970-01-01", "9999-12-31"], "postal": ["000000", "999999", "111111"],
-    "gender": ["0", "U", "UNKNOWN", "NA"], "phone": ["0000000000", "9999999999", "1234567890", "0123456789", "123456789"],
-    "aadhaar": ["123456789012"], "email": ["ABC@ABC.COM"],
+    "gender": ["0", "U", "UNKNOWN", "NA"], "phone": ["0000000000", "9999999999", "1234567890", "0123456789", "123456789", "9876543210"],
+    "aadhaar": ["123456789012"], "pan": ["ABCDE1234F"], "email": ["ABC@ABC.COM"],
     "any": ["NA", "N/A", "NULL", "NONE", "UNKNOWN", "-", "."],
 }
 EMAIL_NAMES = ["NA", "TEST", "NOEMAIL"]
 EMAIL_DOMAINS = ["EXAMPLE.COM", "EXAMPLE.ORG", "EXAMPLE.NET", "EXAMPLE.IN"]
-REAL = {"dob": "1988-04-12", "postal": "500001", "gender": "F", "phone": "9876543210", "name": "ASHA RAO",
-        "pan": "ABCDE1234F", "passport": "K1234567", "aadhaar": "999941057058", "licence": "MH1220110012345", "voter": "ABX1234567",
+REAL = {"dob": "1988-04-12", "postal": "500001", "gender": "F", "phone": "9876501234", "name": "ASHA RAO",
+        "pan": "ABCDP1234F", "passport": "K1234567", "aadhaar": "999941057058", "licence": "MH1220110012345", "voter": "ABX1234567",
         "email": "a@post.invalid", "address": "12 LAKE ROAD", "place": "PUNE", "other": "X"}
 
 
@@ -62,28 +62,28 @@ CASES = [
     ("name", "ASHA RAO", "asha  rao ", "exact", ""),
     ("name", "RAVI NAIR STAFF", "RAVI NAIR STAFF", "exact", ""),
     ("name", "RAVI NAIR S/O MOHAN", "RAVI NAIR S/O MOHAN", "exact", ""),
-    ("pan", "ABCDE1234F", "abcde1234f", "exact", ""),
+    ("pan", "ABCDP1234F", "abcdp1234f", "exact", ""),
     ("passport", "K1234567", "K1234567", "exact", ""),
     ("dob", "1988-04-12", "1988-04-12", "exact", ""),
     ("aadhaar", "999941057058", "9999 4105 7058", "exact", ""),
     ("licence", "MH1220110012345", "mh-12 2011 0012345", "exact", ""),
     ("voter", "ABX1234567", "abx1234567", "exact", ""),
-    ("phone", "9876543210", "9876543210", "exact", ""),
-    ("phone", 9876543210, "9876543210", "exact", ""),
+    ("phone", "9876501234", "9876501234", "exact", ""),
+    ("phone", 9876501234, "9876501234", "exact", ""),
     ("postal", "500001", 500001, "exact", ""),
     ("email", "A@post.invalid", "a@post.invalid", "exact", ""),
     ("address", "12 LAKE ROAD", "12 Lake Road", "exact", ""),
     ("other", "X", "X", "exact", ""),
     # similar
-    ("phone", "+91 98765 43210", "9876543210", "similar", "same last 10 digits"),
-    ("phone", "09876543210", "9876543210", "similar", "same last 10 digits"),
+    ("phone", "+91 98765 01234", "9876501234", "similar", "same last 10 digits"),
+    ("phone", "09876501234", "9876501234", "similar", "same last 10 digits"),
     ("dob", "1988-04-12", "1988-12-04", "similar", "day and month swapped"),
     ("dob", "1988-04-12", "1988-04-12 00:00:00", "similar", "same date, written differently"),
     ("dob", "1988-04-12", "12/04/1988", "similar", "same date, written differently"),
     ("dob", "1988-04-12", "19880412", "similar", "same date, written differently"),
     ("address", "12 LAKE ROAD NORTH END", "12 LAKE ROAD", "similar", "3 words shared"),        # 3 of 5 = 60%
     # conflict
-    ("pan", "ABCDE1234F", "ABCDE1235F", "conflict", None),
+    ("pan", "ABCDP1234F", "ABCDP1235F", "conflict", None),
     ("passport", "K1234567", "K1234568", "conflict", None),
     ("dob", "1988-04-12", "1988-04-13", "conflict", None),
     ("dob", "1988-04-12", "1989-12-04", "conflict", None),
@@ -94,7 +94,7 @@ CASES = [
     # different, not a conflict
     ("name", "ASHA RAO", "MEENA PILLAI", "different", "different first name"),
     ("name", "ASHA RAO", "ASHA PILLAI", "different", "different name"),
-    ("phone", "9876543210", "9876543211", "different", None),
+    ("phone", "9876501234", "9876501235", "different", None),
     ("email", "a@post.invalid", "b@post.invalid", "different", None),
     ("address", "12 LAKE ROAD", "98 HILL STREET", "different", None),
     ("address", "12 LAKE ROAD NORTH", "12 LAKE STREET SOUTH", "different", None),                # 2 of 4 = 50%
@@ -108,25 +108,37 @@ CASES = [
     ("aadhaar", "999941057059", "999941057059", "none", "not a valid Aadhaar"),                  # equal, but invalid
     ("aadhaar", "99994105705", "999941057058", "none", "not a valid Aadhaar"),
     ("aadhaar", "199941057051", "199941057051", "none", "not a valid Aadhaar"),                  # never starts with 0 or 1
-    ("licence", "MH12", "MH12", "none", "not a valid driving licence"),
+    ("licence", "MH12", "MH12", "exact", ""),                                                    # any form counts
+    ("licence", "dl-12/1995 7788", "DL1219957788", "exact", ""),
+    ("licence", 445566, "445566", "exact", ""),
+    ("licence", "MH12", "MH1220110012345", "conflict", "both valid"),
+    ("licence", "- -", "- -", "none", "not a valid driving licence"),                            # nothing left without the hyphens
+    ("licence", "N.A.", "N.A.", "none", "placeholder"),
+    ("licence", "N-A", "MH1220110012345", "none", "placeholder in member 1"),
+    ("licence", "0", "0", "none", "placeholder"),
+    ("licence", "MH-00 0000", "MH-00 0000", "none", "placeholder"),
+    ("pan", "abcde 1234 f", "ABCDE1234F", "none", "placeholder"),
+    ("pan", "ABCDE1234F", "ABCPK1234L", "none", "placeholder in member 1"),
+    ("phone", "+91 98765 43210", "9876543210", "none", "placeholder"),
+    ("phone", "9812345670", "09876543210", "none", "placeholder in member 2"),
     ("voter", "1234567", "1234567", "none", "not a valid voter ID"),
     ("name", "", "", "none", "both blank"),
     ("name", "ASHA", None, "none", "only member 1 has it"),
     ("name", "  ", "ASHA", "none", "only member 2 has it"),
-    ("pan", "ABCDE1234", "ABCDE1234", "none", "not a valid PAN"),
-    ("pan", "ABCDE1234F", "ABCDE12345", "none", "not a valid PAN"),
+    ("pan", "ABCDP1234", "ABCDP1234", "none", "not a valid PAN"),
+    ("pan", "ABCDP1234F", "ABCDP12345", "none", "not a valid PAN"),
     ("passport", "1234567", "K1234567", "none", "not a valid passport"),
-    ("phone", "5876", "9876543210", "none", "placeholder in member 1"),                          # fewer than 10 digits
+    ("phone", "5876", "9876501234", "none", "placeholder in member 1"),                          # fewer than 10 digits
     ("phone", "12345", "12345", "none", "placeholder"),
     ("phone", "+91 88888 88888", "8888888888", "none", "placeholder"),                           # one digit repeated
-    ("phone", "919999999999", "9876543210", "none", "placeholder in member 1"),
+    ("phone", "919999999999", "9876501234", "none", "placeholder in member 1"),
     ("phone", "9999999998", "9999999998", "exact", ""),
     ("phone", "LANDLINE", "LANDLINE", "none", "not a valid mobile"),
     ("aadhaar", "2222 2222 2222", "999941057058", "none", "placeholder in member 1"),
     ("aadhaar", "000000000000", "000000000000", "none", "placeholder"),
     ("pan", "AAAAA0000A", "AAAAA0000A", "none", "placeholder"),
-    ("pan", "xxxxx9999x", "ABCDE1234F", "none", "placeholder in member 1"),                      # all letters the same
-    ("pan", "ABCPK0000L", "ABCDE1234F", "none", "placeholder in member 1"),                      # numbers start at 0001
+    ("pan", "xxxxx9999x", "ABCDP1234F", "none", "placeholder in member 1"),                      # all letters the same
+    ("pan", "ABCPK0000L", "ABCDP1234F", "none", "placeholder in member 1"),                      # numbers start at 0001
     ("pan", "AAAPA1234A", "AAAPA1234A", "exact", ""),
     ("passport", "K0000000", "K0000000", "none", "placeholder"),
     ("voter", "ABX0000000", "ABX0000000", "none", "placeholder"),
@@ -288,7 +300,12 @@ def test_compare(results, i):
 
 def test_the_lists_are_named_constants_with_the_agreed_values():
     got = node("return [R.NAME_RULES, R.PLACEHOLDERS, R.PLACEHOLDER_EMAILS, R.PLACEHOLDER_SHAPES.map((s) => [s.role, s.text]), R.JOINT_NAMES];")
+    surnames, others = got[4].pop("surnames"), got[4].pop("others")
     assert got[4] == JOINT
+    assert {"SHARMA", "SHAH", "KHAN", "BHAT", "NAIR"} <= set(surnames) and {"KUMAR", "SINGH", "DEVI"} <= set(others)
+    assert not set(surnames) & set(others) and all(w == w.upper() for w in surnames + others)
+    # A word of these lists would hide a second person.
+    assert not {"RAVI", "MEENA", "SALMA", "ASHA"} & set(surnames + others)
     assert got[0] == {"titles": TITLES, "tags": TAGS, "relations": RELATIONS, "variants": VARIANTS, "optional": OPTIONAL}
     assert got[1] == PLACEHOLDERS
     assert got[2] == {"names": EMAIL_NAMES, "domains": EMAIL_DOMAINS}
@@ -448,7 +465,7 @@ return [bad.slice(0, 5), states];
     ("PERADDRESS|address1", "address"), ("PERADDRESS|city", "place"), ("PERADDRESS|district", "place"),
     ("PERADDRESS|subdistrict", "place"), ("PERADDRESS|cityName", "place"), ("SOMETHING|else", "other"), ("COMPANY|idNumber", "other"),
     ("AADHAAR|idNumber", "aadhaar"), ("KYC|aadharNo", "aadhaar"), ("KYC|ADHAR", "aadhaar"), ("UID|idNumber", "aadhaar"), ("FLUID|level", "other"),
-    ("DRIVINGLICENSE|idNumber", "licence"), ("KYC|drivingLicence", "licence"), ("KYC|DL_NO", "licence"), ("DL|idNumber", "licence"), ("HANDLE|dlx", "other"),
+    ("DRIVINGLICENSE|idNumber", "licence"), ("KYC|drivingLicence", "licence"), ("KYC|DL_NO", "licence"), ("DL|idNumber", "licence"), ("DRIVINGLICENSE|idIssuer", "other"), ("DRIVINGLICENSE|expiryDate", "other"), ("DRIVINGLICENSE|idType", "other"), ("HANDLE|dlx", "other"),
     ("VOTER|idNumber", "voter"), ("KYC|voterId", "voter"), ("EPIC|idNumber", "voter"), ("VOTERID|voterName", "name"),
     ("KYC|idNumber", "kyc"), ("PERKYC|value", "kyc"), ("KYC|PAN", "pan"), ("KYC|passportNo", "passport"),
 ])
@@ -486,11 +503,11 @@ def test_a_kyc_column_is_read_by_the_shape_of_the_number():
 const read = (x, y) => { const r = R.comparePair(["KYC|idNumber"], { members: [{ values: [x] }, { values: [y] }] })[0]; return [r.role, r.state, r.note]; };
 return args[0].map(([x, y]) => read(x, y));""", [
         ["ABCPK1234L", "ABCPK1234L"], ["ABCPK1234L", "ZZTPM9876Q"], ["K1234567", "K1234567"], ["ABX1234567", "ABX1234567"],
-        ["MH12 20110012345", "MH1220110012345"], ["9999 4105 7058", "999941057058"], ["999941057058", "999971658847"], ["999941057059", "999941057059"],
+        ["MH12 20110012345", "MH1220110012345"], ["MH12", "MH12"], ["9999 4105 7058", "999941057058"], ["999941057058", "999971658847"], ["999941057059", "999941057059"],
         ["ABCPK1234L", "K1234567"], ["Y", "Y"], ["ABCPK1234L", ""], ["", ""]])
     assert got == [
         ["pan", "exact", ""], ["pan", "conflict", "both valid"], ["passport", "exact", ""], ["voter", "exact", ""],
-        ["licence", "exact", ""], ["aadhaar", "exact", ""], ["aadhaar", "conflict", "both valid"], ["aadhaar", "none", "not a valid Aadhaar"],
+        ["licence", "exact", ""], ["kyc", "none", "not a known ID number"], ["aadhaar", "exact", ""], ["aadhaar", "conflict", "both valid"], ["aadhaar", "none", "not a valid Aadhaar"],
         ["kyc", "none", "different kinds of ID"], ["kyc", "none", "not a known ID number"], ["kyc", "none", "only member 1 has it"], ["kyc", "none", "both blank"]]
 
 
@@ -506,40 +523,62 @@ def test_an_aadhaar_is_masked_to_its_last_four_digits():
 COUPLE = "RAVI SHARMA MRS MEENA SHARMA"
 # name 1, name 2, gender 1, gender 2, whether the pair is a false positive candidate
 JOINT_PAIRS = [
-    (COUPLE, "RAVI SHARMA", "", "", True),                                       # a title appears
+    # a marker inside one name is enough, whatever the genders
+    (COUPLE, "RAVI SHARMA", "", "", True),
     (COUPLE, "RAVI SHARMA", "M", "M", True),
     (COUPLE, "MEENA SHARMA", "F", "F", True),
     ("MEENA SHARMA MR RAVI SHARMA", "MEENA SHARMA", "", "", True),
+    ("RAVI SHARMA SMT MEENA SHARMA", "RAVI SHARMA", "", "", True),
+    ("RAVI SMT MEENA", "RAVI", "M", "M", True),
+    ("RAVI AND MEENA SHARMA", "RAVI SHARMA", "", "", True),
+    ("RAVI AND MEENA SHARMA", "RAVI SHARMA", "M", "M", True),
+    ("RAVI & MEENA SHARMA", "MEENA SHARMA", "", "", True),
+    ("RAVI SHARMA&MEENA SHARMA", "MEENA SHARMA", "Male", "Female", True),
+    ("RAVI & M SHARMA", "RAVI SHARMA", "", "", True),                            # the second person by an initial
+    ("MR RAVI AND SMT MEENA SHARMA", "RAVI SHARMA", "", "", True),
     ("MEENA SHARMA W/O RAVI SHARMA", "RAVI SHARMA", "", "", True),
     ("MEENA W / O RAVI SHARMA", "RAVI SHARMA", "F", "M", True),
     ("RAVI SHARMA H/O MEENA SHARMA", "MEENA SHARMA", "", "", True),
-    ("MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA", "F", "M", True),            # the genders differ
-    ("RAVI AND MEENA SHARMA", "RAVI SHARMA", "M", "F", True),
-    ("RAVI SHARMA & MEENA SHARMA", "MEENA SHARMA", "M", "F", True),
-    ("RAVI SHARMA&MEENA SHARMA", "MEENA SHARMA", "Male", "Female", True),
-    ("RAVI SHARMA JT", "RAVI SHARMA", "M", "F", True),
-    ("MR RAVI AND SMT MEENA SHARMA", "RAVI SHARMA", "", "", True),
-    ("SHRI RAVI AND MEENA SHARMA", "RAVI SHARMA", "", "", True),
-    ("RAVI SHARMA MEENA", "RAVI SHARMA", "F", "M", True),                        # the shorter name and extra given names
-    ("RAVI MEENA", "RAVI", "F", "M", True),
+    ("MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA", "F", "F", True),            # also beside the wife herself
+    ("RAVI H/O MEENA", "RAVI", "", "", True),
+    ("RAVI SHARMA JT", "RAVI SHARMA", "", "", True),
+    # no marker: another given name after the surname, and different genders
+    ("RAVI SHARMA MEENA", "RAVI SHARMA", "F", "M", True),
     ("MOHAMMED KHAN SALMA", "MOHD KHAN", "F", "M", True),
-    ("RAVI SHARMA MEENA", "MR RAVI SHARMA", "F", "", True),                      # MR on one side, a woman on the other
-    # one person, or nothing that says there are two
-    ("RAVI SHARMA", "RAVI SHARMA", "M", "F", False),
-    ("RAVI KUMAR SHARMA", "RAVI SHARMA", "M", "F", False),                       # a middle name, not a longer name
+    ("RAVI SHARMA MEENA SHARMA", "RAVI SHARMA", "M", "F", True),
+    ("RAVI SHARMA MEENA", "RAVI", "M", "F", True),
+    ("RAVI BORKAR MEENA BORKAR", "RAVI BORKAR", "M", "F", True),                 # not a listed surname, but it stands there twice
+    ("RAVI SHARMA MEENA SHARMA", "MEENA SHARMA", "M", "F", True),                # the second of the two
+    ("RAVI KUMAR MEENA KUMAR", "RAVI KUMAR", "M", "F", True),
+    ("RAVI SHARMA MEENA SHARMA", "PRIYA SHARMA", "M", "F", False),
+    ("RAVI SINGH MEENA", "RAVI SINGH", "M", "F", False),                         # MEENA is a surname as well
+    ("RAVI MEENA SHARMA", "MEENA SHARMA", "M", "F", False),                      # no surname between the two
     ("RAVI SHARMA MEENA", "RAVI SHARMA", "M", "M", False),
     ("RAVI SHARMA MEENA", "RAVI SHARMA", "", "", False),
+    ("RAVI SHARMA MEENA", "MR RAVI SHARMA", "F", "", False),                     # a title is not a gender
+    ("RAVI SHARMA", "RAVI", "M", "F", False),                                    # only a surname more
+    ("RAVI SHARMA", "RAVI", "", "", False),
+    ("RAVI BORKAR", "RAVI", "M", "F", False),                                    # a surname that is not listed
+    ("RAVI KUMAR SHARMA", "RAVI KUMAR", "M", "F", False),
+    ("RAVI KUMAR BORKAR", "RAVI KUMAR", "M", "F", False),
+    ("ANITA SHARMA JOSHI", "ANITA SHARMA", "M", "F", False),                     # two surnames
+    ("RAVI SHARMA KUMAR", "RAVI SHARMA", "M", "F", False),
     ("RAVI SHARMA K", "RAVI SHARMA", "M", "F", False),                           # an initial is no given name
+    ("SHARMA RAVI KUMAR", "SHARMA RAVI", "M", "F", False),                       # the surname first
+    ("RAVI KUMAR SHARMA", "RAVI SHARMA", "M", "F", False),                       # a middle name
     ("ANITA DEVI", "ANITA", "F", "M", False),
-    ("RAVI KUMAR", "MR RAVI", "", "", False),                                    # one title, one person
-    ("RAVI AND MEENA SHARMA", "RAVI SHARMA", "", "", False),
-    ("RAVI AND MEENA SHARMA", "RAVI SHARMA", "M", "M", False),
+    # one person, or nothing that says there are two
+    ("RAVI SHARMA", "RAVI SHARMA", "M", "F", False),
+    ("MR RAVI SHARMA", "RAVI SHARMA", "", "", False),                            # a title in front of the name
+    ("DR SMT MEENA SHARMA", "MEENA SHARMA", "", "", False),
+    ("RAVI KUMAR", "MR RAVI", "", "", False),
+    ("ANAND SHARMA", "ANAND", "", "", False),                                    # AND inside a word
     ("RAVI & MEENA SHARMA", "RAVI AND MEENA SHARMA", "M", "F", False),           # both hold two people
-    ("SHARMA MR RAVI", "RAVI SHARMA", "", "", False),                            # the surname first
+    ("SHARMA MR RAVI", "RAVI SHARMA", "", "", False),                            # the surname first: nobody else is named
     ("SHARMA MR RAVI KUMAR", "RAVI SHARMA", "M", "M", False),
     ("RAVI SHARMA MRS", "RAVI SHARMA", "", "", False),                           # nobody after the marker
+    ("RAVI SHARMA &", "RAVI SHARMA", "", "", False),
     ("MEENA SHARMA W/O", "MEENA SHARMA", "F", "F", False),
-    ("MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA", "F", "F", False),           # the same wife
     ("MEENA SHARMA W/O RAVI SHARMA", "PRIYA SHARMA", "F", "F", False),           # only the surname is shared
     (COUPLE, "PRIYA SHARMA", "", "", False),
     (COUPLE, "SUNIL PATEL", "M", "F", False),
@@ -592,9 +631,9 @@ return file.pairs.map((p) => R.comparePair(names, p).map((r) => [r.column, r.rol
 
 # role, member 1, member 2, marked text of each side (the marked parts, in order)
 MARKS = [
-    ("pan", "ABCDE1234F", "ABCDE1235F", ["4"], ["5"]),
+    ("pan", "ABCDP1234F", "ABCDP1235F", ["4"], ["5"]),
     ("dob", "1988-04-12", "1988-04-13", ["2"], ["3"]),
-    ("phone", "+91 9876543210", "9876543210", ["+91 "], []),
+    ("phone", "+91 9876501234", "9876501234", ["+91 "], []),
     ("name", "MOHD NAIR", "MOHAMMED NAIR", [], ["AMME"]),
     ("name", "R NAIR", "RAVI NAIR", [], ["AVI"]),
     ("name", "RAVI NAIR", "RAVI KRISHNA NAIR", [], ["KRISHNA"]),
@@ -602,10 +641,10 @@ MARKS = [
     ("name", "R.K. NAIR", "RK NAIR", [], []),
     ("name", "RAVI NAIR S/O MOHAN", "NAIR RAVI", [], []),
     ("voter", "ABX1234567", "ABX1234568", ["7"], ["8"]),
-    ("pan", "ABCDE1234F", "ZYXWV9876K", [], []),                   # nothing in common: no marks
+    ("pan", "ABCDP1234F", "ZYXWV9876K", [], []),                   # nothing in common: no marks
     ("name", "ASHA RAO", "ASHA RAO", [], []),
     ("dob", "1900-01-01", "1988-04-12", [], []),                   # not evidence: no marks
-    ("pan", None, "ABCDE1234F", [], []),
+    ("pan", None, "ABCDP1234F", [], []),
 ]
 
 

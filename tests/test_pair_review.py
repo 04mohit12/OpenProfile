@@ -644,7 +644,7 @@ def test_the_rule_lists_can_be_read_on_the_screen():
                  "MOHD = MD = MOHAMMAD = MOHAMMED = MUHAMMAD", "GH = GHULAM", "SK = SHAIKH = SHEIKH", "BHAT = BHATT = BUTT",
                  "KR = KUMAR", "DEVI, KUMARI", "1900-01-01", "000000", "9999999999",
                  "Name: NA, UNKNOWN, TEST", "Phone: one digit repeated, fewer than 10 digits, 0000000000", "Aadhaar: one digit repeated, 123456789012",
-                 "PAN: all letters the same, digits 0000", "Voter ID: only zeros", "Email: NA@, TEST@, NOEMAIL@, ABC@ABC.COM, @EXAMPLE.COM"]:
+                 "PAN: all letters the same, digits 0000, ABCDE1234F", "123456789, 9876543210", "Voter ID: only zeros", "Email: NA@, TEST@, NOEMAIL@, ABC@ABC.COM, @EXAMPLE.COM"]:
         assert part in text
 
 
@@ -664,9 +664,12 @@ def test_the_help_says_what_the_colours_and_the_suggestions_mean():
         "The same address: the same postal code, the same city and state, or the same address line. Alone it is never enough.",
         "Gender: only a conflict counts.",
         # joint names, from the lists
-        "Between two names: MRS, MR, AND, &", "Anywhere in a name: JT", "With a name after it: W/O, H/O",
-        "No word between them: the longer name is the shorter one with more words after it, and the genders or the titles differ.",
-        "Counts when: the genders differ, or a title tells the gender (MR, SHRI, SH, MRS, MS, SMT, KUMARI). A husband or wife after W/O or H/O counts without it.",
+        "Between two names: MRS, MR, SMT, AND, &", "Anywhere in a name: JT", "With a name after it: W/O, H/O",
+        "One of these is enough, whatever the genders. The other name must be one of the two people.",
+        "Without one: the longer name adds another given name after the surname, and the genders differ. One more surname is not enough: RAVI and RAVI SHARMA.",
+        "Surnames known for this: AGARWAL, ", "Never read as another person: BAI, ",
+        "Driving licence: any number counts, without spaces and hyphens.",
+        "Same PAN: likely the primary holder's, so the suggestion stays No.",
         "Suggestion: No, High, with the note: Apply False Positive Filter in MDM"]:
         assert part in text, part
 

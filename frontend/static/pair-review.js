@@ -81,6 +81,7 @@
         conflict: results.some((r) => r.state === "conflict"),
         joint: results.some((r) => r.joint),      // a joint or spouse name: a false positive candidate for MDM
         noteOff: false,                           // the reviewer took the note for MDM away
+        noteBy: "",                               // who set that: "person" here, or "report" for a report beside the file
         decision: pair.decision,
         inFile: pair.decision,                    // what the opened file holds
         saved: pair.decision,                     // the last save, in the file or in a downloaded copy
@@ -105,10 +106,10 @@
       if (!list.length) return list;
       history.push({ back, before: list.map((item) => ({ item, was: {
         decision: item.decision, from: item.from, time: item.time, rule: item.rule, bulk: item.bulk,
-        byScore: item.byScore, fromReport: item.fromReport, noteOff: item.noteOff
+        byScore: item.byScore, fromReport: item.fromReport, noteOff: item.noteOff, noteBy: item.noteBy
       } })) });
       for (const item of list) {
-        Object.assign(item, { decision: null, from: "", time: null, rule: null, bulk: false, byScore: false, fromReport: false, noteOff: false },
+        Object.assign(item, { decision: null, from: "", time: null, rule: null, bulk: false, byScore: false, fromReport: false, noteOff: false, noteBy: "" },
           typeof to === "function" ? to(item) : to);
       }
       return list;
@@ -167,7 +168,7 @@
       // The note for the review report: every joint or spouse name that is No has it, however it was decided,
       // until the reviewer takes it away. That is no step of Undo; a new decision brings the note back.
       noteOf: (item) => (item.joint && item.decision === "no" && !item.noteOff ? rules.JOINT_NAMES.note : ""),
-      setNote(item, on) { item.noteOff = !on; },
+      setNote(item, on) { Object.assign(item, { noteOff: !on, noteBy: "person" }); },
       // Gives undecided pairs the decision their suggestion names. of(item) returns the suggestion.
       // moveOn: go to the next pair, as after a decision on the Review tab.
       accept(list, of, now, moveOn) {
@@ -177,21 +178,27 @@
         if (moveOn) chosen = (session.goToNext && shown[at + 1]) || open[0];
         return open;
       },
-      // Says who made decisions that are already in the file, as a review report names them. Changes no decision
-      // and is no step of Undo. sourceOf(item) returns {from, byScore} or null. Returns how many pairs it named.
-      relabel(sourceOf) {
-        let named = 0;
-        const name = (item, marks) => {
-          const source = marks.decision && marks.from === "file" ? sourceOf(item) : null;
+      // Says who made decisions that are already in the file, and which of them lost the note for MDM, as a review
+      // report has it. Changes no decision and is no step of Undo. A note set here by hand stays as it is.
+      // entryOf(item) returns {source: {from, byScore} or null, noteOff} or null. Returns how many pairs it used, and how many notes.
+      relabel(entryOf) {
+        let used = 0, notes = 0;
+        const mark = (item, marks) => {
+          const entry = marks.decision && marks.from === "file" ? entryOf(item) : null, source = entry && entry.source;
+          const off = Boolean(entry && entry.noteOff && item.joint && marks.decision === "no" && !marks.noteBy);
           if (source) Object.assign(marks, source, { fromReport: true });
-          return Boolean(source);
+          if (off) Object.assign(marks, { noteOff: true, noteBy: "report" });
+          return { any: Boolean(source) || off, off };
         };
-        for (const item of items) if (name(item, item)) named += 1;
-        for (const step of history) for (const { item, was } of step.before) name(item, was);
-        return named;
+        for (const item of items) { const { any, off } = mark(item, item); used += any; notes += off; }
+        for (const step of history) for (const { item, was } of step.before) mark(item, was);
+        return { used, notes };
       },
       unlabel() {
-        const clear = (marks) => { if (marks.fromReport) Object.assign(marks, { from: "file", byScore: false, fromReport: false }); };
+        const clear = (marks) => {
+          if (marks.fromReport) Object.assign(marks, { from: "file", byScore: false, fromReport: false });
+          if (marks.noteBy === "report") Object.assign(marks, { noteOff: false, noteBy: "" });
+        };
         items.forEach(clear);
         for (const step of history) for (const { was } of step.before) clear(was);
       },
@@ -882,6 +889,7 @@
         h("h3", {}, "Identifiers and the address"),
         h("ul", { class: "pr-rules" },
           line("Identifiers:", "PAN, Aadhaar, passport, driving licence, voter ID, real birth date, mobile, email."),
+          line("Driving licence:", "any number counts, without spaces and hyphens."),
           line("Definite match:", "a name that fits, one matching identifier and the same address suggest Yes, High."),
           line("The same address:", "the same postal code, the same city and state, or the same address line. Alone it is never enough."),
           line("Gender:", "only a conflict counts.")),
@@ -890,9 +898,12 @@
           line("Between two names:", joint.titles.concat(joint.joiners).join(", ")),
           line("Anywhere in a name:", joint.alone.join(", ")),
           line("With a name after it:", joint.relations.join(", ")),
-          line("No word between them:", "the longer name is the shorter one with more words after it, and the genders or the titles differ."),
-          line("Counts when:", `the genders differ, or a title tells the gender (${joint.male.concat(joint.female).join(", ")}). A husband or wife after ${joint.relations.join(" or ")} counts without it.`),
-          line("Suggestion:", `No, High, with the note: ${joint.note}`)),
+          h("li", {}, "One of these is enough, whatever the genders. The other name must be one of the two people."),
+          line("Without one:", "the longer name adds another given name after the surname, and the genders differ. One more surname is not enough: RAVI and RAVI SHARMA."),
+          line("Surnames known for this:", `${joint.surnames.join(", ")}, and a word that stands twice in the name`),
+          line("Never read as another person:", joint.others.join(", ")),
+          line("Suggestion:", `No, High, with the note: ${joint.note}`),
+          line("Same PAN:", "likely the primary holder's, so the suggestion stays No.")),
         h("h3", {}, "Values that only fill a field"),
         h("ul", { class: "pr-rules" }, KEY_ROLES.concat("postal", "gender", "any").map((role) => {
           const values = shapes.filter((s) => s.role === role).map((s) => s.text).concat(

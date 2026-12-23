@@ -182,16 +182,16 @@ All values are in one constants object, shown on screen as "How pairs are compar
 | Any | NA, N/A, NULL, NONE, UNKNOWN, "-", "." |
 | Name | every word is NA, UNKNOWN or TEST |
 | Birth date | 1900-01-01, 1901-01-01, 1970-01-01, 9999-12-31, however written |
-| Mobile | one digit repeated, 1234567890, 0123456789, 123456789, fewer than 10 digits |
+| Mobile | one digit repeated, 1234567890, 0123456789, 123456789, 9876543210, fewer than 10 digits |
 | Aadhaar | one digit repeated, 123456789012, or a wrong check digit (Verhoeff) |
-| PAN | all letters the same, digits 0000 |
+| PAN | ABCDE1234F, all letters the same, digits 0000 |
 | Passport, driving licence, voter ID | only zeros |
 | Email | na@, test@, noemail@, abc@abc.com, and the domains example.com, .org, .net and .in |
 | Postal code | 000000, 111111, 999999 |
 | Gender | 0, U, UNKNOWN, NA |
 
 - **Aadhaar** is shown with its last 4 digits only. "Show Aadhaar" reveals it until the file is closed; nothing about it is stored.
-- **Driving licence:** only the 15-character form (2 letters, 13 digits). Older forms are not evidence.
+- **Driving licence:** any value that is not a placeholder counts, compared without spaces and hyphens. Fields beside the number (issuer, type, dates) are not read as a licence. In a KYC column, which can hold any ID, only the 15-character form is read as a licence.
 - **Names:** `NAME_RULES`, below.
 
 ### Names, word by word
@@ -335,16 +335,18 @@ A pair is a candidate when exactly one of the two names holds a second person, a
 
 | Marker | Also needed |
 |---|---|
-| MRS, MR, AND or & between two names, or JT | Different genders, or a title that tells the gender |
-| W/O or H/O with a name after it | The other name is the husband or wife, or the genders differ. MEENA W/O RAVI and MEENA are one person. |
-| None, but the longer name is the shorter one plus more words | Different genders, or titles of both genders |
+| MRS, MR, SMT, AND or & between two names, JT, or W/O or H/O with a name after it | Nothing. The marker is enough, whatever the genders. |
+| None, but the longer name is the shorter one plus another given name | Different genders |
 
-- Without a sign of gender, a name with a joint marker is only "different name", so the suggestion is Maybe, Low.
+- **A marker is enough also beside the wife herself:** MEENA W/O RAVI and MEENA is a candidate.
+- **Another given name, without a marker:** a surname must stand between the two given names, as in RAVI SHARMA MEENA. The surnames known for this are in `JOINT_NAMES.surnames`; a word that stands twice is one too (RAVI BORKAR MEENA BORKAR). One more surname is never enough: RAVI and RAVI SHARMA, or RAVI KUMAR and RAVI KUMAR SHARMA.
+- Words that can be either (KUMAR, SINGH, DEVI, in `JOINT_NAMES.others`) are never read as another person. With a surname that is not listed, a pair without a marker is compared as usual.
 - When both names hold two people, they are compared as usual.
-- The rule also wins over a matching PAN or other ID, which can be the family's. The reason says which one is the same.
-- SMT, SHRI and MS between two names are not markers. They only tell the gender.
+- The rule also wins over a matching PAN: a joint record often carries the PAN of its primary holder. The reason says "same PAN - likely the primary holder's". For another matching ID it says which one is the same.
+- SHRI, SH and MS between two names are not markers.
 - **The note** appears on every candidate that is No, however it was decided. "Remove the note" takes it away; a new decision brings it back.
 - The filter "False positive candidates" shows these pairs. The export is in section 8.
+
 Common cases of rule 14:
 
 | Evidence | Reason starts with |
@@ -430,10 +432,10 @@ Undo restores the earlier decision with its earlier "Decided by" and time.
 
 ### Opening a review report beside the file (optional)
 The MDM file can hold only Yes, No or Maybe. After saving and opening it again, every decision reads "Already in the file", and a score rule's pairs would count for the thresholds again. Browser storage is not an option, so the review report can be opened together with the `.xls`.
-- **Only two columns are read: pair number and "Decided by".** Everything else in the report is ignored.
-- It only relabels decisions that are "Already in the file". It never sets, changes or removes a decision, and pairs that are undecided now are skipped.
-- The screen shows how many entries were used, and how many were not. "Remove these labels" takes them back, in case it was the report of another file.
-- A note that was removed is not read back: after opening the file again, the candidate has its note again.
+- **Read are the pair number, "Decided by", and which notes were removed.** A note counts as removed when the report has the pair as a joint name, decided No, with an empty Note. No decision and no text is taken from the report.
+- It only marks decisions that are "Already in the file". It never sets, changes or removes a decision, and pairs that are undecided now are skipped.
+- The screen shows how many entries were used, and how many were not. "Remove these labels" takes them back, with the notes, in case it was the report of another file.
+- A note removed or added here by hand stays as it is. A report without a Note column changes no notes.
 - Keep the report with its `.xls`. The app cannot tell when a decision was changed elsewhere after the report was made.
 - Without a report, the Thresholds tab says that the origin of N decisions is not known, so score rules cannot be left out.
 
@@ -524,7 +526,7 @@ Please import one saved file into MDM as soon as that is possible. Until then, t
 Added 2026-12-23:
 
 8. Maybe has its own shade, apart from the evidence colours.
-9. A review report can be opened beside the `.xls`; only pair number and "Decided by" are read.
+9. A review report can be opened beside the `.xls`; only pair number, "Decided by" and the removed notes (24) are read.
 10. Working files hold only the reviewer's pairs and need not be MDM files. Merge writes into the original.
 11. The name word lists in section 4.
 12. Suggestions follow the SOP exactly: Yes only in the ways of section 5. Name and email only is Maybe.
@@ -541,6 +543,9 @@ From the MDM reviewer and the SOP owner, 2026-12-23:
 20. Placeholders in every field are named lists and never count as a match.
 21. Joint and spouse names give No, High, with the note "Apply False Positive Filter in MDM". This replaces the first idea, Maybe, Low.
 22. The note is in the review report and in the export for the MDM team. The reviewer can remove it.
+23. A joint or spouse name stays No, High with the same PAN, which is likely the primary holder's. A marker is enough on its own. Without one, the longer name must add another given name, and the genders must differ.
+24. A review report opened beside the file also brings back which notes were removed.
+25. Any driving licence value counts, unless it is a placeholder. ABCDE1234F and 9876543210 are placeholders.
 
 ## 13. Borrowed ideas
 Added 2026-12-22, after trying another tool for reviewing pairs with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.

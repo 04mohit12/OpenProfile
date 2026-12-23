@@ -124,8 +124,10 @@
     }
     // MDM matched one person with a couple. It has number 16, but comes before rule 2: no matching ID outweighs it.
     if (joint) {
+      // A joint record often carries the PAN of its primary holder, so the same PAN does not make them one person.
       const although = id || contact || (sameDob ? "birth date" : "");
-      return say(16, "no", "high", SOP.joint, "one name may hold a second person", although && `although the ${although} is the same`, gender === "conflict" && "different gender",
+      return say(16, "no", "high", SOP.joint, "one name may hold a second person",
+        pan === "match" ? "same PAN - likely the primary holder's" : although && `although the ${although} is the same`, gender === "conflict" && "different gender",
         pan === "conflict" && "different valid PANs", dob === "conflict" && "different birth dates", ...differ, rules.JOINT_NAMES.note);
     }
     if (pan === "conflict") {

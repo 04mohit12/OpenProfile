@@ -18,8 +18,9 @@
     dob: ["1900-01-01", "1901-01-01", "1970-01-01", "9999-12-31"],         // however the date is written
     postal: ["000000", "999999", "111111"],
     gender: ["0", "U", "UNKNOWN", "NA"],
-    phone: ["0000000000", "9999999999", "1234567890", "0123456789", "123456789"],
+    phone: ["0000000000", "9999999999", "1234567890", "0123456789", "123456789", "9876543210"],
     aadhaar: ["123456789012"],
+    pan: ["ABCDE1234F"],                                                    // the example on every form
     email: ["ABC@ABC.COM"],
     any: ["NA", "N/A", "NULL", "NONE", "UNKNOWN", "-", "."]
   };
@@ -33,7 +34,7 @@
     { role: "pan", text: "all letters the same", test: /^([A-Z])\1{4}[0-9]{4}\1$/ },
     { role: "pan", text: "digits 0000", test: /^[A-Z]{5}0000[A-Z]$/ },
     { role: "passport", text: "only zeros", test: /^[A-Z]0{7}$/ },
-    { role: "licence", text: "only zeros", test: /^[A-Z]{2}0{13}$/ },
+    { role: "licence", text: "only zeros", test: /^[A-Z]{0,2}0+$/ },
     { role: "voter", text: "only zeros", test: /^[A-Z]{3}0{7}$/ }
   ];
 
@@ -54,12 +55,21 @@
 
   // Joint and spouse names: one name that may hold a second person. MDM matches such pairs by mistake.
   const JOINT_NAMES = {
-    titles: ["MRS", "MR"],                                              // between two names
+    titles: ["MRS", "MR", "SMT"],                                       // between two names
     relations: ["W/O", "H/O"],                                          // the text after them is the husband or the wife
     joiners: ["AND", "&"],                                              // between two names
     alone: ["JT"],                                                      // joint, anywhere in a name
-    male: ["MR", "SHRI", "SH"],                                         // titles that tell the gender
-    female: ["MRS", "MS", "SMT", "KUMARI"],                             // KUMARI only at the front of a name
+    // Without such a word, a second given name must follow a surname: RAVI SHARMA MEENA. These are the surnames known
+    // for that; a word that stands twice in the name is one too. The words in others can be either, so they are neither.
+    surnames: [
+      "AGARWAL", "AGGARWAL", "AHMED", "ANSARI", "ARORA", "BANERJEE", "BHAT", "BHATIA", "BHATT", "BOSE", "BUTT", "CHATTERJEE", "CHAUDHARY", "CHAUHAN",
+      "CHOPRA", "CHOUDHARY", "CHOWDHURY", "DAR", "DAS", "DESAI", "DESHMUKH", "DESHPANDE", "DEY", "DUBEY", "FERNANDES", "GANDHI", "GARG", "GHOSH",
+      "GOEL", "GOYAL", "GUPTA", "IYENGAR", "IYER", "JADHAV", "JAIN", "JHA", "JOSHI", "KAPOOR", "KAUL", "KHAN", "KHANNA", "KULKARNI", "LONE",
+      "MALHOTRA", "MALIK", "MEHTA", "MENON", "MISHRA", "MUKHERJEE", "NAIDU", "NAIR", "PANDEY", "PATEL", "PATIL", "PAWAR", "PILLAI", "QURESHI",
+      "RAO", "RATHORE", "REDDY", "SAXENA", "SEN", "SETHI", "SHAH", "SHAIKH", "SHARMA", "SHINDE", "SHUKLA", "SIDDIQUI", "SINHA", "SRIVASTAVA",
+      "TIWARI", "TRIVEDI", "TRIPATHI", "VARMA", "VERMA", "WANI", "YADAV"
+    ],
+    others: ["BAI", "BANO", "BEGUM", "BEN", "BHAI", "BIBI", "CHAND", "DEVI", "KAUR", "KHATUN", "KR", "KUMAR", "KUMARI", "LAL", "NATH", "PRASAD", "RAM", "SINGH"],
     note: "Apply False Positive Filter in MDM"                          // for the review report and the export
   };
   // Name columns about another person: they say nothing about the member.
@@ -67,6 +77,8 @@
 
   // What a column holds, from its SEGMENT|field name. The first match counts.
   const ROLE_WORDS = [
+    // Any text counts as a driving licence, so the other fields beside the number must not be read as one.
+    ["other", /(DRIVING|LICEN[CS]E|(^|[^A-Z])DL).*\|.*(ISSU|EXP|TYPE|DATE|VALID|STATUS|COUNTRY|CLASS|CATEG|AUTHORITY)/],
     ["place", /CITY|DISTRICT|STATE/], ["name", /NAME/], ["pan", /\bPAN\b|PANNO/], ["passport", /PASSPORT/],
     ["aadhaar", /AA?DHAA?R|(^|[^A-Z])UID(AI)?([^A-Z]|NO|NUM|$)/], ["licence", /DRIVING|LICEN[CS]E|(^|[^A-Z])DL([^A-Z]|NO|NUM|$)/],
     ["voter", /VOTER|(^|[^A-Z])EPIC/],
@@ -77,7 +89,7 @@
   const VALID = {
     pan: /^[A-Z]{5}[0-9]{4}[A-Z]$/, passport: /^[A-Z][0-9]{7}$/, phone: /^[6-9][0-9]{9}$/,
     aadhaar: /^[2-9][0-9]{11}$/,         // and the check digit, see isAadhaar
-    licence: /^[A-Z]{2}[0-9]{13}$/, voter: /^[A-Z]{3}[0-9]{7}$/,
+    licence: /^[A-Z0-9]+$/, voter: /^[A-Z]{3}[0-9]{7}$/,
     email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/
   };
   // The numbers given to one person. Two different valid ones are a conflict.
@@ -129,8 +141,9 @@
   }
   const isValidId = (role, number) => (role === "aadhaar" ? isAadhaar(number) : VALID[role].test(number));
 
-  // What a KYC column holds, from the shape of one value, or "".
-  const kindOfId = (value) => Object.keys(ID_WORD).find((role) => (role === "aadhaar" ? /^[0-9]{12}$/ : VALID[role]).test(idText(clean(value)))) || "";
+  // What a KYC column holds, from the shape of one value, or "". Here a licence needs its usual form: any other text could be anything.
+  const KYC_SHAPES = { ...VALID, aadhaar: /^[0-9]{12}$/, licence: /^[A-Z]{2}[0-9]{13}$/ };
+  const kindOfId = (value) => Object.keys(ID_WORD).find((role) => KYC_SHAPES[role].test(idText(clean(value)))) || "";
 
   // An Aadhaar number is shown with its last four digits only. The length stays the same.
   function masked(role, value) {
@@ -164,7 +177,7 @@
       const words = wordsOf(text);
       if (words.length && words.every((w) => PLACEHOLDERS.name.includes(w))) return true;
     }
-    return (PLACEHOLDERS[role] || []).includes(v) || PLACEHOLDERS.any.includes(text) ||
+    return (PLACEHOLDERS[role] || []).includes(v) || PLACEHOLDERS.any.includes(text) || PLACEHOLDERS.any.includes(v) ||
       PLACEHOLDER_SHAPES.some((shape) => shape.role === role && shape.test.test(v));
   }
 
@@ -326,29 +339,30 @@
     if (found.joint) return "joint";
     // The second person stands on the other side of the marker. In SHARMA MR RAVI there is none beside RAVI SHARMA.
     const align = alignNames(people, words).slice(0, people.length);
-    const extra = (from, to) => align.slice(from, to).some((g, i) => people[from + i].length > 1 && ["only", "different"].includes(g[2]));
+    const extra = (from, to) => align.slice(from, to).some((g) => ["only", "different"].includes(g[2]));
     const named = (from, to) => people.slice(from, to).some((p) => wordFits(p, words[0]));
     return splits.some((n) => (named(0, n) && extra(n, people.length)) || (named(n, people.length) && extra(0, n))) ? "joint" : "";
   }
 
-  // The shorter name, with one or more extra words after it: RAVI SHARMA and RAVI SHARMA MEENA.
-  function longerByNames(x, y) {
-    if (secondPerson(x) && secondPerson(y)) return false;
-    const [a, b] = [x, y].map((name) => coreWords(nameParts(name).words)).sort((p, q) => p.length - q.length);
-    return a.length > 0 && a.every((w, i) => w === b[i] || inOneRow(NAME_RULES.variants, w, b[i])) && b.slice(a.length).some((w) => w.length > 1);
+  // The longer name is the shorter one and another given name: RAVI SHARMA and RAVI SHARMA MEENA.
+  // One more surname (RAVI and RAVI SHARMA) or a middle name is not enough: a surname must stand between the two given names.
+  function addsGivenName(x, y) {
+    if (secondPerson(x) || secondPerson(y)) return false;
+    const [short, long] = [x, y].map((name) => coreWords(nameParts(name).words)).sort((p, q) => p.length - q.length);
+    const extra = long.length - short.length;
+    if (!short.length || !extra) return false;
+    const fitsAt = (from) => short.every((w, i) => w === long[from + i] || inOneRow(NAME_RULES.variants, w, long[from + i]));
+    const twice = (w) => long.indexOf(w) !== long.lastIndexOf(w), isSurname = (w) => JOINT_NAMES.surnames.includes(w) || twice(w);
+    const isGiven = (w) => w.length > 1 && !isSurname(w) && !JOINT_NAMES.others.includes(w);
+    return long.some((surname, at) => at > 0 && isSurname(surname) && long.slice(at + 1).some(isGiven) && (
+      (fitsAt(0) && long.slice(Math.max(at + 1, short.length)).some(isGiven))                      // the other name is the first of the two
+      || (fitsAt(extra) && at < extra && long.slice(0, at).some(isGiven))));                       // or the second
   }
 
   const sexOf = (value) => (/^M(ALE)?$/.test(clean(value)) ? "male" : /^F(EMALE)?$/.test(clean(value)) ? "female" : "");
-  const sexesOfTitles = (name) => ["male", "female"].filter((sex) => wordsOf(splitRelation(clean(name)).own)
-    .some((w, i, all) => JOINT_NAMES[sex].includes(w) && !(optionalWord(w) && (i > 0 || all.length === 1))));
 
-  // A false positive candidate for MDM. sexes: the readable genders of both members; differ: whether they are different.
-  function isJointPair(x, y, sexes, differ) {
-    const kind = holdsSecond(x, y), titles = [x, y].flatMap(sexesOfTitles), both = new Set(sexes.concat(titles)).size > 1;
-    if (kind === "spouse") return true;
-    if (kind === "same") return differ;
-    return kind === "joint" ? differ || both || titles.length > 0 : (differ || both) && longerByNames(x, y);
-  }
+  // A false positive candidate for MDM. A marker is enough; without one the genders must differ too.
+  const isJointPair = (x, y, gendersDiffer) => Boolean(holdsSecond(x, y)) || (gendersDiffer && addsGivenName(x, y));
 
   // The name of a person can fill several columns. They are read as one name, first name first.
   // picked: the columns used (or undefined) for the first, middle and last name; names: the name of each member.
@@ -471,9 +485,7 @@
   function markJoint(columns, members, results) {
     const { picked, names } = personNames(columns, members), used = picked.filter((i) => i !== undefined);
     if (!names[0] || !names[1]) return;
-    const genders = results.map((r, i) => i).filter((i) => results[i].role === "gender" && !RELATIVE.test(columns[i]));
-    const sexes = genders.flatMap((i) => members.map((member) => sexOf(member.values[i]))).filter(Boolean);
-    if (!isJointPair(...names, sexes, genders.some((i) => results[i].state === "conflict"))) return;
+    if (!isJointPair(...names, results.some((r, i) => r.role === "gender" && r.state === "conflict" && !RELATIVE.test(columns[i])))) return;
     const differing = used.filter((i) => !["exact", "none"].includes(results[i].state));
     for (const i of differing.length ? differing : used.slice(0, 1)) Object.assign(results[i], { joint: true, state: "conflict", note: "possible joint or spouse name" });
   }

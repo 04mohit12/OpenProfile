@@ -171,7 +171,7 @@ def beside(lines, script, header=REPORT, name="r.csv"):
 
 
 @needs_node
-def test_only_the_pair_number_and_decided_by_are_read():
+def test_the_decisions_of_a_report_are_not_read():
     got = beside(["Person,No,1", "Accepted suggestion,No,2", "Bulk rule,Yes,3", "Bulk rule with score,Yes,4", "Already in the file,Yes,5",
                   "Person,Yes,100", "Person,Yes,999", "Somebody,Yes,6"],
                  """const at = counts(); const labels = [1, 2, 3, 4, 5, 6, 100].map(by); return [note1, labels, at, saveState(), JSON.stringify(decisionsIn(first)) === JSON.stringify(decisionsIn(file.data))];"""
@@ -179,6 +179,63 @@ def test_only_the_pair_number_and_decided_by_are_read():
     assert "4 entries used, 4 not used" in got[0]
     assert got[1] == ["A person", "Accepted suggestion", "A rule", "A rule", "Already in the file", "Already in the file", ""]
     assert "40 of 120" in got[2] and got[3] == "No unsaved changes" and got[4] is True
+
+
+# Every pair is No in the file. Joint names: 1, 3 and 4.
+ALL_NO = NOTED.replace("open: couples", 'open: () => ({ ...couples(), pairs: couples().pairs.map((p) => ({ ...p, decision: "no" })) })') + """
+const beside = async (name, data) => { openTab("suggestions"); const input = one(all((n) => n.reviewKey === "report-open")); input.files = [fileOf(name, data)];
+  fire(input, "change"); await until(() => !css("pr-report-busy").length); return css("pr-report-note")[0].textContent; };
+const text8 = (s) => new TextEncoder().encode(s), asBytes = (d) => (typeof d === "string" ? text8(d) : d);
+const next = () => { openTab("review"); click(one(all((n) => n.reviewKey === "next"))); };
+const again = async () => { click(button("Close file")); const ask = all((n) => n.tagName === "BUTTON", dialogBox()).filter((n) => /Close without/.test(n.textContent)); if (ask.length && dialogBox().open) click(ask[0]); await app.openFile(fileOf()); };
+const notes = () => { const lines = report().split(/\\r?\\n/); return [1, 2, 3, 4].map((n) => (/,"?Apply False Positive Filter in MDM"?$/.test(lines[n]) ? "note" : "")); };
+"""
+REPORT_WITH_NOTES = "Pair number,Reasons,Final decision,Decided by,Note\r\n"
+
+
+@needs_node
+@pytest.mark.parametrize("kind", ["CSV", "Excel"])
+def test_a_report_brings_a_removed_note_back_as_removed(kind):
+    got = page(ALL_NO + """const out = [await notes()]; openTab("review"); click(noteButton()); out.push(await notes());
+        openTab("suggestions"); click(button("Review report")); click(button("Export KIND", dialogBox())); const made = last();
+        await again(); out.push(await notes()); out.push(await beside(made[0], asBytes(made[1]))); out.push(await notes());
+        openTab("review"); out.push(noteLine(), candidates("CSV")[1].split("\\n").length);
+        openTab("suggestions"); click(button("Remove these labels")); out.push(await notes()); return out;""".replace("KIND", kind))
+    every, less = ["note", "", "note", "note"], ["", "", "note", "note"]
+    assert got[0] == every and got[1] == less and got[2] == every, "a new file starts with every note"
+    assert "1 entry used, 3 not used" in got[3] and "The note for MDM is off on 1 pair, as in the report." in got[3] and "No decision changed." in got[3]
+    assert got[4] == less and "was removed" in got[5] and got[7] == every
+
+
+@needs_node
+@pytest.mark.parametrize("row,removed", [
+    ('1,"SOP No: joint or spouse name; %s",No,Person,' % MDM_NOTE, True),
+    ('1,"SOP No: joint or spouse name; %s",No,Already in the file,' % MDM_NOTE, True),
+    ('1,"SOP No: joint or spouse name; %s",No,Person,%s' % (MDM_NOTE, MDM_NOTE), False),
+    ('1,"SOP No: joint or spouse name; %s",Maybe,Person,' % MDM_NOTE, False),         # only a No has a note
+    ("1,SOP Maybe: partial match without a PAN or passport,No,Person,", False),        # no candidate when the report was made
+    ('2,"SOP No: joint or spouse name; %s",No,Person,' % MDM_NOTE, False),             # pair 2 is not a joint name
+])
+def test_a_note_is_off_only_where_the_reviewer_removed_it(row, removed):
+    got = page(ALL_NO + f"""await beside("r.csv", text8({json.dumps(REPORT_WITH_NOTES + row)})); return await notes();""")
+    assert got == ["" if removed else "note", "", "note", "note"]
+
+
+@needs_node
+def test_a_report_without_the_note_column_leaves_the_notes():
+    old = "Pair number,Reasons,Final decision,Decided by\r\n" + f'1,"x; {MDM_NOTE}",No,Person\r\n'
+    assert page(ALL_NO + f"""await beside("r.csv", text8({json.dumps(old)})); return await notes();""") == ["note", "", "note", "note"]
+
+
+@needs_node
+def test_a_note_of_a_decision_made_here_is_not_touched_and_one_added_again_stays():
+    row = f'1,"x; {MDM_NOTE}",No,Person,'
+    got = page(ALL_NO + f"""const data = text8({json.dumps(REPORT_WITH_NOTES + row)}); openTab("review"); press("y"); back(); press("n");
+        const said = await beside("r.csv", data), out = [said, await notes()];                  // decided here
+        openTab("review"); back(); press("z", {{ ctrlKey: true }}); press("z", {{ ctrlKey: true }}); out.push(await notes());        // Undo: the No of the file, as the report says
+        openTab("review"); click(noteButton()); out.push(await notes()); openTab("suggestions"); click(button("Remove these labels")); out.push(await notes()); return out;""")
+    every, less = ["note", "", "note", "note"], ["", "", "note", "note"]
+    assert "0 entries used, 1 not used" in got[0] and got[1:] == [every, less, every, every]
 
 
 @needs_node

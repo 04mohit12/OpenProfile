@@ -43,7 +43,8 @@
     return [header(CANDIDATE_HEADERS), ...candidates(items).map(({ pair }) => [pair.number, ...pair.members.map((m) => (m.memrecno == null ? "" : m.memrecno)), note])];
   }
 
-  // ---- reading a report. Only the columns "Pair number" and "Decided by" are used.
+  // ---- reading a report. Used are "Pair number" and "Decided by", and for a removed note
+  // "Reasons", "Final decision" and "Note". A decision or a text is never taken from it.
 
   function csvRows(text, separator) {
     const out = [];
@@ -118,17 +119,20 @@
   }
 
   const same = (a, b) => String(a === undefined ? "" : a).trim().toLowerCase() === b.toLowerCase();
-  // Returns Map(pair number -> the text of "Decided by"), or null when the table is not a review report.
+  // Returns Map(pair number -> {by: the text of "Decided by", reasons}), or null when the table is not a review report.
+  // reasons: only for a No with an empty "Note"; a joint name among them lost its note.
   function entriesOf(table) {
     const top = table.findIndex((row) => row.some((c) => same(c, HEADERS[0])) && row.some((c) => same(c, HEADERS[6])));
     if (top < 0) return null;
-    const number = table[top].findIndex((c) => same(c, HEADERS[0])), by = table[top].findIndex((c) => same(c, HEADERS[6]));
+    const [number, reasons, final, by, note] = [0, 4, 5, 6, 10].map((n) => table[top].findIndex((c) => same(c, HEADERS[n])));
+    const cell = (row, at) => String(row[at] === undefined ? "" : row[at]).trim();
     const entries = new Map();
     for (const row of table.slice(top + 1)) {
-      const pair = String(row[number] === undefined ? "" : row[number]).trim(), label = String(row[by] === undefined ? "" : row[by]).trim();
+      const pair = cell(row, number), label = cell(row, by), before = entries.get(pair);
       if (!pair || !label) continue;              // an undecided pair has no "Decided by"
-      // A pair listed twice with two answers has no known origin.
-      entries.set(pair, entries.has(pair) && !same(entries.get(pair), label) ? "?" : label);
+      const without = [reasons, final, note].every((at) => at >= 0) && same(cell(row, final), WORD.no) && !cell(row, note) ? cell(row, reasons) : "";
+      // A pair listed twice with two answers has no known origin, and keeps its note.
+      entries.set(pair, { by: before && !same(before.by, label) ? "?" : label, reasons: before && !before.reasons ? "" : without });
     }
     return entries;
   }
@@ -200,10 +204,16 @@
       if (!entries) note = `${file.name} is not a review report. Nothing changed.`;
       else {
         session.unlabel();
-        used = session.relabel((item) => (entries.has(item.number) ? sourceNamed(entries.get(item.number)) : null));
+        const marked = session.relabel((item) => {
+          const entry = entries.get(item.number);
+          // The report itself must call the pair a joint name. Else it never had a note to remove.
+          return entry ? { source: sourceNamed(entry.by), noteOff: entry.reasons.includes(kit.rules.JOINT_NAMES.note) } : null;
+        });
+        used = marked.used;
         const rest = entries.size - used;
         note = `${file.name}: ${count(used)} ${used === 1 ? "entry" : "entries"} used, ${count(rest)} not used.`
           + (rest ? " An entry is not used when the pair has no decision now, was decided here since the file was opened, or its origin is not known." : "")
+          + (marked.notes ? ` The note for MDM is off on ${plural(marked.notes, "pair")}, as in the report.` : "")
           + " No decision changed.";
       }
       kit.say(note);
@@ -219,12 +229,13 @@
       h("p", {}, "Pair numbers, suggestions, decisions and who decided, as a separate file. The .xls never gets extra columns."),
       h("div", { class: "pr-rule-actions" }, button("report-export", "Review report", dialog),
         button("joint-export", "False positive candidates", candidatesDialog, { disabled: !candidates(kit.session().items).length })),
-      h("p", {}, "Opened a file that was reviewed before? Open its review report beside it, to see who decided what. It changes no decision. Use the report of this file: the app cannot tell when it belongs to another one."),
+      h("p", {}, "Opened a file that was reviewed before? Open its review report beside it, to see who decided what and which notes for MDM were removed. It changes no decision. Use the report of this file: the app cannot tell when it belongs to another one."),
       h("label", { class: "pr-report-file" }, "Open a review report (.xlsx or .csv)",
         h("input", { type: "file", accept: ".xlsx,.csv", key: "report-open", disabled: busy, on: { change: (event) => open(event.target.files[0]) } })),
       busy && h("p", { class: "pr-report-busy" }, "Reading the report"),
       note && h("p", { class: "pr-report-note" }, note),
-      used > 0 && h("div", { class: "pr-rule-actions" }, button("report-forget", "Remove these labels", forget)));
+      // Undo can bring back a decision of the file with its label, also when no entry was used at first.
+      (used > 0 || kit.session().items.some((item) => item.fromReport || item.noteBy === "report")) && h("div", { class: "pr-rule-actions" }, button("report-forget", "Remove these labels", forget)));
 
     return { box, dialog, reset };
   }
