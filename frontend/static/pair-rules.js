@@ -322,6 +322,7 @@
   }
 
   // Whether exactly one of two names holds a second person beside the person of the other name: "spouse", "joint" or "".
+  // "same": the other name is the one before the W/O or H/O, so both can be one person.
   // The other name must name one of the two: a shared surname alone is not enough.
   function holdsSecond(x, y) {
     const [a, b] = [secondPerson(x), secondPerson(y)];
@@ -361,8 +362,9 @@
 
   const sexOf = (value) => (/^M(ALE)?$/.test(clean(value)) ? "male" : /^F(EMALE)?$/.test(clean(value)) ? "female" : "");
 
-  // A false positive candidate for MDM. A marker is enough; without one the genders must differ too.
-  const isJointPair = (x, y, gendersDiffer) => Boolean(holdsSecond(x, y)) || (gendersDiffer && addsGivenName(x, y));
+  // A false positive candidate for MDM. A marker is enough. Without one, and for MEENA W/O RAVI beside MEENA, the genders must differ too.
+  const isJointPair = (x, y, gendersDiffer) => ["spouse", "joint"].includes(holdsSecond(x, y))
+    || (gendersDiffer && (holdsSecond(x, y) === "same" || addsGivenName(x, y)));
 
   // The name of a person can fill several columns. They are read as one name, first name first.
   // picked: the columns used (or undefined) for the first, middle and last name; names: the name of each member.

@@ -55,6 +55,7 @@ LAST_NAME = ["RAVI SHARMA", "RAVI PATEL"]
 HUF = ["RAVI SHARMA HUF", "RAVI SHARMA"]
 JOINT = ["RAVI SHARMA MRS MEENA SHARMA", "RAVI SHARMA"]
 WIFE = ["MEENA SHARMA W/O RAVI SHARMA", "RAVI SHARMA"]
+HERSELF = ["MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA"]
 EXTRA = ["RAVI SHARMA", "RAVI SHARMA MEENA"]
 BOTH = ["RAVI AND MEENA SHARMA", "RAVI SHARMA"]
 MDM_NOTE = "Apply False Positive Filter in MDM"
@@ -98,7 +99,9 @@ RULES = [
     (16, dict(name=EXTRA, gender=TWO_GENDERS, pan=SAME_PAN), "no", "high", NO_JOINT, ["same PAN - likely the primary holder's", "different gender", MDM_NOTE]),
     (16, dict(name=JOINT, pan=SAME_PAN, phone=SAME_PHONE, dob=SAME_DOB, city=SAME_CITY, zip=SAME_ZIP), "no", "high", NO_JOINT, ["same PAN - likely the primary holder's", MDM_NOTE]),
     (16, dict(name=BOTH), "no", "high", NO_JOINT, ["one name may hold a second person", MDM_NOTE]),
-    (16, dict(name=["MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA"], gender=["F", "F"], pan=SAME_PAN), "no", "high", NO_JOINT, ["same PAN - likely the primary holder's", MDM_NOTE]),
+    (16, dict(name=HERSELF, gender=["F", "M"], pan=SAME_PAN), "no", "high", NO_JOINT, ["same PAN - likely the primary holder's", "different gender", MDM_NOTE]),
+    (9, dict(name=HERSELF, gender=["F", "F"], pan=SAME_PAN), "yes", "high", YES_ID, ["same PAN"]),
+    (15, dict(name=HERSELF, phone=SAME_PHONE, zip=SAME_ZIP), "yes", "high", YES_ADDRESS, ["same mobile"]),
     (16, dict(name=JOINT, pan=TWO_PANS), "no", "high", NO_JOINT, ["different valid PANs", MDM_NOTE]),
     (16, dict(name=JOINT, dob=TWO_DOBS), "no", "high", NO_JOINT, ["different birth dates", MDM_NOTE]),
     (16, dict(name=BOTH, gender=TWO_GENDERS, dob=SAME_DOB, email=SAME_EMAIL), "no", "high", NO_JOINT, ["although the email is the same", MDM_NOTE]),

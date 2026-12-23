@@ -336,9 +336,10 @@ A pair is a candidate when exactly one of the two names holds a second person, a
 | Marker | Also needed |
 |---|---|
 | MRS, MR, SMT, AND or & between two names, JT, or W/O or H/O with a name after it | Nothing. The marker is enough, whatever the genders. |
+| W/O or H/O, and the other name is the one before it | Different genders |
 | None, but the longer name is the shorter one plus another given name | Different genders |
 
-- **A marker is enough also beside the wife herself:** MEENA W/O RAVI and MEENA is a candidate.
+- **The wife or husband alone is one person:** MEENA W/O RAVI and MEENA is compared as the same name, and is a candidate only when the genders differ. MEENA W/O RAVI and RAVI is always a candidate.
 - **Another given name, without a marker:** a surname must stand between the two given names, as in RAVI SHARMA MEENA. The surnames known for this are in `JOINT_NAMES.surnames`; a word that stands twice is one too (RAVI BORKAR MEENA BORKAR). One more surname is never enough: RAVI and RAVI SHARMA, or RAVI KUMAR and RAVI KUMAR SHARMA.
 - Words that can be either (KUMAR, SINGH, DEVI, in `JOINT_NAMES.others`) are never read as another person. With a surname that is not listed, a pair without a marker is compared as usual.
 - When both names hold two people, they are compared as usual.
@@ -543,7 +544,7 @@ From the MDM reviewer and the SOP owner, 2026-12-23:
 20. Placeholders in every field are named lists and never count as a match.
 21. Joint and spouse names give No, High, with the note "Apply False Positive Filter in MDM". This replaces the first idea, Maybe, Low.
 22. The note is in the review report and in the export for the MDM team. The reviewer can remove it.
-23. A joint or spouse name stays No, High with the same PAN, which is likely the primary holder's. A marker is enough on its own. Without one, the longer name must add another given name, and the genders must differ.
+23. A joint or spouse name stays No, High with the same PAN, which is likely the primary holder's. A marker is enough on its own, but MEENA W/O RAVI beside MEENA is one person unless the genders differ. Without a marker, the longer name must add another given name, and the genders must differ.
 24. A review report opened beside the file also brings back which notes were removed.
 25. Any driving licence value counts, unless it is a placeholder. ABCDE1234F and 9876543210 are placeholders.
 

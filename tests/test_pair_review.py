@@ -665,6 +665,7 @@ def test_the_help_says_what_the_colours_and_the_suggestions_mean():
         "Gender: only a conflict counts.",
         # joint names, from the lists
         "Between two names: MRS, MR, SMT, AND, &", "Anywhere in a name: JT", "With a name after it: W/O, H/O",
+        "The wife or husband alone: MEENA W/O RAVI beside MEENA is one person, unless the genders differ.",
         "One of these is enough, whatever the genders. The other name must be one of the two people.",
         "Without one: the longer name adds another given name after the surname, and the genders differ. One more surname is not enough: RAVI and RAVI SHARMA.",
         "Surnames known for this: AGARWAL, ", "Never read as another person: BAI, ",

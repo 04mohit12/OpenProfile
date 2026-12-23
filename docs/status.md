@@ -19,8 +19,8 @@ Design and decisions: `docs/design-pair-review.md`. Not merged into `feature/adv
   - `70d2c8d` Compatible name, one matching identifier and the address: Yes, High.
   - `8ba0140` Joint and spouse names: No, High, note "Apply False Positive Filter in MDM", with a filter, an export and the Note column.
   - Colours and "How pairs are compared" match these rules.
-  - Second round: a marker in a name is enough for joint; without one, another given name and different genders. Same PAN stays No, High. Any driving licence value counts. ABCDE1234F and 9876543210 are placeholders. A review report also brings removed notes back.
-- **Tests:** 3164 passed, 24 skipped.
+  - Second round: a marker in a name is enough for joint, except MEENA W/O RAVI beside MEENA (one person, unless the genders differ); without one, another given name and different genders. Same PAN stays No, High. Any driving licence value counts. ABCDE1234F and 9876543210 are placeholders. A review report also brings removed notes back.
+- **Tests:** 3166 passed, 24 skipped.
 - **Open:** import of a saved file into MDM is not proven; test on a second Render service; step 8 waits for that test.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 

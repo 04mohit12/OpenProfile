@@ -899,6 +899,7 @@
           line("Anywhere in a name:", joint.alone.join(", ")),
           line("With a name after it:", joint.relations.join(", ")),
           h("li", {}, "One of these is enough, whatever the genders. The other name must be one of the two people."),
+          line("The wife or husband alone:", "MEENA W/O RAVI beside MEENA is one person, unless the genders differ."),
           line("Without one:", "the longer name adds another given name after the surname, and the genders differ. One more surname is not enough: RAVI and RAVI SHARMA."),
           line("Surnames known for this:", `${joint.surnames.join(", ")}, and a word that stands twice in the name`),
           line("Never read as another person:", joint.others.join(", ")),

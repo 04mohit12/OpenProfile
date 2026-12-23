@@ -539,8 +539,14 @@ JOINT_PAIRS = [
     ("MEENA SHARMA W/O RAVI SHARMA", "RAVI SHARMA", "", "", True),
     ("MEENA W / O RAVI SHARMA", "RAVI SHARMA", "F", "M", True),
     ("RAVI SHARMA H/O MEENA SHARMA", "MEENA SHARMA", "", "", True),
-    ("MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA", "F", "F", True),            # also beside the wife herself
-    ("RAVI H/O MEENA", "RAVI", "", "", True),
+    ("MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA", "F", "F", False),           # the wife herself is one person
+    ("MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA", "", "", False),
+    ("MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA", "F", "", False),
+    ("MEENA W/O RAVI", "MEENA SHARMA", "F", "F", False),
+    ("RAVI H/O MEENA", "RAVI", "", "", False),
+    ("RAVI H/O MEENA", "RAVI", "M", "M", False),
+    ("MEENA SHARMA W/O RAVI SHARMA", "MEENA SHARMA", "F", "M", True),            # but not when the genders differ
+    ("MEENA SHARMA W/O RAVI SHARMA", "RAVI SHARMA", "F", "F", True),             # beside the husband, whatever the genders
     ("RAVI SHARMA JT", "RAVI SHARMA", "", "", True),
     # no marker: another given name after the surname, and different genders
     ("RAVI SHARMA MEENA", "RAVI SHARMA", "F", "M", True),
