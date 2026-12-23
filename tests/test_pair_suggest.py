@@ -42,7 +42,7 @@ TWO_VOTERS = ["ABX1234567", "ZRT7654321"]
 SAME_DOB = ["1984-05-12", "1984-05-12"]
 TWO_DOBS = ["1984-05-12", "1991-11-30"]
 SAME_PHONE = ["9812345670", "+91 98123 45670"]
-SAME_EMAIL = ["ravi.k@example.com", "ravi.k@example.com"]
+SAME_EMAIL = ["ravi.k@post.invalid", "ravi.k@post.invalid"]
 TWO_GENDERS = ["M", "F"]
 NAME = ["RAVI KUMAR SHARMA", "RAVI KUMAR SHARMA"]
 VARIANT = ["MOHD SALIM KHAN", "MOHAMMED SALIM KHAN"]
@@ -328,6 +328,24 @@ def test_placeholders_are_not_evidence_for_or_against():
     plain = judge(name=NAME)
     assert judge(name=NAME, dob=["1900-01-01", "1984-05-12"], gender=["0", "F"], phone=["0000000000", "9812345670"]) == plain
     assert judge(name=NAME, dob=FAKE_DOB, gender=["0", "0"]) == plain
+    for given in (dict(pan=["AAAAA0000A", "AAAAA0000A"]), dict(pan=["AAAAA0000A", "ABCPK1234L"]), dict(passport=["K0000000", "K0000000"]),
+                  dict(aadhaar=["1234 5678 9012", "123456789012"]), dict(dob=["01-01-1970", "1970-01-01"]), dict(phone=["8888888888", "8888888888"]),
+                  dict(phone=["98765", "98765"]), dict(email=["na@post.invalid", "na@post.invalid"]), dict(email=["ravi@example.com", "ravi@example.com"]),
+                  dict(voter=["ABX0000000", "ABX0000000"]), dict(licence=["MH0000000000000", "MH0000000000000"])):
+        assert judge(name=NAME, **given) == plain, given
+
+
+@needs_node
+def test_a_placeholder_name_is_not_a_name():
+    for name in (["TEST", "TEST"], ["NA", "NA"], ["UNKNOWN", "RAVI NAIR"], ["TEST TEST", "TEST TEST"]):
+        assert judge(name=name, pan=SAME_PAN) == judge(name=["", ""], pan=SAME_PAN), name
+    # in a file with one column for each part, a placeholder part is left out
+    got = page("""const columns = ["PERNAME|onmFirst", "PERNAME|onmLast", "PAN|idNumber"];
+        const pair = (one, two) => { const p = { members: [{ values: [...one, "ABCPK1234L"] }, { values: [...two, "ABCPK1234L"] }] };
+          return suggest.suggest(rules, columns, p); };
+        return [pair(["RAVI", "NA"], ["RAVI", "NA"]), pair(["RAVI", ""], ["RAVI", ""]), pair(["NA", "NAIR"], ["NA", "NAIR"]), pair(["", "NAIR"], ["", "NAIR"])];""")
+    assert got[0] == got[1] and got[0]["decision"] == "yes"
+    assert got[2] == got[3] and got[2]["decision"] == "maybe"
 
 
 @needs_node
@@ -345,7 +363,7 @@ const choices = {
   dob: [["", ""], ["1984-05-12", "1984-05-12"], ["1984-05-12", "1991-11-30"], ["1900-01-01", "1900-01-01"], ["1984-05-12", "1984-12-05"]],
   gender: [["", ""], ["M", "M"], ["M", "F"], ["0", "0"]],
   phone: [["", ""], ["9812345670", "919812345670"], ["9812345670", "9712345671"], ["9999999999", "9999999999"]],
-  email: [["", ""], ["RAVI.K@EXAMPLE.COM", "ravi.k@example.com"], ["NA", "NA"], ["a@b.co", "c@d.co"]],
+  email: [["", ""], ["RAVI.K@POST.INVALID", "ravi.k@post.invalid"], ["NA", "NA"], ["a@b.co", "c@d.co"]],
   name: [["", ""], ["RAVI KUMAR CODE 771", "RAVI KUMAR"], ["LAXMI IYER", "LAKSHMI IYER"], ["MOHD KHAN", "MD KHAN"], ["RAVI SHAH", "MEENA SHAH"],
     ["RAVI SHAH HUF", "RAVI SHAH"], ["R SHAH", "RAVI SHAH"], ["RAMESH SHAH", "RAJESH SHAH"], ["ANITA DEVI", "ANITA"], ["RAVI S/O MOHAN", "RAVI"],
     ["RAVI SHAH", "RAVI KUMAR SHAH"], ["RK SHAH", "RAVI KUMAR SHAH"], ["RK SHAH", "MEENA SHAH"], ["RAM SHAH", "RAVI SHAH"]]

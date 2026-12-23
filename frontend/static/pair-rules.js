@@ -12,13 +12,30 @@
   "use strict";
 
   // Values that look filled in but say nothing. Two equal placeholders are still not evidence.
+  // These lists can be edited: the help dialog shows them as they are here.
   const PLACEHOLDERS = {
-    dob: ["1900-01-01", "1901-01-01", "9999-12-31"],
+    name: ["NA", "UNKNOWN", "TEST"],                                       // when every word is one of these
+    dob: ["1900-01-01", "1901-01-01", "1970-01-01", "9999-12-31"],         // however the date is written
     postal: ["000000", "999999", "111111"],
     gender: ["0", "U", "UNKNOWN", "NA"],
-    phone: ["0000000000", "9999999999", "1234567890"],
+    phone: ["0000000000", "9999999999", "1234567890", "0123456789", "123456789"],
+    aadhaar: ["123456789012"],
+    email: ["ABC@ABC.COM"],
     any: ["NA", "N/A", "NULL", "NONE", "UNKNOWN", "-", "."]
   };
+  // An email is a placeholder by the part before the @, or by its domain.
+  const PLACEHOLDER_EMAILS = { names: ["NA", "TEST", "NOEMAIL"], domains: ["EXAMPLE.COM", "EXAMPLE.ORG", "EXAMPLE.NET", "EXAMPLE.IN"] };
+  // Placeholders with too many forms to list. Tested on the number without spaces and signs.
+  const PLACEHOLDER_SHAPES = [
+    { role: "phone", text: "one digit repeated", test: /^(\d)\1{9}$/ },
+    { role: "phone", text: "fewer than 10 digits", test: /^\d{1,9}$/ },
+    { role: "aadhaar", text: "one digit repeated", test: /^(\d)\1{11}$/ },
+    { role: "pan", text: "all letters the same", test: /^([A-Z])\1{4}[0-9]{4}\1$/ },
+    { role: "pan", text: "digits 0000", test: /^[A-Z]{5}0000[A-Z]$/ },
+    { role: "passport", text: "only zeros", test: /^[A-Z]0{7}$/ },
+    { role: "licence", text: "only zeros", test: /^[A-Z]{2}0{13}$/ },
+    { role: "voter", text: "only zeros", test: /^[A-Z]{3}0{7}$/ }
+  ];
 
   // The name word lists. Add a word or a row; nothing else has to change.
   const NAME_RULES = {
@@ -47,7 +64,8 @@
   const VALID = {
     pan: /^[A-Z]{5}[0-9]{4}[A-Z]$/, passport: /^[A-Z][0-9]{7}$/, phone: /^[6-9][0-9]{9}$/,
     aadhaar: /^[2-9][0-9]{11}$/,         // and the check digit, see isAadhaar
-    licence: /^[A-Z]{2}[0-9]{13}$/, voter: /^[A-Z]{3}[0-9]{7}$/
+    licence: /^[A-Z]{2}[0-9]{13}$/, voter: /^[A-Z]{3}[0-9]{7}$/,
+    email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/
   };
   // The numbers given to one person. Two different valid ones are a conflict.
   const ID_WORD = { pan: "PAN", aadhaar: "Aadhaar", passport: "passport", licence: "driving licence", voter: "voter ID" };
@@ -125,7 +143,16 @@
     if (role === "phone") v = lastTen(text);
     else if (role === "dob") v = isoDate(text) || text;
     else if (role === "postal" && /^\d+$/.test(text)) v = text.padStart(6, "0");      // 000000 kept as the number 0
-    return (PLACEHOLDERS[role] || []).includes(v) || PLACEHOLDERS.any.includes(text);
+    else if (ID_WORD[role]) v = idText(text);
+    else if (role === "email") {
+      const [name, domain] = text.split("@");
+      if (domain && (PLACEHOLDER_EMAILS.names.includes(name) || PLACEHOLDER_EMAILS.domains.some((d) => domain === d || domain.endsWith("." + d)))) return true;
+    } else if (role === "name") {
+      const words = wordsOf(text);
+      if (words.length && words.every((w) => PLACEHOLDERS.name.includes(w))) return true;
+    }
+    return (PLACEHOLDERS[role] || []).includes(v) || PLACEHOLDERS.any.includes(text) ||
+      PLACEHOLDER_SHAPES.some((shape) => shape.role === role && shape.test.test(v));
   }
 
   // ---------------------------------------------------------------- names
@@ -308,6 +335,7 @@
     }
     // Half of all people share a gender: only a difference says something.
     if (role === "gender") return a === b ? is("none", "the same, but not an identifier") : is("conflict");
+    if (role === "email" && !(VALID.email.test(a) && VALID.email.test(b))) return is("none", "not a valid email");
     if (a === b) return is("exact");
     if (role === "address") {
       const x = wordsOf(a), y = wordsOf(b), n = sharedWords(x, y);
@@ -396,6 +424,8 @@
     return c.shared < MARK_MIN_SHARED ? [plain(a), plain(b)] : [parts(a, c.one), parts(b, c.two)];
   }
 
+  const holdsPlaceholder = (role, value) => isPlaceholder(role, clean(value));
+
   // The same parts, with every Aadhaar number masked.
   function maskedMarks(marks, role, value) {
     const text = masked(role, value);
@@ -458,7 +488,7 @@
   }
 
   const api = {
-    PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, ROLE_WORDS, VALID, ID_WORD, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
+    PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, holdsPlaceholder, NAME_RULES, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, ROLE_WORDS, VALID, ID_WORD, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
     RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

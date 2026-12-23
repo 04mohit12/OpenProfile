@@ -844,7 +844,7 @@
     }
 
     function rulesDialog() {
-      const { NAME_RULES: names, PLACEHOLDERS: empty, SIMILAR_WORDS: similar, KNOWN_DIFFERENT_NAMES: apart, SHORT_REAL_NAMES: short, SAME_SOUND: sound } = rules;
+      const { NAME_RULES: names, PLACEHOLDERS: empty, PLACEHOLDER_EMAILS: emails, PLACEHOLDER_SHAPES: shapes, SIMILAR_WORDS: similar, KNOWN_DIFFERENT_NAMES: apart, SHORT_REAL_NAMES: short, SAME_SOUND: sound } = rules;
       const line = (word, text) => h("li", {}, h("strong", {}, word), ` ${text}`);
       const state = (name, text) => h("li", {}, evidence(name), h("span", {}, text));
       ask("How pairs are compared", [
@@ -868,8 +868,11 @@
           line("Short real names, never read as initials:", short.join(", ")),
           line("May be missing on one side:", names.optional.join(", "))),
         h("h3", {}, "Values that only fill a field"),
-        h("ul", { class: "pr-rules" }, Object.entries(empty).map(([role, values]) =>
-          line(`${role === "any" ? "Any field" : ROLE_LABEL[role] || role}:`, values.join(", "))))
+        h("ul", { class: "pr-rules" }, KEY_ROLES.concat("postal", "gender", "any").map((role) => {
+          const values = shapes.filter((s) => s.role === role).map((s) => s.text).concat(
+            role === "email" ? emails.names.map((n) => `${n}@`) : [], empty[role] || [], role === "email" ? emails.domains.map((d) => `@${d}`) : []);
+          return line(`${role === "any" ? "Any field" : ROLE_LABEL[role]}:`, values.join(", "));
+        }))
       ], [["Close"]]);
     }
 

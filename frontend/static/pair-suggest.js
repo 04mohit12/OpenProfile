@@ -6,7 +6,6 @@
   const KINDS = ["yes", "no", "maybe"], WORD = { yes: "Yes", no: "No", maybe: "Maybe" };
   const LEVELS = ["high", "medium", "low"], LEVEL_WORD = { high: "High", medium: "Medium", low: "Low" };
   const RELATIVE = /FATHER|MOTHER|SPOUSE|HUSBAND|WIFE|NOMINEE|GUARDIAN/i;
-  const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
   const ID_ROLES = ["pan", "aadhaar", "passport", "licence", "voter"];
   const IDS_WORD = { aadhaar: "Aadhaar numbers", passport: "passports", licence: "driving licences", voter: "voter IDs" };
   const SHOWN = 6, SHOW_MORE = 25;                // pairs listed per confidence
@@ -24,7 +23,8 @@
   // Without a first name on both sides nothing can be said about it.
   const namePart = (column) => (/LAST|SUR|FAMILY/i.test(column) ? 2 : /MIDDLE/i.test(column) ? 1 : 0);
   function readName(rules, columns, members, results) {
-    const text = (m, i) => String(members[m].values[i] === null || members[m].values[i] === undefined ? "" : members[m].values[i]).trim();
+    // A part such as NA or TEST is left out, like a blank one.
+    const text = (m, i) => (rules.holdsPlaceholder("name", members[m].values[i]) ? "" : String(members[m].values[i] == null ? "" : members[m].values[i]).trim());
     const own = results.map((r, i) => ({ i, role: r.role, part: namePart(columns[i]) })).filter((c) => c.role === "name" && !RELATIVE.test(columns[c.i]));
     const picked = [0, 1, 2].map((part) => {
       const list = own.filter((c) => c.part === part);
@@ -56,12 +56,11 @@
   function evidenceOf(rules, columns, pair, results) {
     const all = results || rules.comparePair(columns, pair), list = all.filter((r, i) => !RELATIVE.test(columns[i]));
     const matching = (r) => r.state === "exact" || r.state === "similar";
-    const isEmail = (r) => r.state === "exact" && pair.members.every((m) => EMAIL.test(String(m.values[all.indexOf(r)]).trim()));
     // "match", "differs" or "none". Blanks and placeholders such as 000000 are "none".
     const placeState = (found) => (found.some((r) => r.state === "exact") ? "match" : found.some((r) => r.state === "different") ? "differs" : "none");
     return {
       ids: Object.fromEntries(ID_ROLES.map((role) => [role, roleState(list, role, matching)])),
-      phone: roleState(list, "phone", matching), email: roleState(list, "email", isEmail),
+      phone: roleState(list, "phone", matching), email: roleState(list, "email", matching),
       // Day and month swapped is neither a match nor a conflict.
       dob: roleState(list, "dob", (r) => r.state === "exact" || (r.state === "similar" && !/swapped/.test(r.note))),
       // The same gender is no evidence, so this is "conflict" or "none".

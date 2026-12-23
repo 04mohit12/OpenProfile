@@ -583,7 +583,9 @@ def test_the_rule_lists_can_be_read_on_the_screen():
     assert "Initials written together: RK is read as R K when each letter fits a name of the other member, in order." in text
     for part in ["MR, MRS, MS, SMT, SHRI, SH, KUMARI, DR", "STAFF, STF, HUF, CODE", "S/O, D/O, W/O, C/O",
                  "MOHD = MD = MOHAMMAD = MOHAMMED = MUHAMMAD", "GH = GHULAM", "SK = SHAIKH = SHEIKH", "BHAT = BHATT = BUTT",
-                 "KR = KUMAR", "DEVI, KUMARI", "1900-01-01", "000000", "9999999999"]:
+                 "KR = KUMAR", "DEVI, KUMARI", "1900-01-01", "000000", "9999999999",
+                 "Name: NA, UNKNOWN, TEST", "Phone: one digit repeated, fewer than 10 digits, 0000000000", "Aadhaar: one digit repeated, 123456789012",
+                 "PAN: all letters the same, digits 0000", "Voter ID: only zeros", "Email: NA@, TEST@, NOEMAIL@, ABC@ABC.COM, @EXAMPLE.COM"]:
         assert part in text
 
 

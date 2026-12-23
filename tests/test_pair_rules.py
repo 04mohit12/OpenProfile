@@ -29,12 +29,17 @@ VARIANTS = [["MOHD", "MD", "MOHAMMAD", "MOHAMMED", "MUHAMMAD"], ["GH", "GHULAM"]
             ["BHAT", "BHATT", "BUTT"], ["KR", "KUMAR"]]
 OPTIONAL = ["DEVI", "KUMARI"]
 PLACEHOLDERS = {
-    "dob": ["1900-01-01", "1901-01-01", "9999-12-31"], "postal": ["000000", "999999", "111111"],
-    "gender": ["0", "U", "UNKNOWN", "NA"], "phone": ["0000000000", "9999999999", "1234567890"],
+    "name": ["NA", "UNKNOWN", "TEST"],
+    "dob": ["1900-01-01", "1901-01-01", "1970-01-01", "9999-12-31"], "postal": ["000000", "999999", "111111"],
+    "gender": ["0", "U", "UNKNOWN", "NA"], "phone": ["0000000000", "9999999999", "1234567890", "0123456789", "123456789"],
+    "aadhaar": ["123456789012"], "email": ["ABC@ABC.COM"],
     "any": ["NA", "N/A", "NULL", "NONE", "UNKNOWN", "-", "."],
 }
+EMAIL_NAMES = ["NA", "TEST", "NOEMAIL"]
+EMAIL_DOMAINS = ["EXAMPLE.COM", "EXAMPLE.ORG", "EXAMPLE.NET", "EXAMPLE.IN"]
 REAL = {"dob": "1988-04-12", "postal": "500001", "gender": "F", "phone": "9876543210", "name": "ASHA RAO",
-        "pan": "ABCDE1234F", "passport": "K1234567", "email": "a@example.com", "address": "12 LAKE ROAD", "place": "PUNE", "other": "X"}
+        "pan": "ABCDE1234F", "passport": "K1234567", "aadhaar": "999941057058", "licence": "MH1220110012345", "voter": "ABX1234567",
+        "email": "a@post.invalid", "address": "12 LAKE ROAD", "place": "PUNE", "other": "X"}
 
 
 def node(body: str, *args):
@@ -64,7 +69,7 @@ CASES = [
     ("phone", "9876543210", "9876543210", "exact", ""),
     ("phone", 9876543210, "9876543210", "exact", ""),
     ("postal", "500001", 500001, "exact", ""),
-    ("email", "A@example.com", "a@example.com", "exact", ""),
+    ("email", "A@post.invalid", "a@post.invalid", "exact", ""),
     ("address", "12 LAKE ROAD", "12 Lake Road", "exact", ""),
     ("other", "X", "X", "exact", ""),
     # similar
@@ -88,7 +93,7 @@ CASES = [
     ("name", "ASHA RAO", "MEENA PILLAI", "different", "different first name"),
     ("name", "ASHA RAO", "ASHA PILLAI", "different", "different name"),
     ("phone", "9876543210", "9876543211", "different", None),
-    ("email", "a@example.com", "b@example.com", "different", None),
+    ("email", "a@post.invalid", "b@post.invalid", "different", None),
     ("address", "12 LAKE ROAD", "98 HILL STREET", "different", None),
     ("address", "12 LAKE ROAD NORTH", "12 LAKE STREET SOUTH", "different", None),                # 2 of 4 = 50%
     ("postal", "500001", "500002", "different", None),
@@ -107,7 +112,34 @@ CASES = [
     ("pan", "ABCDE1234", "ABCDE1234", "none", "not a valid PAN"),
     ("pan", "ABCDE1234F", "ABCDE12345", "none", "not a valid PAN"),
     ("passport", "1234567", "K1234567", "none", "not a valid passport"),
-    ("phone", "12345", "12345", "none", "not a valid mobile"),
+    ("phone", "5876", "9876543210", "none", "placeholder in member 1"),                          # fewer than 10 digits
+    ("phone", "12345", "12345", "none", "placeholder"),
+    ("phone", "+91 88888 88888", "8888888888", "none", "placeholder"),                           # one digit repeated
+    ("phone", "919999999999", "9876543210", "none", "placeholder in member 1"),
+    ("phone", "9999999998", "9999999998", "exact", ""),
+    ("phone", "LANDLINE", "LANDLINE", "none", "not a valid mobile"),
+    ("aadhaar", "2222 2222 2222", "999941057058", "none", "placeholder in member 1"),
+    ("aadhaar", "000000000000", "000000000000", "none", "placeholder"),
+    ("pan", "AAAAA0000A", "AAAAA0000A", "none", "placeholder"),
+    ("pan", "xxxxx9999x", "ABCDE1234F", "none", "placeholder in member 1"),                      # all letters the same
+    ("pan", "ABCPK0000L", "ABCDE1234F", "none", "placeholder in member 1"),                      # numbers start at 0001
+    ("pan", "AAAPA1234A", "AAAPA1234A", "exact", ""),
+    ("passport", "K0000000", "K0000000", "none", "placeholder"),
+    ("voter", "ABX0000000", "ABX0000000", "none", "placeholder"),
+    ("licence", "MH0000000000000", "MH1220110012345", "none", "placeholder in member 1"),
+    ("email", "na@post.invalid", "NA@post.invalid", "none", "placeholder"),
+    ("email", "Test@post.invalid", "a@post.invalid", "none", "placeholder in member 1"),
+    ("email", "noemail@post.invalid", "a@post.invalid", "none", "placeholder in member 1"),
+    ("email", "ravi@example.com", "ravi@example.com", "none", "placeholder"),
+    ("email", "ravi@mail.example.org", "ravi@mail.example.org", "none", "placeholder"),
+    ("email", "nathan@post.invalid", "nathan@post.invalid", "exact", ""),                        # starts with NA, but is a name
+    ("email", "ravi", "ravi", "none", "not a valid email"),
+    ("email", "ravi@post", "a@post.invalid", "none", "not a valid email"),
+    ("name", "Test Test", "ASHA RAO", "none", "placeholder in member 1"),
+    ("name", "NA UNKNOWN", "NA", "none", "placeholder"),
+    ("name", "TEST NAIR", "TEST NAIR", "exact", ""),                                             # one real word is enough
+    ("dob", "01-01-1900", "01/01/1970", "none", "placeholder"),
+    ("dob", "1-Jan-1970", "1970-01-01 00:00:00", "none", None),
     ("phone", "5876543210", "5876543210", "none", "not a valid mobile"),
     ("dob", "1988-02-31", "1988-02-31", "none", "not a valid date"),
     ("dob", "SOON", "1988-04-12", "none", "not a valid date"),
@@ -251,9 +283,12 @@ def test_compare(results, i):
 
 
 def test_the_lists_are_named_constants_with_the_agreed_values():
-    got = node("return [R.NAME_RULES, R.PLACEHOLDERS];")
+    got = node("return [R.NAME_RULES, R.PLACEHOLDERS, R.PLACEHOLDER_EMAILS, R.PLACEHOLDER_SHAPES.map((s) => [s.role, s.text])];")
     assert got[0] == {"titles": TITLES, "tags": TAGS, "relations": RELATIONS, "variants": VARIANTS, "optional": OPTIONAL}
     assert got[1] == PLACEHOLDERS
+    assert got[2] == {"names": EMAIL_NAMES, "domains": EMAIL_DOMAINS}
+    assert got[3] == [["phone", "one digit repeated"], ["phone", "fewer than 10 digits"], ["aadhaar", "one digit repeated"],
+                      ["pan", "all letters the same"], ["pan", "digits 0000"], ["passport", "only zeros"], ["licence", "only zeros"], ["voter", "only zeros"]]
 
 
 def test_word_similarity_is_jaro_winkler():
