@@ -23,6 +23,8 @@ Mock-up: `docs/mockups/pair-review.html`, on 120 made-up pairs. The comparison, 
 - The review report says who or what decided each pair, and when (section 8).
 - Team review: split, merge, disagreements and Cohen's kappa (section 14).
 
+**Rules of the MDM reviewer and the SOP owner (2026-12-23):** more identifiers, a definite match with an address, placeholders in every field, and joint or spouse names (sections 4, 5 and 8; decisions 16 to 22). The mock-up does not show them.
+
 **Changes at that approval:**
 - Maybe has its own shade and no longer shares grey with "Not evidence" (section 3).
 - An earlier review report can be opened beside the `.xls`: pair numbers and "Decided by" only (section 8).
@@ -126,7 +128,7 @@ const REMIND_AFTER = 25;       // unsaved decisions before the reminder
 - Title: file name. Then "Pair x of N", score and match status.
 - Key-field chips, then the grid: label, member 1, member 2, comparison. Each comparison has an icon and a word, so colour is never the only sign.
 - Values are in a monospace font and start at the same position for both members, so characters can be compared by eye.
-- Filters: All / Undecided / Yes / No / Maybe, score range, "Has a conflict", and "Decided by" (a person, accepted suggestion, a rule, already in the file).
+- Filters: All / Undecided / Yes / No / Maybe, score range, "Has a conflict", "False positive candidates" (section 5), and "Decided by" (a person, accepted suggestion, a rule, already in the file).
 - Go to pair number, previous, next, and "Go to the next pair after deciding".
 - Undo, including undo of a bulk accept in one step.
 - Configure labels: show or hide, drag, or use the up and down buttons from the keyboard.
@@ -162,18 +164,34 @@ const REMIND_AFTER = 25;       // unsaved decisions before the reminder
 Keys do nothing while typing in a field or with a dialog open. The letter and arrow keys can be switched off.
 
 ## 4. Comparing values
-Each attribute gets a role from its column name (name, PAN, passport, birth date, gender, phone, email, postal code, address, city). Unknown columns are compared as plain text.
+Each attribute gets a role from its column name (name, PAN, Aadhaar, passport, driving licence, voter ID, birth date, gender, phone, email, postal code, address, city). In a KYC column the shape of each number says which ID it is. Unknown columns are compared as plain text.
 
 | Result | Colour | When |
 |---|---|---|
 | Exact match | green | Same value. Case and extra spaces are ignored. |
 | Similar | amber | Name: all words of the shorter name find a partner (see "Names, word by word"), or a tag or an S/O part was left out. Phone: same last 10 digits. Birth date: day and month swapped. Address: at least 60% of words shared. |
-| Conflict | red | Two valid but different PANs, passports, birth dates or genders. |
+| Conflict | red | Two valid but different PANs, Aadhaar numbers, passports, driving licences, voter IDs, birth dates or genders. Also a possible joint or spouse name (section 5). |
 | Different | none | Different names, phones, emails or addresses. People have several, so this is not a conflict. |
-| Not evidence | grey | Blank on either side, a placeholder, or an ID with an invalid format. **Two equal placeholders are grey, never green.** |
+| Not evidence | grey | Blank on either side, a placeholder, or an ID with an invalid format. The same gender too: it is no identifier. **Two equal placeholders are grey, never green.** |
 
 All values are in one constants object, shown on screen as "How pairs are compared":
-- **Placeholders:** birth date 1900-01-01, 1901-01-01, 9999-12-31; postal code 000000, 111111, 999999; gender 0, U, UNKNOWN, NA; phone 0000000000, 9999999999, 1234567890; any column NA, N/A, NULL, NONE, UNKNOWN, "-", ".".
+- **Placeholders**, in the named lists `PLACEHOLDERS`, `PLACEHOLDER_EMAILS` and `PLACEHOLDER_SHAPES`:
+
+| Field | Not evidence |
+|---|---|
+| Any | NA, N/A, NULL, NONE, UNKNOWN, "-", "." |
+| Name | every word is NA, UNKNOWN or TEST |
+| Birth date | 1900-01-01, 1901-01-01, 1970-01-01, 9999-12-31, however written |
+| Mobile | one digit repeated, 1234567890, 0123456789, 123456789, fewer than 10 digits |
+| Aadhaar | one digit repeated, 123456789012, or a wrong check digit (Verhoeff) |
+| PAN | all letters the same, digits 0000 |
+| Passport, driving licence, voter ID | only zeros |
+| Email | na@, test@, noemail@, abc@abc.com, and the domains example.com, .org, .net and .in |
+| Postal code | 000000, 111111, 999999 |
+| Gender | 0, U, UNKNOWN, NA |
+
+- **Aadhaar** is shown with its last 4 digits only. "Show Aadhaar" reveals it until the file is closed; nothing about it is stored.
+- **Driving licence:** only the 15-character form (2 letters, 13 digits). Older forms are not evidence.
 - **Names:** `NAME_RULES`, below.
 
 ### Names, word by word
@@ -198,7 +216,7 @@ Titles, tags and relation parts are taken off first. Each remaining word is then
 const NAME_RULES = {           // the one place to edit: add a word or a row
   titles: ["MR", "MRS", "MS", "SMT", "SHRI", "SH", "KUMARI", "DR"],
   tags: ["STAFF", "STF", "HUF", "CODE"],
-  relations: ["S/O", "D/O", "W/O", "C/O"],
+  relations: ["S/O", "D/O", "W/O", "H/O", "C/O"],
   variants: [                  // each row is one name
     ["MOHD", "MD", "MOHAMMAD", "MOHAMMED", "MUHAMMAD"],
     ["GH", "GHULAM"],
@@ -275,51 +293,80 @@ const SHORT_REAL_NAMES = [
 ## 5. Suggestions
 The first rule that applies decides. **The first words of the reason name the SOP rule**, for example "SOP Yes: matching PAN or passport; same PAN; same name". Reasons are fixed words and contain no values.
 
-**Yes is suggested in four ways only:**
+**An identifier** is a PAN, Aadhaar, passport, driving licence, voter ID, real birth date, mobile or email. Email has the same weight as mobile. Gender is not an identifier; a different gender is only a warning.
 
-1. The same valid PAN or passport, and the names fit.
-2. The same or a variant name, and the same real birth date.
-3. The same or a variant name, the same mobile, and the same city or postal code.
-4. A compatible name (initials, or no middle name on one side), the same real birth date, and the same mobile, city or postal code.
+**Yes is suggested in five ways only:**
+
+1. **Definite match:** a same, variant or compatible name, any matching identifier, and the same address. The address is the same postal code, the same city and state, or the same address line.
+2. The same valid PAN or passport, and the names fit.
+3. The same or a variant name, and the same real birth date.
+4. The same or a variant name, the same mobile or email, and the same city or postal code.
+5. A compatible name (initials, or no middle name on one side), the same real birth date, and the same mobile, email, city or postal code.
+
+The rules are listed in the order they are tried. The numbers are names only, so 16 and 15 stand where they apply.
 
 | # | Evidence | Suggestion | Confidence |
 |---|---|---|---|
 | 1 | HUF on one side only | No | High with different PANs, else Medium |
-| 2 | Different valid PANs | No | High; Low when the name, the birth date and a mobile or email all agree |
-| 3 | Different real birth dates, but same PAN or passport | Maybe | Low |
+| 16 | Joint or spouse name (below) | No | High |
+| 2 | Different valid PANs | No | High; Low when the name and Aadhaar agree, or the name, the birth date and a mobile or email |
+| 3 | Different real birth dates, but another ID is the same | Maybe | Low |
 | 4 | Different real birth dates | No | High; Medium when the name and a mobile or email agree |
-| 5 | Different first names, but same PAN or passport, or both the same real birth date and the same mobile | Maybe | Low |
-| 6 | Different first names, even with only the same birth date, or only the same mobile or email (family). Never for a word that could be initials, such as RK | No | High when gender or passport also conflicts, else Medium |
-| 7 | Different valid passports, with no matching PAN or birth date | No | Medium |
-| 8 | Same PAN, passport, mobile, email or birth date, name fits, but different gender | Maybe | Low |
-| 9 | Way 1: same PAN or passport, and name fits | Yes | High |
-| 10 | Same PAN or passport, but names do not fit, or a name is missing | Maybe | Low |
-| 11 | Way 2: same or variant name, and same real birth date | Yes | High with the same mobile or email, else Medium |
-| 12 | Way 3: same or variant name, same mobile, and same city or postal code | Yes | Medium |
-| 13 | Way 4: compatible name, same real birth date, and same mobile, city or postal code | Yes | Medium |
-| 14 | Anything else | Maybe | Medium when the names fit with a clear first name, else Low |
+| 5 | Different first names, but an ID is the same, or both the real birth date and a mobile or email | Maybe | Low |
+| 6 | Different first names, even with only the same birth date, or only the same mobile or email (family). Never for a word that could be initials, such as RK | No | High when gender or a valid ID also conflicts, else Medium |
+| 7 | Different valid passports, with no matching ID or birth date | No | Medium |
+| 8 | An identifier is the same and the name fits, but the gender differs | Maybe | Low |
+| 15 | Way 1: the definite match | Yes | High |
+| 9 | Way 2: same PAN or passport, and name fits | Yes | High |
+| 10 | An ID is the same, but names do not fit, or a name is missing | Maybe | Low |
+| 11 | Way 3: same or variant name, and same real birth date | Yes | High with the same mobile, email or ID, else Medium |
+| 12 | Way 4: same or variant name, same mobile or email, and same city or postal code | Yes | Medium |
+| 13 | Way 5: compatible name, same real birth date, and same mobile, email, city or postal code | Yes | Medium |
+| 14 | Anything else | Maybe | Medium when the names fit with a clear first name and no ID conflicts, else Low |
 
+- **An address alone is never enough**, and neither is a name with an address.
+- **Different valid Aadhaar numbers stop every Yes:** a person has one for life. A different passport, driving licence or voter ID stops Yes unless another ID is the same, because these can be issued again.
+- **City and state count even when the postal codes differ.** The reason then says "different postal codes".
+
+### Joint and spouse names
+MDM matches one person with a couple by mistake: RAVI SHARMA and RAVI SHARMA MRS MEENA SHARMA. The SOP owner's decision is **No, High**, with the note "Apply False Positive Filter in MDM". The words are in `JOINT_NAMES`.
+
+A pair is a candidate when exactly one of the two names holds a second person, and the other name is one of the two people:
+
+| Marker | Also needed |
+|---|---|
+| MRS, MR, AND or & between two names, or JT | Different genders, or a title that tells the gender |
+| W/O or H/O with a name after it | The other name is the husband or wife, or the genders differ. MEENA W/O RAVI and MEENA are one person. |
+| None, but the longer name is the shorter one plus more words | Different genders, or titles of both genders |
+
+- Without a sign of gender, a name with a joint marker is only "different name", so the suggestion is Maybe, Low.
+- When both names hold two people, they are compared as usual.
+- The rule also wins over a matching PAN or other ID, which can be the family's. The reason says which one is the same.
+- SMT, SHRI and MS between two names are not markers. They only tell the gender.
+- **The note** appears on every candidate that is No, however it was decided. "Remove the note" takes it away; a new decision brings it back.
+- The filter "False positive candidates" shows these pairs. The export is in section 8.
 Common cases of rule 14:
 
 | Evidence | Reason starts with |
 |---|---|
-| Name and email only | SOP Maybe: name and email only |
-| Name and mobile, but the city and postal code differ, are blank or are placeholders | SOP Maybe: name and mobile, without the same city or postal code |
-| Compatible name and birth date, but not the same mobile, city or postal code (an email is not enough) | SOP Maybe: compatible name and real birth date, without the same mobile, city or postal code |
-| Compatible name and mobile or email, but the birth date is blank, a placeholder or has day and month swapped | SOP Maybe: compatible name and mobile or email, without the same real birth date |
+| Name and mobile or email, but the city and postal code differ, are blank or are placeholders | SOP Maybe: name and mobile or email, without the same city or postal code |
+| Compatible name and birth date, but not the same mobile, email, city or postal code | SOP Maybe: compatible name and real birth date, without the same mobile, email, city or postal code |
+| Compatible name and mobile or email, but the birth date is blank, a placeholder or has day and month swapped, and the address is not the same | SOP Maybe: compatible name and mobile or email, without the same real birth date or address |
+| Same Aadhaar, driving licence or voter ID and a name that fits, but not the same address | SOP Maybe: matching Aadhaar, driving licence or voter ID, without the same address |
 | First name only similar, with a mobile or email | SOP Maybe: similar first name with only a mobile or email |
 | Same name and birth date, but different valid passports (Low) | Not in the SOP, so Maybe: strong evidence disagrees |
 | Any other partial match | SOP Maybe: partial match without a PAN or passport |
 
 - **Same or variant name:** every word is the same or a listed variant (section 4). Tags such as STAFF and optional words do not count. A word that is only similar, or a surname on one side only, makes it a partial match.
 - **Compatible name:** the surnames are the same or a listed variant, and the given names fit in the same order. One side may hold an initial or leave middle names out: R KUMAR SHARMA, R K SHARMA, RK SHARMA, R SHARMA and RAVI SHARMA all fit RAVI KUMAR SHARMA (for RK see section 4, "Initials written together"). The first names must belong together, so K SHARMA does not fit. Not compatible either: a wrong initial, two different middle names, a similar spelling, a surname that is missing or only an initial, and S DEVI with SITA DEVI, because DEVI is an optional word.
-- **Same city or postal code:** one of them must match and be real. A different postal code is another locality, even in the same city. District and address lines are not used.
+- **Same city or postal code** (rules 12 and 13): one of them must match and be real. A different postal code is another locality, even in the same city.
+- **Same address line** (rule 15): the same line, or a similar line in the same city, with the same house numbers and nothing else in the address different.
 - **Placeholders never match**, and neither does text in an email column that is not an email address ("none given").
 - Columns about relatives (father, mother, spouse, nominee, guardian) are not used at all. First, middle and last name columns are read as one name.
 - Columns of one kind count together: a match in any of them wins over a conflict in another.
 
 - Rules 3, 5, 8 and 10 are my addition: the SOP does not say what to do when strong evidence disagrees (decision 3).
-- **Rule 5 needs both the birth date and the mobile.** A different gender still leaves it at Maybe. Different valid passports, a different PAN or HUF on one side still give No.
+- **Without a matching ID, rule 5 needs both the birth date and a mobile or email.** A different gender still leaves it at Maybe. Different valid IDs or HUF on one side still give No.
 - Passports are renewed with a new number, so a different passport alone is weaker than a different PAN (decision 2).
 - The Suggestions tab lists undecided pairs, most confident first. The reviewer can accept one, accept all of one kind at or above a confidence, or open the pair and decide otherwise. Each accept is one step of Undo, and pairs that have a decision are never changed.
 - **Nothing goes into Same? without an explicit accept.** "Accept all" starts at **High confidence only**; Medium or Low must be chosen each time. It first shows how many pairs it will change.
@@ -366,6 +413,7 @@ For a reviewed file: agreement overall and by confidence, and a table of suggest
 ## 8. Reports
 Separate files, `.xlsx` or `.csv`. The MDM file never gets extra columns or sheets.
 - **Review report:** pair number, score, suggestion, confidence, reasons, final decision, and the columns below.
+- **False positive candidates** (for the MDM team): pair number, both memrecno and the note. No names. It holds the joint and spouse names that are undecided or No, without those marked Yes or Maybe and those whose note was removed.
 - **Threshold report:** the rule, both thresholds with their counts, the what-if lines if moved, whether score rules were included, and the table by score.
 - **Accuracy report:** the counts of the Accuracy tab.
 - **Agreement report** (team review): kappa per two reviewers, and the disagreements by pair number.
@@ -376,6 +424,7 @@ Separate files, `.xlsx` or `.csv`. The MDM file never gets extra columns or shee
 | Rule | The rule's text, for a bulk rule |
 | Reviewer | The name or initials typed in the report dialog, or the reviewer number from a team file. Optional. |
 | Time | Local date and time of the last decision on the pair. "Not known" for decisions already in the file. |
+| Note | "Apply False Positive Filter in MDM" for a joint or spouse name that is No, unless the reviewer removed it. Else blank. |
 
 Undo restores the earlier decision with its earlier "Decided by" and time.
 
@@ -384,6 +433,7 @@ The MDM file can hold only Yes, No or Maybe. After saving and opening it again, 
 - **Only two columns are read: pair number and "Decided by".** Everything else in the report is ignored.
 - It only relabels decisions that are "Already in the file". It never sets, changes or removes a decision, and pairs that are undecided now are skipped.
 - The screen shows how many entries were used, and how many were not. "Remove these labels" takes them back, in case it was the report of another file.
+- A note that was removed is not read back: after opening the file again, the candidate has its note again.
 - Keep the report with its `.xls`. The app cannot tell when a decision was changed elsewhere after the report was made.
 - Without a report, the Thresholds tab says that the origin of N decisions is not known, so score rules cannot be left out.
 
@@ -477,10 +527,20 @@ Added 2026-12-23:
 9. A review report can be opened beside the `.xls`; only pair number and "Decided by" are read.
 10. Working files hold only the reviewer's pairs and need not be MDM files. Merge writes into the original.
 11. The name word lists in section 4.
-12. Suggestions follow the SOP exactly: Yes only in the four ways of section 5. Name and email only is Maybe.
+12. Suggestions follow the SOP exactly: Yes only in the ways of section 5. Name and email only is Maybe.
 13. A compatible name (initials, or no middle name) gives Yes with Medium confidence only with the same real birth date and the same mobile, city or postal code.
 14. Initials written together (RK) count as initials when they fit. A word that could be initials never gives No by itself.
 15. Different first names with the same real birth date and the same mobile give Maybe, Low, not No.
+
+From the MDM reviewer and the SOP owner, 2026-12-23:
+
+16. Aadhaar, driving licence and voter ID are identifiers. Gender is not one; it is only a conflict signal.
+17. Aadhaar is masked by default, and one with a wrong check digit is not evidence.
+18. A fitting name, one matching identifier and the same address give Yes, High. A city and state alone never do.
+19. A shared email is a matching identifier on its own, with the same weight as the others.
+20. Placeholders in every field are named lists and never count as a match.
+21. Joint and spouse names give No, High, with the note "Apply False Positive Filter in MDM". This replaces the first idea, Maybe, Low.
+22. The note is in the review report and in the export for the MDM team. The reviewer can remove it.
 
 ## 13. Borrowed ideas
 Added 2026-12-22, after trying another tool for reviewing pairs with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.

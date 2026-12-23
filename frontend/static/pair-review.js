@@ -856,16 +856,16 @@
     }
 
     function rulesDialog() {
-      const { NAME_RULES: names, PLACEHOLDERS: empty, PLACEHOLDER_EMAILS: emails, PLACEHOLDER_SHAPES: shapes, SIMILAR_WORDS: similar, KNOWN_DIFFERENT_NAMES: apart, SHORT_REAL_NAMES: short, SAME_SOUND: sound } = rules;
+      const { NAME_RULES: names, PLACEHOLDERS: empty, PLACEHOLDER_EMAILS: emails, PLACEHOLDER_SHAPES: shapes, SIMILAR_WORDS: similar, KNOWN_DIFFERENT_NAMES: apart, SHORT_REAL_NAMES: short, SAME_SOUND: sound, JOINT_NAMES: joint } = rules;
       const line = (word, text) => h("li", {}, h("strong", {}, word), ` ${text}`);
       const state = (name, text) => h("li", {}, evidence(name), h("span", {}, text));
       ask("How pairs are compared", [
         h("ul", { class: "pr-rules" },
           state("exact", "The same value on both sides."),
           state("similar", "The same thing written differently, for example a spelling variant or a phone with 91 in front."),
-          state("conflict", "Two valid values that cannot both be right: PAN, Aadhaar, passport, driving licence, voter ID, birth date or gender."),
+          state("conflict", "Two valid values that cannot both be right: PAN, Aadhaar, passport, driving licence, voter ID, birth date or gender. Also a name that may hold a second person."),
           state("different", "Not the same, but not proof either."),
-          state("none", "Blank, or a value that only fills the field.")),
+          state("none", "Blank, a value that only fills the field, or an ID that is not valid. The same gender too: it does not identify a person.")),
         h("h3", {}, "Names"),
         h("ul", { class: "pr-rules" },
           line("Titles left out:", names.titles.join(", ")),
@@ -879,6 +879,20 @@
           line("Initials written together:", "RK is read as R K when each letter fits a name of the other member, in order."),
           line("Short real names, never read as initials:", short.join(", ")),
           line("May be missing on one side:", names.optional.join(", "))),
+        h("h3", {}, "Identifiers and the address"),
+        h("ul", { class: "pr-rules" },
+          line("Identifiers:", "PAN, Aadhaar, passport, driving licence, voter ID, real birth date, mobile, email."),
+          line("Definite match:", "a name that fits, one matching identifier and the same address suggest Yes, High."),
+          line("The same address:", "the same postal code, the same city and state, or the same address line. Alone it is never enough."),
+          line("Gender:", "only a conflict counts.")),
+        h("h3", {}, "Joint and spouse names"),
+        h("ul", { class: "pr-rules" },
+          line("Between two names:", joint.titles.concat(joint.joiners).join(", ")),
+          line("Anywhere in a name:", joint.alone.join(", ")),
+          line("With a name after it:", joint.relations.join(", ")),
+          line("No word between them:", "the longer name is the shorter one with more words after it, and the genders or the titles differ."),
+          line("Counts when:", `the genders differ, or a title tells the gender (${joint.male.concat(joint.female).join(", ")}). A husband or wife after ${joint.relations.join(" or ")} counts without it.`),
+          line("Suggestion:", `No, High, with the note: ${joint.note}`)),
         h("h3", {}, "Values that only fill a field"),
         h("ul", { class: "pr-rules" }, KEY_ROLES.concat("postal", "gender", "any").map((role) => {
           const values = shapes.filter((s) => s.role === role).map((s) => s.text).concat(

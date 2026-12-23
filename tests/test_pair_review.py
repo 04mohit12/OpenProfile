@@ -649,6 +649,29 @@ def test_the_rule_lists_can_be_read_on_the_screen():
 
 
 @needs_node
+def test_the_help_says_what_the_colours_and_the_suggestions_mean():
+    got = page(START + """click(button("How pairs are compared")); const box = css("pr-dialog")[0];
+        return [box.textContent, all((n) => n.tagName === "H3", box).map((n) => n.textContent)];""")
+    text, titles = got
+    assert titles == ["Names", "Identifiers and the address", "Joint and spouse names", "Values that only fill a field"]
+    for part in [
+        # the colours
+        "Two valid values that cannot both be right: PAN, Aadhaar, passport, driving licence, voter ID, birth date or gender. Also a name that may hold a second person.",
+        "Blank, a value that only fills the field, or an ID that is not valid. The same gender too: it does not identify a person.",
+        # the definite match
+        "Identifiers: PAN, Aadhaar, passport, driving licence, voter ID, real birth date, mobile, email.",
+        "Definite match: a name that fits, one matching identifier and the same address suggest Yes, High.",
+        "The same address: the same postal code, the same city and state, or the same address line. Alone it is never enough.",
+        "Gender: only a conflict counts.",
+        # joint names, from the lists
+        "Between two names: MRS, MR, AND, &", "Anywhere in a name: JT", "With a name after it: W/O, H/O",
+        "No word between them: the longer name is the shorter one with more words after it, and the genders or the titles differ.",
+        "Counts when: the genders differ, or a title tells the gender (MR, SHRI, SH, MRS, MS, SMT, KUMARI). A husband or wife after W/O or H/O counts without it.",
+        "Suggestion: No, High, with the note: Apply False Positive Filter in MDM"]:
+        assert part in text, part
+
+
+@needs_node
 def test_decided_by_shows_the_file_or_a_person_with_the_time():
     got = page(START + """const by = () => css("pr-by")[0].textContent, out = [title(), by()];
         press("n"); press("ArrowLeft"); out.push(by()); return out;""", "pair_review_batch_a_reviewed.xls")

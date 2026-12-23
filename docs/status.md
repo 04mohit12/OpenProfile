@@ -9,6 +9,18 @@
 - **Show rows for findings on two columns** is checked in a real browser with `tests/fixtures/pairs_curated.csv`.
 - **Checks only on columns whose type fits them:** a mixed `mrn` no longer gets "not a number"; same rule for dates, flags, phones, outliers and special characters (`docs/profiling-engine.md`, "When a check applies").
 - **Tests:** 1803 passed, 24 skipped.
+
+## On `feature/pair-review`: Sample Pair Manager
+Design and decisions: `docs/design-pair-review.md`. Not merged into `feature/advanced-profiling`; pushed by the user only.
+- **Built:** steps 1-7 (read and save the `.xls`, comparison, Review, Table, thresholds, suggestions, report). The file writer only ever changes Same? cells.
+- **Rules from the MDM reviewer (2026-12-23):**
+  - `da84d7a` Aadhaar (Verhoeff check, masked), driving licence and voter ID are identifiers; gender is only a conflict.
+  - `030a84c` Placeholders in every field, as named lists; grey "Not evidence", never a match.
+  - `70d2c8d` Compatible name, one matching identifier and the address: Yes, High.
+  - `8ba0140` Joint and spouse names: No, High, note "Apply False Positive Filter in MDM", with a filter, an export and the Note column.
+  - Colours and "How pairs are compared" match these rules.
+- **Tests:** 3131 passed, 24 skipped.
+- **Open:** import of a saved file into MDM is not proven; test on a second Render service; step 8 waits for that test.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
 ## Done on 2026-12-08

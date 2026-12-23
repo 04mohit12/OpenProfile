@@ -412,7 +412,9 @@ def test_the_same_gender_says_nothing():
 
 @needs_node
 def test_every_suggestion_follows_the_sop_and_no_reason_holds_a_value():
-    got = page(PAIR + """
+    # In four runs, so that a slow computer stays far from the time limit of one run. Together they judge every pair once.
+    script = PAIR + """
+const PART = %PART%, PARTS = 4;
 const choices = {
   pan: [["", ""], ["ABCPK1234L", "ABCPK1234L"], ["ABCPK1234L", "ZZTPM9876Q"], ["NA", "NA"], ["ABC", "ABC"]],
   passport: [["", ""], ["K1234567", "K1234567"], ["K1234567", "M7654321"]],
@@ -432,8 +434,10 @@ const sameName = [1, 3, 8, 9], fuzzy = [2], compatible = [6, 10, 11], couldBeIni
 let list = [{}];
 for (const k of Object.keys(choices)) list = list.flatMap((g) => choices[k].map((v, i) => ({ ...g, [k]: v, ["i" + k]: i })));
 const bad = [], seen = new Set(), checked = { addressOnly: 0, definite: 0, fuzzyContact: 0, noPlace: 0, noDob: 0, dobOnly: 0, compatibleYes: 0, initialsNo: 0, otherNo: 0, otherMaybe: 0, joint: 0 };
-let yes = 0;
+let yes = 0, judged = 0;
 list.forEach((given, at) => {
+  if (at % PARTS !== PART) return;
+  judged += 1;
   given.place = (at + Math.floor(at / 7)) % 5; Object.assign(given, { city: ["", ""], zip: ["", ""], district: ["", ""], state: ["", ""] }, PLACES[given.place]);
   const got = judge(given), text = got.reasons.join("; ").toUpperCase();
   seen.add(got.rule);
@@ -472,12 +476,16 @@ list.forEach((given, at) => {
 });
 let turned = 0;
 for (let i = 0; i < list.length; i += 13) {
+  if (i % PARTS !== PART) continue;
   const other = Object.fromEntries(Object.entries(list[i]).map(([k, v]) => [k, Array.isArray(v) ? [...v].reverse() : v]));
   if (JSON.stringify(judge(list[i])) !== JSON.stringify(judge(other))) turned += 1;
 }
-return [list.length, yes > 0, bad.slice(0, 3), turned, [...seen].sort((a, b) => a - b), checked];""")
-    assert got[:5] == [76800, True, [], 0, list(range(1, 17))]
-    assert min(got[5].values()) >= 100, f"each ban, and the ways four and five, were really tried: {got[5]}"
+return [judged, yes, bad.slice(0, 3), turned, [...seen], checked];"""
+    runs = [page(script.replace("%PART%", str(part))) for part in range(4)]
+    judged, yes, bad, turned, seen, checked = zip(*runs)
+    assert (sum(judged), sum(bad, []), sum(turned), sorted(set(sum(seen, [])))) == (76800, [], 0, list(range(1, 17)))
+    total = {what: sum(run[what] for run in checked) for what in checked[0]}
+    assert sum(yes) > 0 and min(total.values()) >= 100, f"each ban, and the ways four and five, were really tried: {total}"
 
 
 @needs_node
