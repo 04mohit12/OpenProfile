@@ -213,7 +213,7 @@ const NAME_RULES = {           // the one place to edit: add a word or a row
 - **Relations:** the marker and all text after it are left out, also when written "S / O" or "S/O.". Different fathers' names are therefore not evidence.
 - **KUMARI is in two lists.** At the front of a name it is a title. Anywhere else it is an optional word, and it is never taken as a misspelling of KUMAR.
 - **Optional words** may be missing on one side. As the first word they count: DEVI PRASAD is not PRASAD.
-- These are your lists of 2026-12-23. **Different first names lead to No** (section 5, rule 6), so a missing row can cause a wrong No suggestion. Add rows as you find them.
+- These are your lists of 2026-12-23. **Different first names mostly lead to No** (section 5, rules 5 and 6), so a missing row can cause a wrong No suggestion. Add rows as you find them.
 - The list is shown on screen under "How pairs are compared". It is not learned from files.
 
 ### Similar spelling
@@ -288,8 +288,8 @@ The first rule that applies decides. **The first words of the reason name the SO
 | 2 | Different valid PANs | No | High; Low when the name, the birth date and a mobile or email all agree |
 | 3 | Different real birth dates, but same PAN or passport | Maybe | Low |
 | 4 | Different real birth dates | No | High; Medium when the name and a mobile or email agree |
-| 5 | Different first names, but same PAN or passport | Maybe | Low |
-| 6 | Different first names, even with the same mobile or email (family). Never for a word that could be initials, such as RK | No | High when gender or passport also conflicts, else Medium |
+| 5 | Different first names, but same PAN or passport, or both the same real birth date and the same mobile | Maybe | Low |
+| 6 | Different first names, even with only the same birth date, or only the same mobile or email (family). Never for a word that could be initials, such as RK | No | High when gender or passport also conflicts, else Medium |
 | 7 | Different valid passports, with no matching PAN or birth date | No | Medium |
 | 8 | Same PAN, passport, mobile, email or birth date, name fits, but different gender | Maybe | Low |
 | 9 | Way 1: same PAN or passport, and name fits | Yes | High |
@@ -319,6 +319,7 @@ Common cases of rule 14:
 - Columns of one kind count together: a match in any of them wins over a conflict in another.
 
 - Rules 3, 5, 8 and 10 are my addition: the SOP does not say what to do when strong evidence disagrees (decision 3).
+- **Rule 5 needs both the birth date and the mobile.** A different gender still leaves it at Maybe. Different valid passports, a different PAN or HUF on one side still give No.
 - Passports are renewed with a new number, so a different passport alone is weaker than a different PAN (decision 2).
 - The Suggestions tab lists undecided pairs, most confident first. The reviewer can accept one, accept all of one kind at or above a confidence, or open the pair and decide otherwise. Each accept is one step of Undo, and pairs that have a decision are never changed.
 - **Nothing goes into Same? without an explicit accept.** "Accept all" starts at **High confidence only**; Medium or Low must be chosen each time. It first shows how many pairs it will change.
@@ -479,6 +480,7 @@ Added 2026-12-23:
 12. Suggestions follow the SOP exactly: Yes only in the four ways of section 5. Name and email only is Maybe.
 13. A compatible name (initials, or no middle name) gives Yes with Medium confidence only with the same real birth date and the same mobile, city or postal code.
 14. Initials written together (RK) count as initials when they fit. A word that could be initials never gives No by itself.
+15. Different first names with the same real birth date and the same mobile give Maybe, Low, not No.
 
 ## 13. Borrowed ideas
 Added 2026-12-22, after trying another tool for reviewing pairs with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.

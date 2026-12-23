@@ -118,6 +118,10 @@
     }
     if (name.firstDiffers) {
       if (id) return say(5, "maybe", "low", SOP.mixed, `same ${id}, but different first names`);
+      // The same real birth date and the same mobile, both: too much for No. Different valid passports still give No.
+      if (sameDob && phone === "match" && passport !== "conflict") {
+        return say(5, "maybe", "low", SOP.mixed, "same birth date and mobile, but different first names", gender === "conflict" && "different gender");
+      }
       const more = gender === "conflict" || passport === "conflict";
       return say(6, "no", more ? "high" : "medium", SOP.first, contact && `same ${contact}: likely one family`,
         gender === "conflict" && "different gender", passport === "conflict" && "different valid passports");

@@ -87,8 +87,23 @@ RULES = [
     (4, dict(name=NAME, dob=TWO_DOBS, email=SAME_EMAIL), "no", "medium", NO_DOB, ["although the email is the same"]),
     (4, dict(name=FAMILY, dob=TWO_DOBS, phone=SAME_PHONE), "no", "high", NO_DOB, ["different first names"]),
     (5, dict(name=FAMILY, pan=SAME_PAN), "maybe", "low", MIXED, ["same PAN, but different first names"]),
+    # different first names, but the same real birth date and the same mobile: both are needed
+    (5, dict(name=FAMILY, phone=SAME_PHONE, dob=SAME_DOB), "maybe", "low", MIXED, [MIXED + "; same birth date and mobile, but different first names"]),
+    (5, dict(name=FAMILY, phone=SAME_PHONE, dob=["1984-05-12", "12/05/1984"], email=SAME_EMAIL, city=SAME_CITY, zip=SAME_ZIP), "maybe", "low", MIXED, []),
+    (5, dict(name=["RAMESH SHARMA", "RAJESH SHARMA"], phone=SAME_PHONE, dob=SAME_DOB), "maybe", "low", MIXED, []),
+    (5, dict(name=["RAM SHARMA", "RAVI SHARMA"], phone=SAME_PHONE, dob=SAME_DOB), "maybe", "low", MIXED, []),
+    (5, dict(name=["ASHA RAO", "MEENA PILLAI"], phone=SAME_PHONE, dob=SAME_DOB), "maybe", "low", MIXED, []),
+    (5, dict(name=FAMILY, phone=SAME_PHONE, dob=SAME_DOB, gender=TWO_GENDERS), "maybe", "low", MIXED, ["different gender"]),
+    (6, dict(name=FAMILY, phone=SAME_PHONE, dob=SAME_DOB, passport=TWO_PASSPORTS), "no", "high", NO_FIRST, ["different valid passports"]),
+    (2, dict(name=FAMILY, phone=SAME_PHONE, dob=SAME_DOB, pan=TWO_PANS), "no", "high", NO_ID, ["different first names"]),
+    (1, dict(name=["RAVI SHARMA HUF", "MEENA SHARMA"], phone=SAME_PHONE, dob=SAME_DOB), "no", "medium", NO_HUF, []),
+    (6, dict(name=FAMILY, dob=SAME_DOB), "no", "medium", NO_FIRST, []),
+    (6, dict(name=FAMILY, dob=SAME_DOB, email=SAME_EMAIL, city=SAME_CITY, zip=SAME_ZIP), "no", "medium", NO_FIRST, ["same email: likely one family"]),
+    (6, dict(name=FAMILY, dob=SAME_DOB, phone=["9999999999", "9999999999"]), "no", "medium", NO_FIRST, []),
+    (6, dict(name=FAMILY, phone=SAME_PHONE, city=SAME_CITY), "no", "medium", NO_FIRST, ["same mobile: likely one family"]),
+    (6, dict(name=FAMILY, phone=SAME_PHONE, dob=FAKE_DOB), "no", "medium", NO_FIRST, ["same mobile: likely one family"]),
+    (6, dict(name=FAMILY, phone=SAME_PHONE, dob=["1984-05-12", "1984-12-05"]), "no", "medium", NO_FIRST, []),
     (6, dict(name=FAMILY), "no", "medium", NO_FIRST, []),
-    (6, dict(name=FAMILY, phone=SAME_PHONE, dob=SAME_DOB, city=SAME_CITY), "no", "medium", NO_FIRST, ["same mobile: likely one family"]),
     (6, dict(name=FAMILY, email=SAME_EMAIL), "no", "medium", NO_FIRST, ["same email: likely one family"]),
     (6, dict(name=FAMILY, gender=TWO_GENDERS), "no", "high", NO_FIRST, ["different gender"]),
     (6, dict(name=FAMILY, passport=TWO_PASSPORTS), "no", "high", NO_FIRST, ["different valid passports"]),
@@ -161,7 +176,7 @@ RULES = [
     (4, dict(name=UNFIT, dob=TWO_DOBS), "no", "high", NO_DOB, []),
     (2, dict(name=UNFIT, pan=TWO_PANS), "no", "high", NO_ID, []),
     (7, dict(name=UNFIT, passport=TWO_PASSPORTS), "no", "medium", NO_ID, []),
-    (6, dict(name=["RAM SHARMA", "RAVI SHARMA"], dob=SAME_DOB, phone=SAME_PHONE), "no", "medium", NO_FIRST, []),
+    (6, dict(name=["RAM SHARMA", "RAVI SHARMA"], phone=SAME_PHONE), "no", "medium", NO_FIRST, []),
     (6, dict(name=["OM SHARMA", "RAVI SHARMA"]), "no", "medium", NO_FIRST, []),
     # everything else is Maybe
     (14, dict(name=NAME, email=SAME_EMAIL), "maybe", "medium", EMAIL_ONLY, ["same email", "same name"]),
@@ -298,10 +313,10 @@ const choices = {
 };
 // The four ways to Yes and the grounds for No, written out again from the SOP. The names by their place in the list above.
 const PLACES = [{}, { city: ["PUNE", "PUNE"], zip: ["411001", "411001"] }, { city: ["NA", "NA"], zip: ["000000", "000000"], district: ["PUNE", "PUNE"] }];
-const sameName = [1, 3, 8, 9], fuzzy = [2], compatible = [6, 10, 11], couldBeInitials = [11, 12], shortName = [13];
+const sameName = [1, 3, 8, 9], fuzzy = [2], compatible = [6, 10, 11], couldBeInitials = [11, 12], otherFirst = [4, 7, 13];
 let list = [{}];
 for (const k of Object.keys(choices)) list = list.flatMap((g) => choices[k].map((v, i) => ({ ...g, [k]: v, ["i" + k]: i })));
-const bad = [], seen = new Set(), checked = { emailOnly: 0, fuzzyContact: 0, noPlace: 0, noDob: 0, dobOnly: 0, compatibleYes: 0, initialsNo: 0, shortNo: 0 };
+const bad = [], seen = new Set(), checked = { emailOnly: 0, fuzzyContact: 0, noPlace: 0, noDob: 0, dobOnly: 0, compatibleYes: 0, initialsNo: 0, otherNo: 0, otherMaybe: 0 };
 let yes = 0;
 list.forEach((given, at) => {
   given.place = (at + Math.floor(at / 7)) % 3; Object.assign(given, { city: ["", ""], zip: ["", ""], district: ["", ""] }, PLACES[given.place]);
@@ -322,7 +337,11 @@ list.forEach((given, at) => {
   }
   const conflict = ipan === 2 || idob === 2 || ipassport === 2;
   if (couldBeInitials.includes(iname) && !conflict) { checked.initialsNo += 1; if (got.decision === "no") bad.push(["initials gave No", given]); }
-  if (shortName.includes(iname) && !conflict && !id) { checked.shortNo += 1; if (got.decision !== "no") bad.push(["short name", given]); }
+  // Different first names give No, unless the real birth date and the mobile are both the same.
+  if (otherFirst.includes(iname) && !conflict && !id) {
+    const both = idob === 1 && iphone === 1; checked[both ? "otherMaybe" : "otherNo"] += 1;
+    if (both ? got.decision !== "maybe" || got.confidence !== "low" : got.decision !== "no") bad.push(["other first name", given, got]);
+  }
   if ((ipan === 2 || (idob === 2 && !id) || (ipassport === 2 && ipan !== 1 && idob !== 1)) && got.decision !== "no") bad.push(["conflict", given]);
   if (!/^(SOP (Yes|No|Maybe): |Not in the SOP, so Maybe: )/.test(got.reasons[0]) || !got.reasons[0].includes({ yes: "Yes", no: "No", maybe: "Maybe" }[got.decision])) bad.push(["sop", given, got]);
   if (!text || KEYS.some((k) => given[k].some((v) => v.length > 2 && v.split(/[^A-Z0-9@.]+/i).some((w) => w.length > 2 && !["HUF", "CODE"].includes(w) && text.includes(w.toUpperCase()))))) bad.push(["value", given, text]);
@@ -334,7 +353,7 @@ for (let i = 0; i < list.length; i += 13) {
 }
 return [list.length, yes > 0, bad.slice(0, 3), turned, [...seen].sort((a, b) => a - b), Object.values(checked)];""")
     assert got[:5] == [67200, True, [], 0, list(range(1, 15))]
-    assert all(n > least for n, least in zip(got[5], [1000, 1000, 1000, 1000, 500, 100, 1000, 500], strict=True)), "each ban, and the fourth way, was really tried"
+    assert all(n > least for n, least in zip(got[5], [1000, 1000, 1000, 1000, 500, 100, 1000, 1000, 100], strict=True)), "each ban, and the fourth way, was really tried"
 
 
 @needs_node
