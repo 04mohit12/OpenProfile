@@ -54,6 +54,13 @@
     ["VINOD", "VIJAY"],
     ["PRIYA", "PRIYANKA"]
   ];
+  // Real names of 2 or 3 letters (and short surnames, which can stand first). They are never read as initials,
+  // and they count as a full first name. Every other word of 2 or 3 letters could be initials: RK. Add names here.
+  const SHORT_REAL_NAMES = [
+    "OM", "JAI", "RAM", "RAJ", "ANU", "SAI", "DEV",
+    "ADI", "ALI", "AVI", "BAL", "EVA", "GUL", "HEM", "IRA", "JAY", "JOY", "LAL", "PAL", "RIA", "ROY", "RUP", "SAM", "TEJ", "UMA", "VED", "VIR", "ZIA",
+    "DAS", "DEY", "JHA", "RAO", "SEN"
+  ];
   const SAME_SOUND = [[/X/g, "KSH"]]; // read alike before measuring: LAXMI and LAKSHMI
   const ADDRESS_MIN_SHARED = 0.6;     // part of the words that must be the same
   const MARK_MIN_SHARED = 0.5;        // mark characters only when at least half of them agree
@@ -161,23 +168,48 @@
       .concat(b.map((w, j) => (free[j] ? ["", w, alone(w, j)] : null)).filter(Boolean));
   }
 
-  // Compatible names: the same surname, and the given names in the same order, where one side may hold an initial
-  // or leave a middle name out. Says how ("initials", "middle name absent"), or "" when they are not compatible.
-  // The first names must belong together, and a surname of one letter is not enough. Optional words do not count.
-  function compatibleNames(x, y) {
-    const [a, b] = [x, y].map((name) => nameParts(name).words.filter((w, i) => !isOptional(w, i))).sort((p, q) => p.length - q.length);
-    if (a.length < 2) return "";
+  const coreWords = (words) => words.filter((w, i) => !isOptional(w, i));
+  // Whether two lists of words are compatible, and how, or null. The rule is above compatibleNames.
+  function wordsCompatible(x, y) {
+    const [a, b] = [x, y].map(coreWords).sort((p, q) => p.length - q.length);
+    if (a.length < 2) return null;
     const kindOf = (p, q) => (WORD_KINDS.find((k) => k[0] !== "spelling" && k[1](p, q)) || [""])[0];
     const last = [a[a.length - 1], b[b.length - 1]];
-    if (last.some((w) => w.length < 2) || !kindOf(...last)) return "";
+    if (last.some((w) => w.length < 2) || !kindOf(...last)) return null;
     let at = 0, initials = false;
     for (let i = 0; i < a.length - 1; i++, at++) {
       while (i > 0 && at < b.length - 1 && !kindOf(a[i], b[at])) at++;
       const kind = at < b.length - 1 ? kindOf(a[i], b[at]) : "";
-      if (!kind) return "";
+      if (!kind) return null;
       if (kind === "initial") initials = true;
     }
-    return [initials && "initials", a.length < b.length && "middle name absent"].filter(Boolean).join(", ");
+    return { initials, absent: a.length < b.length };
+  }
+
+  // Initials written together: RK in RK SHARMA is read as R K beside RAVI KUMAR SHARMA.
+  const couldBeInitials = (w) => /^[A-Z]{2,3}$/.test(w) && !SHORT_REAL_NAMES.includes(w);
+  const isVariant = (w) => NAME_RULES.variants.some((row) => row.includes(w));
+  // The words with such initials split, or null. Every letter must fit a given name of the other member, in order.
+  function splitInitials(words, other) {
+    const given = coreWords(other).slice(0, -1), surname = words.lastIndexOf(coreWords(words).pop());
+    if (given.some((w) => couldBeInitials(w) && !isVariant(w))) return null;          // RK and RS KUMAR: R is not RS
+    const whole = (w) => given.some((g) => g === w || inOneRow(NAME_RULES.variants, g, w));
+    const split = words.flatMap((w, i) => (i < surname && couldBeInitials(w) && !whole(w) ? w.split("") : [w]));
+    const fits = split.length > words.length && coreWords(split).length <= given.length + 1 && wordsCompatible(split, other);
+    return fits ? split : null;
+  }
+  // Only the name with fewer words can be split, so never both.
+  function readInitials(a, b) {
+    const one = splitInitials(a, b), two = one ? null : splitInitials(b, a);
+    return { a: one || a, b: two || b, joined: Boolean(one || two) };
+  }
+
+  // Compatible names: the same surname, and the given names in the same order, where one side may hold an initial
+  // or leave a middle name out. Says how ("initials", "middle name absent"), or "" when they are not compatible.
+  // The first names must belong together, and a surname of one letter is not enough. Optional words do not count.
+  function compatibleNames(x, y) {
+    const { a, b, joined } = readInitials(nameParts(x).words, nameParts(y).words), how = wordsCompatible(a, b);
+    return how ? [(how.initials || joined) && "initials", how.absent && "middle name absent"].filter(Boolean).join(", ") : "";
   }
 
   function compareNames(x, y) {
@@ -187,12 +219,12 @@
     const left = tags.length && !same ? tags.join(", ") + " left out" : "";
     if (!a.words.length || !b.words.length) return { state: "none", note: "no name words", huf };
 
-    const align = alignNames(a.words, b.words);
-    const has = (kind) => align.some((w) => w[2] === kind);
-    if (a.words.join(" ") === b.words.join(" ")) return { state: left ? "similar" : "exact", note: left, huf, fits: true, align, tags };
+    if (a.words.join(" ") === b.words.join(" ")) return { state: left ? "similar" : "exact", note: left, huf, fits: true, align: alignNames(a.words, b.words), tags };
 
-    const core = (words) => words.filter((w, i) => !isOptional(w, i)).length;
-    const shorter = Math.min(core(a.words), core(b.words));
+    const read = readInitials(a.words, b.words);
+    const align = alignNames(read.a, read.b).map((w) => (read.joined && w[2] === "same" && w[0].length === 1 ? [w[0], w[1], "initial"] : w));
+    const has = (kind) => align.some((w) => w[2] === kind);
+    const shorter = Math.min(coreWords(read.a).length, coreWords(read.b).length);
     const hits = align.filter((w) => !["only", "optional", "different"].includes(w[2])).length;
     const nothingLeft = !has("only") && (has("same") || has("variant"));              // ANITA DEVI and ANITA
     const enough = hits >= 2 && hits >= shorter && (shorter > 1 || !has("only"));
@@ -203,7 +235,7 @@
       return { state: "similar", note: [notes.slice(0, 2).join(", ") || "word order differs", left].filter(Boolean).join("; "), huf, fits: true, align, tags };
     }
     const [p, q] = [a.words[0], b.words[0]];
-    const firstDiffers = !wordFits(p, q) && !b.words.includes(p) && !a.words.includes(q);
+    const firstDiffers = ![p, q].some(couldBeInitials) && !wordFits(p, q) && !b.words.includes(p) && !a.words.includes(q);
     return { state: "different", note: firstDiffers ? "different first name" : "different name", huf, firstDiffers, align, tags };
   }
 
@@ -381,7 +413,7 @@
   }
 
   const api = {
-    PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SAME_SOUND, ROLE_WORDS, VALID, roleOf, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
+    PLACEHOLDERS, NAME_RULES, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, ROLE_WORDS, VALID, roleOf, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
     RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

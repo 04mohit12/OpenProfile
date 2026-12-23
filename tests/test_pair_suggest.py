@@ -40,6 +40,8 @@ NAME = ["RAVI KUMAR SHARMA", "RAVI KUMAR SHARMA"]
 VARIANT = ["MOHD SALIM KHAN", "MOHAMMED SALIM KHAN"]
 SIMILAR = ["LAXMI NARAYAN IYER", "LAKSHMI NARAYAN IYER"]
 INITIAL = ["R KUMAR SHARMA", "RAVI KUMAR SHARMA"]
+JOINED = ["RK SHARMA", "RAVI KUMAR SHARMA"]
+UNFIT = ["RK SHARMA", "MEENA SHARMA"]                       # could be initials, but not of MEENA
 FAMILY = ["RAVI SHARMA", "MEENA SHARMA"]
 LAST_NAME = ["RAVI SHARMA", "RAVI PATEL"]
 HUF = ["RAVI SHARMA HUF", "RAVI SHARMA"]
@@ -140,6 +142,27 @@ RULES = [
     (4, dict(name=INITIAL, dob=TWO_DOBS, phone=SAME_PHONE, city=SAME_CITY), "no", "medium", NO_DOB, []),
     (2, dict(name=INITIAL, dob=SAME_DOB, phone=SAME_PHONE, pan=TWO_PANS), "no", "low", NO_ID, []),
     (9, dict(name=INITIAL, pan=SAME_PAN), "yes", "high", YES_ID, ["name compatible (initials)"]),
+    # initials written together are the same as initials
+    (13, dict(name=JOINED, dob=SAME_DOB, phone=SAME_PHONE), "yes", "medium", YES_COMPATIBLE, [YES_COMPATIBLE + "; name compatible (initials); same birth date; same mobile"]),
+    (13, dict(name=JOINED, dob=SAME_DOB, city=SAME_CITY), "yes", "medium", YES_COMPATIBLE, ["same city"]),
+    (13, dict(name=["RK SHARMA", "R K SHARMA"], dob=SAME_DOB, phone=SAME_PHONE), "yes", "medium", YES_COMPATIBLE, ["name compatible (initials); same"]),
+    (14, dict(name=["RK SHARMA", "R K SHARMA"], dob=SAME_DOB), "maybe", "low", DOB_ONLY, []),
+    (14, dict(name=JOINED, dob=SAME_DOB), "maybe", "low", DOB_ONLY, ["name compatible (initials)"]),
+    (14, dict(name=JOINED, phone=SAME_PHONE, city=SAME_CITY), "maybe", "low", NO_REAL_DOB, []),
+    (9, dict(name=JOINED, pan=SAME_PAN), "yes", "high", YES_ID, ["name compatible (initials)"]),
+    (2, dict(name=JOINED, pan=TWO_PANS), "no", "high", NO_ID, []),
+    (4, dict(name=JOINED, dob=TWO_DOBS), "no", "high", NO_DOB, []),
+    # a word that could be initials is never a different first name, so No needs another ground
+    (14, dict(name=UNFIT), "maybe", "low", PARTIAL, ["the names do not match well enough"]),
+    (14, dict(name=UNFIT, dob=SAME_DOB, phone=SAME_PHONE, city=SAME_CITY), "maybe", "low", PARTIAL, ["same mobile, but the names do not match well enough"]),
+    (14, dict(name=UNFIT, gender=TWO_GENDERS), "maybe", "low", PARTIAL, ["different gender"]),
+    (14, dict(name=["RK SHARMA", "VS PATEL"]), "maybe", "low", PARTIAL, []),
+    (10, dict(name=UNFIT, pan=SAME_PAN), "maybe", "low", MIXED, ["the names do not match well enough"]),
+    (4, dict(name=UNFIT, dob=TWO_DOBS), "no", "high", NO_DOB, []),
+    (2, dict(name=UNFIT, pan=TWO_PANS), "no", "high", NO_ID, []),
+    (7, dict(name=UNFIT, passport=TWO_PASSPORTS), "no", "medium", NO_ID, []),
+    (6, dict(name=["RAM SHARMA", "RAVI SHARMA"], dob=SAME_DOB, phone=SAME_PHONE), "no", "medium", NO_FIRST, []),
+    (6, dict(name=["OM SHARMA", "RAVI SHARMA"]), "no", "medium", NO_FIRST, []),
     # everything else is Maybe
     (14, dict(name=NAME, email=SAME_EMAIL), "maybe", "medium", EMAIL_ONLY, ["same email", "same name"]),
     (14, dict(name=VARIANT, email=SAME_EMAIL, city=SAME_CITY, zip=SAME_ZIP), "maybe", "medium", EMAIL_ONLY, ["same email"]),
@@ -207,6 +230,27 @@ COMPATIBLE = [
     ("M SALIM KHAN", "MOHAMMED SALIM KHAN", "initials"),
     ("MOHD KHAN", "MOHAMMED SALIM KHAN", "middle name absent"),
     ("MR R SHARMA STAFF", "RAVI SHARMA S/O MOHAN", "initials"),
+    ("RK SHARMA", "RAVI KUMAR SHARMA", "initials"),        # initials written together
+    ("RK SHARMA", "RAVI K SHARMA", "initials"),
+    ("RK SHARMA", "R KUMAR SHARMA", "initials"),
+    ("RK SHARMA", "R.K. SHARMA", "initials"),
+    ("RKM SHARMA", "RAVI KUMAR MOHAN SHARMA", "initials"),
+    ("R KM SHARMA", "RAVI KUMAR MOHAN SHARMA", "initials"),
+    ("RK SHARMA", "RAVI MOHAN KUMAR SHARMA", "initials, middle name absent"),
+    ("MR RK SHARMA STAFF", "RAVI KUMAR SHARMA S/O MOHAN", "initials"),
+    ("SK SHARMA", "SURESH KUMAR SHARMA", "initials"),
+    ("SK KHAN", "SHAIKH KARIM KHAN", "middle name absent"),   # SK is SHAIKH here, so it stays whole
+    ("RK SHARMA", "RAVI SHARMA", ""),                      # K fits no given name
+    ("RK SHARMA", "RAVI KR SHARMA", "initials"),           # KR is KUMAR
+    ("MA KHAN", "MD ASLAM KHAN", "initials"),              # MD is MOHAMMED
+    ("RKS SHARMA", "RAVI KUMAR SHARMA", ""),               # S would be the surname
+    ("KR SHARMA", "RAVI KUMAR SHARMA", ""),                # another order
+    ("RK SHARMA", "RAVI KUMAR PATEL", ""),
+    ("RAVI RK", "RAVI RAMESH KUMAR", ""),                  # in the place of the surname
+    ("RAM SHARMA", "RAVI SHARMA", ""),                     # short real names are never split
+    ("RAM SHARMA", "RAVI ANIL MOHAN SHARMA", ""),
+    ("OM SHARMA", "ONKAR MOHAN SHARMA", ""),
+    ("RAMU SHARMA", "RAVI ANIL MOHAN UDAY SHARMA", ""),    # four letters
     ("K SHARMA", "RAVI KUMAR SHARMA", ""),                 # K fits the middle name, not the first
     ("RAVI M SHARMA", "RAVI KUMAR SHARMA", ""),            # the middle initial does not fit
     ("RAVI K M SHARMA", "RAVI MOHAN KUMAR SHARMA", ""),    # the initials are in another order
@@ -228,7 +272,7 @@ def test_which_names_are_compatible(one, two, how):
     for pair in ([one, two], [two, one]):
         got = judge(name=pair, dob=SAME_DOB, phone=SAME_PHONE, city=SAME_CITY)
         assert (got["rule"] == 13 and got["decision"] == "yes" and got["confidence"] == "medium") == bool(how), got
-        assert how in "; ".join(got["reasons"]) if how else got["decision"] != "yes" and "name compatible" not in "; ".join(got["reasons"])
+        assert f"name compatible ({how})" in got["reasons"] if how else got["decision"] != "yes" and "name compatible" not in "; ".join(got["reasons"])
 
 
 @needs_node
@@ -250,14 +294,14 @@ const choices = {
   email: [["", ""], ["RAVI.K@EXAMPLE.COM", "ravi.k@example.com"], ["NA", "NA"], ["a@b.co", "c@d.co"]],
   name: [["", ""], ["RAVI KUMAR CODE 771", "RAVI KUMAR"], ["LAXMI IYER", "LAKSHMI IYER"], ["MOHD KHAN", "MD KHAN"], ["RAVI SHAH", "MEENA SHAH"],
     ["RAVI SHAH HUF", "RAVI SHAH"], ["R SHAH", "RAVI SHAH"], ["RAMESH SHAH", "RAJESH SHAH"], ["ANITA DEVI", "ANITA"], ["RAVI S/O MOHAN", "RAVI"],
-    ["RAVI SHAH", "RAVI KUMAR SHAH"]]
+    ["RAVI SHAH", "RAVI KUMAR SHAH"], ["RK SHAH", "RAVI KUMAR SHAH"], ["RK SHAH", "MEENA SHAH"], ["RAM SHAH", "RAVI SHAH"]]
 };
 // The four ways to Yes and the grounds for No, written out again from the SOP. The names by their place in the list above.
 const PLACES = [{}, { city: ["PUNE", "PUNE"], zip: ["411001", "411001"] }, { city: ["NA", "NA"], zip: ["000000", "000000"], district: ["PUNE", "PUNE"] }];
-const sameName = [1, 3, 8, 9], fuzzy = [2], compatible = [6, 10];
+const sameName = [1, 3, 8, 9], fuzzy = [2], compatible = [6, 10, 11], couldBeInitials = [11, 12], shortName = [13];
 let list = [{}];
 for (const k of Object.keys(choices)) list = list.flatMap((g) => choices[k].map((v, i) => ({ ...g, [k]: v, ["i" + k]: i })));
-const bad = [], seen = new Set(), checked = { emailOnly: 0, fuzzyContact: 0, noPlace: 0, noDob: 0, dobOnly: 0, compatibleYes: 0 };
+const bad = [], seen = new Set(), checked = { emailOnly: 0, fuzzyContact: 0, noPlace: 0, noDob: 0, dobOnly: 0, compatibleYes: 0, initialsNo: 0, shortNo: 0 };
 let yes = 0;
 list.forEach((given, at) => {
   given.place = (at + Math.floor(at / 7)) % 3; Object.assign(given, { city: ["", ""], zip: ["", ""], district: ["", ""] }, PLACES[given.place]);
@@ -276,6 +320,9 @@ list.forEach((given, at) => {
   if (fourth && !id && ipan !== 2 && ipassport !== 2 && given.igender !== 2) {
     checked.compatibleYes += 1; if (got.decision !== "yes" || got.confidence !== "medium") bad.push(["compatible", given, got]);
   }
+  const conflict = ipan === 2 || idob === 2 || ipassport === 2;
+  if (couldBeInitials.includes(iname) && !conflict) { checked.initialsNo += 1; if (got.decision === "no") bad.push(["initials gave No", given]); }
+  if (shortName.includes(iname) && !conflict && !id) { checked.shortNo += 1; if (got.decision !== "no") bad.push(["short name", given]); }
   if ((ipan === 2 || (idob === 2 && !id) || (ipassport === 2 && ipan !== 1 && idob !== 1)) && got.decision !== "no") bad.push(["conflict", given]);
   if (!/^(SOP (Yes|No|Maybe): |Not in the SOP, so Maybe: )/.test(got.reasons[0]) || !got.reasons[0].includes({ yes: "Yes", no: "No", maybe: "Maybe" }[got.decision])) bad.push(["sop", given, got]);
   if (!text || KEYS.some((k) => given[k].some((v) => v.length > 2 && v.split(/[^A-Z0-9@.]+/i).some((w) => w.length > 2 && !["HUF", "CODE"].includes(w) && text.includes(w.toUpperCase()))))) bad.push(["value", given, text]);
@@ -286,8 +333,8 @@ for (let i = 0; i < list.length; i += 13) {
   if (JSON.stringify(judge(list[i])) !== JSON.stringify(judge(other))) turned += 1;
 }
 return [list.length, yes > 0, bad.slice(0, 3), turned, [...seen].sort((a, b) => a - b), Object.values(checked)];""")
-    assert got[:5] == [52800, True, [], 0, list(range(1, 15))]
-    assert all(n > least for n, least in zip(got[5], [1000, 1000, 1000, 1000, 500, 100], strict=True)), "each ban, and the fourth way, was really tried"
+    assert got[:5] == [67200, True, [], 0, list(range(1, 15))]
+    assert all(n > least for n, least in zip(got[5], [1000, 1000, 1000, 1000, 500, 100, 1000, 500], strict=True)), "each ban, and the fourth way, was really tried"
 
 
 @needs_node

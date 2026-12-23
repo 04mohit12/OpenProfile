@@ -245,6 +245,24 @@ const KNOWN_DIFFERENT_NAMES = [
 - A pair of words may not be in this list and in the variants. A test checks it.
 - **Remaining weakness:** two real names that are not listed can still count as similar. A similar first name is therefore weak evidence: only a matching PAN or passport can still give Yes (section 5). Add rows as you find them. The list is shown under "How pairs are compared".
 
+### Initials written together
+```js
+const SHORT_REAL_NAMES = [
+  "OM", "JAI", "RAM", "RAJ", "ANU", "SAI", "DEV",
+  "ADI", "ALI", "AVI", "BAL", "EVA", "GUL", "HEM", "IRA", "JAY", "JOY", "LAL", "PAL", "RIA", "ROY", "RUP", "SAM", "TEJ", "UMA", "VED", "VIR", "ZIA",
+  "DAS", "DEY", "JHA", "RAO", "SEN"
+];
+```
+- **A given name of 2 or 3 letters is split into initials** (RK is read as R K) only when all of these hold:
+  - it is not a given name of the other member, as the same word or a listed variant (SK stays whole beside SHAIKH);
+  - it is not in the list above;
+  - the surnames agree, and every letter then fits a given name of the other member, in order. RK SHARMA fits RAVI KUMAR SHARMA. RK SHARMA does not fit RAVI SHARMA, and KR SHARMA does not fit RAVI KUMAR SHARMA.
+- **A word that could be initials is never a different first name.** RK SHARMA and MEENA SHARMA do not fit, but the names alone never give No. It takes a different PAN, passport or birth date, or HUF on one side.
+- **A listed name is a full name.** RAM SHARMA and RAVI SHARMA have different first names.
+- The last row holds short surnames, because a surname can stand first: RAO ASHA.
+- **List only names that stand on their own.** A short form such as RAV is left out on purpose: listed, it would make RAV SHARMA and RAVI SHARMA different first names, so No. Unlisted, they are Maybe.
+- The list can be edited and is shown under "How pairs are compared".
+
 ### Details settled while building step 2
 - **Dates** are read as `YYYY-MM-DD` (also with a time), `YYYYMMDD` and `DD/MM/YYYY`, day before month. The same date in two forms is Similar, "same date, written differently". An impossible date is "not a valid date" and not evidence.
 - **Two different valid birth dates** are a conflict with the note "both valid".
@@ -271,7 +289,7 @@ The first rule that applies decides. **The first words of the reason name the SO
 | 3 | Different real birth dates, but same PAN or passport | Maybe | Low |
 | 4 | Different real birth dates | No | High; Medium when the name and a mobile or email agree |
 | 5 | Different first names, but same PAN or passport | Maybe | Low |
-| 6 | Different first names, even with the same mobile or email (family) | No | High when gender or passport also conflicts, else Medium |
+| 6 | Different first names, even with the same mobile or email (family). Never for a word that could be initials, such as RK | No | High when gender or passport also conflicts, else Medium |
 | 7 | Different valid passports, with no matching PAN or birth date | No | Medium |
 | 8 | Same PAN, passport, mobile, email or birth date, name fits, but different gender | Maybe | Low |
 | 9 | Way 1: same PAN or passport, and name fits | Yes | High |
@@ -294,7 +312,7 @@ Common cases of rule 14:
 | Any other partial match | SOP Maybe: partial match without a PAN or passport |
 
 - **Same or variant name:** every word is the same or a listed variant (section 4). Tags such as STAFF and optional words do not count. A word that is only similar, or a surname on one side only, makes it a partial match.
-- **Compatible name:** the surnames are the same or a listed variant, and the given names fit in the same order. One side may hold an initial or leave middle names out: R KUMAR SHARMA, R K SHARMA, R SHARMA and RAVI SHARMA all fit RAVI KUMAR SHARMA. The first names must belong together, so K SHARMA does not fit. Not compatible either: a wrong initial, two different middle names, a similar spelling, a surname that is missing or only an initial, and S DEVI with SITA DEVI, because DEVI is an optional word.
+- **Compatible name:** the surnames are the same or a listed variant, and the given names fit in the same order. One side may hold an initial or leave middle names out: R KUMAR SHARMA, R K SHARMA, RK SHARMA, R SHARMA and RAVI SHARMA all fit RAVI KUMAR SHARMA (for RK see section 4, "Initials written together"). The first names must belong together, so K SHARMA does not fit. Not compatible either: a wrong initial, two different middle names, a similar spelling, a surname that is missing or only an initial, and S DEVI with SITA DEVI, because DEVI is an optional word.
 - **Same city or postal code:** one of them must match and be real. A different postal code is another locality, even in the same city. District and address lines are not used.
 - **Placeholders never match**, and neither does text in an email column that is not an email address ("none given").
 - Columns about relatives (father, mother, spouse, nominee, guardian) are not used at all. First, middle and last name columns are read as one name.
@@ -460,6 +478,7 @@ Added 2026-12-23:
 11. The name word lists in section 4.
 12. Suggestions follow the SOP exactly: Yes only in the four ways of section 5. Name and email only is Maybe.
 13. A compatible name (initials, or no middle name) gives Yes with Medium confidence only with the same real birth date and the same mobile, city or postal code.
+14. Initials written together (RK) count as initials when they fit. A word that could be initials never gives No by itself.
 
 ## 13. Borrowed ideas
 Added 2026-12-22, after trying another tool for reviewing pairs with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.

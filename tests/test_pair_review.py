@@ -200,6 +200,7 @@ def test_row_orders():
     ("MOHD ALI", "MOHAMMED ALI", [["MOHD = MOHAMMED", "spelling variant"]]),
     ("SURESH NAIR", "SURESHA NAIR", [["SURESH = SURESHA", "similar spelling"]]),
     ("R NAIR", "RAVI NAIR", [["R = RAVI", "initial"]]),
+    ("RK NAIR", "RAVI KUMAR NAIR", [["R = RAVI", "initial"], ["K = KUMAR", "initial"]]),
     ("RAVI NAIR", "ANIL NAIR", [["RAVI \u2260 ANIL", "different word"]]),
     ("RAVI KUMAR NAIR", "RAVI NAIR", [["KUMAR", "only in member 1"]]),
     ("ANITA", "ANITA DEVI", [["DEVI", "may be missing"]]),
@@ -533,6 +534,8 @@ def test_the_rule_lists_can_be_read_on_the_screen():
     assert "Similar spelling: Jaro-Winkler similarity of at least 0.90. Words under 5 letters must be equal or listed. X is read as KSH." in text
     assert "Different names, however similar: RAMESH, RAJESH, RAKESH, MAHESH, NARESH, SURESH, DINESH, MUKESH, RITESH, HITESH" in text
     assert "Different names, however similar: SUNIL, SUSHIL" in text and "Different names, however similar: PRIYA, PRIYANKA" in text
+    assert "Short real names, never read as initials: OM, JAI, RAM, RAJ, ANU, SAI, DEV, " in text
+    assert "Initials written together: RK is read as R K when each letter fits a name of the other member, in order." in text
     for part in ["MR, MRS, MS, SMT, SHRI, SH, KUMARI, DR", "STAFF, STF, HUF, CODE", "S/O, D/O, W/O, C/O",
                  "MOHD = MD = MOHAMMAD = MOHAMMED = MUHAMMAD", "GH = GHULAM", "SK = SHAIKH = SHEIKH", "BHAT = BHATT = BUTT",
                  "KR = KUMAR", "DEVI, KUMARI", "1900-01-01", "000000", "9999999999"]:

@@ -117,6 +117,29 @@ NAMES = [
     ("R", "RAVI", "different", "different name"),                                                # one initial is too little
     ("RAVI NAIR", "RAVI KRISHNA NAIR", "similar", "one name is shorter"),
     ("RAVI", "RAVI NAIR", "different", "different name"),
+    # initials written together
+    ("RK NAIR", "RAVI KUMAR NAIR", "similar", "initials match"),
+    ("RK NAIR", "RAVI K NAIR", "similar", "initials match"),
+    ("RK NAIR", "R K NAIR", "similar", "initials match"),                                        # not exact: written differently
+    ("RKM NAIR", "RAVI KUMAR MOHAN NAIR", "similar", "initials match"),
+    ("R KM NAIR", "RAVI KUMAR MOHAN NAIR", "similar", "initials match"),
+    ("RK NAIR", "RAVI MOHAN KUMAR NAIR", "similar", "initials match, one name is shorter"),
+    ("SK NAIR", "SURESH KUMAR NAIR", "similar", "initials match"),                               # SK is also a short form of SHAIKH
+    ("SK NAIR", "SHAIKH KARIM NAIR", "similar", "spelling variant, one name is shorter"),        # here it is that short form
+    ("RK NAIR", "RK NAIR", "exact", ""),
+    ("RK NAIR", "NAIR RK", "similar", "word order differs"),
+    ("RK NAIR", "KUMAR RAVI NAIR", "different", "different name"),                               # another order
+    ("RK NAIR", "RAVI NAIR", "different", "different name"),                                     # K has no name to fit
+    ("RKS NAIR", "RAVI KUMAR NAIR", "different", "different name"),                              # S has no name to fit
+    ("RK NAIR", "RAVI KUMAR RAO", "different", "different name"),                                # another surname
+    ("RK NAIR", "RS KUMAR NAIR", "different", "different name"),                                 # R does not stand for RS
+    ("RK NAIR", "MEENA NAIR", "different", "different name"),                                    # does not fit, but proves nothing
+    ("MD NAIR", "RAVI NAIR", "different", "different name"),
+    ("MEENA RK NAIR", "RAVI KUMAR NAIR", "different", "different first name"),                   # MEENA is a full name
+    ("RAM NAIR", "RAVI NAIR", "different", "different first name"),                              # RAM is a real name
+    ("RAM NAIR", "RAVI ANIL MOHAN NAIR", "different", "different first name"),
+    ("OM NAIR", "ONKAR MOHAN NAIR", "different", "different first name"),
+    ("RAO ASHA", "MEENA PILLAI", "different", "different first name"),                           # a short surname in front
     ("MOHD", "MOHAMMED", "similar", "spelling variant"),
     ("MOHD SURESH K", "MOHAMMED SURESHA KHAN", "similar", "spelling variant, initials match"),
     ("RAVI NAIR STAFF", "NAIR RAVI", "similar", "word order differs; STAFF left out"),
@@ -170,6 +193,10 @@ KNOWN_DIFFERENT = [
     ["RAMESH", "RAJESH", "RAKESH", "MAHESH", "NARESH", "SURESH", "DINESH", "MUKESH", "RITESH", "HITESH"],
     ["SUNIL", "SUSHIL"], ["ANITA", "ANIKA", "ANKITA"], ["SUDESH", "SURESH"], ["VINOD", "VIJAY"], ["PRIYA", "PRIYANKA"],
 ]
+# Short words that are real names, so never initials. The first seven are the user's, the rest were added.
+SHORT_NAMES = ["OM", "JAI", "RAM", "RAJ", "ANU", "SAI", "DEV",
+               "ADI", "ALI", "AVI", "BAL", "EVA", "GUL", "HEM", "IRA", "JAY", "JOY", "LAL", "PAL", "RIA", "ROY", "RUP", "SAM", "TEJ", "UMA", "VED", "VIR", "ZIA",
+               "DAS", "DEY", "JHA", "RAO", "SEN"]
 LISTED_PAIRS = [(a, b) for row in KNOWN_DIFFERENT for i, a in enumerate(row) for b in row[i + 1:]]
 CASES += [("name", f"{a} NAIR", f"{b} NAIR", "different", "different first name") for a, b in LISTED_PAIRS]
 CASES += [("name", f"RAVI {a}", f"RAVI {b}", "different", "different name") for a, b in LISTED_PAIRS]      # as a last name too
@@ -272,6 +299,33 @@ return R.KNOWN_DIFFERENT_NAMES.flatMap((row) => R.NAME_RULES.variants.filter((v)
 """) == []
 
 
+def test_the_short_real_names_are_a_named_list():
+    listed = node("return R.SHORT_REAL_NAMES;")
+    assert listed == SHORT_NAMES and len(set(listed)) == len(listed)
+    assert all(w.isalpha() and w.isupper() and len(w) in (2, 3) for w in listed)        # longer words are never split
+
+
+def test_a_name_can_be_added_to_and_taken_from_the_short_real_names():
+    got = node("""
+const look = (a, b) => { const c = R.compareValues("name", a, b); return [c.note, R.compatibleNames(a, b)]; };
+const all = () => [look("RIN NAIR", "RAVI NAIR"), look("RIN NAIR", "RAVI INDRA NAND NAIR"), look("RAM NAIR", "RAVI ANIL MOHAN NAIR")], before = all();
+R.SHORT_REAL_NAMES.push("RIN"); R.SHORT_REAL_NAMES.splice(R.SHORT_REAL_NAMES.indexOf("RAM"), 1);
+return [before, all()];
+""")
+    initials, none = ["initials match", "initials"], ["different first name", ""]
+    assert got == [[["different name", ""], initials, none], [none, none, initials]]
+
+
+def test_no_listed_short_name_is_ever_split():
+    """The other name has a word for each letter, so only the list keeps the word whole."""
+    got = node("""
+const other = (w) => w.split("").map((c) => c + "ZZZZ").join(" ") + " NAIR", look = (w) => R.compatibleNames(w + " NAIR", other(w));
+const listed = R.SHORT_REAL_NAMES.map(look); R.SHORT_REAL_NAMES.length = 0;
+return [listed, args[0].map(look)];
+""", SHORT_NAMES)
+    assert got == [[""] * len(SHORT_NAMES), ["initials"] * len(SHORT_NAMES)]
+
+
 def test_a_listed_name_still_fits_its_own_misspelling_and_initial():
     got = node("""
 return [["RAJESH", "RAJESHA"], ["SURESH", "SURESHH"], ["RAMESH", "R"], ["ANITA", "ANITHA"]]
@@ -302,6 +356,9 @@ return [before, R.compareValues("name", "SONU RAO", "SONIYA RAO").state, R.compa
     ("ASHA RAO", "MEENA RAO", False, False, True),
     ("ASHA RAO", "ASHA NAIR", False, False, False),
     ("RAO ASHA", "ASHA NAIR", False, False, False),
+    ("RK NAIR", "RAVI KUMAR NAIR", False, True, False),
+    ("RK NAIR", "MEENA NAIR", False, False, False),
+    ("RAM NAIR", "MEENA NAIR", False, False, True),
 ])
 def test_name_facts_used_by_the_suggestions(x, y, huf, fits, first):
     for a, b in ((x, y), (y, x)):
@@ -317,7 +374,7 @@ def test_pairings_say_which_word_went_with_which():
 
 def test_random_names_give_the_same_result_with_the_members_swapped():
     got = node("""
-const words = ["R", "K", "RAVI", "KUMAR", "KR", "KUMARI", "DEVI", "MOHD", "MD", "SURESH", "SURESHA", "SURASH", "RAMESH", "RAJESH", "SUDESH", "RAMESHA", "LAXMI", "LAKSHMI", "S", "STAFF", "HUF", "SMT", "S/O", "BHAT", "BUTT"];
+const words = ["R", "K", "RAVI", "KUMAR", "KR", "KUMARI", "DEVI", "MOHD", "MD", "SURESH", "SURESHA", "SURASH", "RAMESH", "RAJESH", "SUDESH", "RAMESHA", "LAXMI", "LAKSHMI", "S", "STAFF", "HUF", "SMT", "S/O", "BHAT", "BUTT", "RK", "SK", "RKS", "RAM"];
 let seed = 7; const next = (n) => (seed = (seed * 48271) % 2147483647) % n;
 const name = () => Array.from({ length: 1 + next(5) }, () => words[next(words.length)]).join(" ");
 const bad = [], states = {};
@@ -325,7 +382,7 @@ for (let i = 0; i < 40000; i++) {
   const x = name(), y = name(), a = R.compareValues("name", x, y), b = R.compareValues("name", y, x);
   states[a.state] = (states[a.state] || 0) + 1;
   const pairs = (r, s) => (r.align || []).map((p) => [p[s], p[1 - s], p[2]].join(">")).sort().join();
-  if (a.state !== b.state || a.fits !== b.fits || a.huf !== b.huf || !!a.firstDiffers !== !!b.firstDiffers || pairs(a, 0) !== pairs(b, 1)) bad.push([x, y]);
+  if (a.state !== b.state || a.fits !== b.fits || a.huf !== b.huf || R.compatibleNames(x, y) !== R.compatibleNames(y, x) || !!a.firstDiffers !== !!b.firstDiffers || pairs(a, 0) !== pairs(b, 1)) bad.push([x, y]);
 }
 return [bad.slice(0, 5), states];
 """)
@@ -362,6 +419,8 @@ MARKS = [
     ("name", "MOHD NAIR", "MOHAMMED NAIR", [], ["AMME"]),
     ("name", "R NAIR", "RAVI NAIR", [], ["AVI"]),
     ("name", "RAVI NAIR", "RAVI KRISHNA NAIR", [], ["KRISHNA"]),
+    ("name", "RK NAIR", "RAVI KRISHNA NAIR", [], ["AVI", "RISHNA"]),
+    ("name", "R.K. NAIR", "RK NAIR", [], []),
     ("name", "RAVI NAIR S/O MOHAN", "NAIR RAVI", [], []),
     ("pan", "ABCDE1234F", "ZYXWV9876K", [], []),                   # nothing in common: no marks
     ("name", "ASHA RAO", "ASHA RAO", [], []),
