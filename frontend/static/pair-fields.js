@@ -84,7 +84,7 @@
   function suggestType(name) {
     const text = String(name).toUpperCase(), find = (part) => (TYPE_WORDS.find((row) => row[1].test(part)) || ["other"])[0];
     const type = find(text), place = find(text.slice(text.lastIndexOf("|") + 1)), places = ["city", "state", "district"];
-    return places.includes(type) && places.includes(place) ? place : type;           // CITYDATA|state is a state
+    return places.includes(type) && places.includes(place) ? place : type;           // CITYINFO|state is a state
   }
   const has = (table, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(table, key);
   const isType = (type) => has(FIELD_TYPES, type), isEntity = (entity) => has(ENTITIES, entity);

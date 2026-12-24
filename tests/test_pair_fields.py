@@ -15,11 +15,11 @@ from test_pair_suggest import FAMILY, NAME, SAME_DOB, SAME_PAN, SAME_PHONE, TWO_
 
 # The same person fields, as three systems name them. The second and third are the made-up clients.
 TYPES = ["first_name", "pan", "dob", "gender", "phone", "city", "state", "postal", "address"]
-USUAL = ["PERNAME|onmFirst", "PAN|idNumber", "DOB|dateVal", "GENDER|attrVal", "PERPHONE|phNumber", "PERADDRESS|city", "PERADDRESS|state", "PERADDRESS|postalcode", "PERADDRESS|address1"]
+USUAL = ["XYZNAME|theFirst", "PAN|numValue", "DOB|dayText", "GENDER|oneText", "XYZPHONE|telValue", "XYZADDRESS|city", "XYZADDRESS|state", "XYZADDRESS|postalcode", "XYZADDRESS|address1"]
 NORTHWIND = ["CUST_FULL_NM", "TAX_REF", "BORN_ON", "SX", "CONTACT_NO", "TOWN", "REGION", "PIN", "STREET"]
 BLUEPEAK = ["a", "b", "c", "d", "e", "f", "g", "h", "i"]
 # Names that say something else than the type. The type must win.
-MISLEADING = ["PAN|city", "PERNAME|x", "PHONE", "STATE", "DOB|dateVal", "GENDER", "EMAIL", "PASSPORT|idNumber", "FATHER_NAME"]
+MISLEADING = ["PAN|city", "XYZNAME|x", "PHONE", "STATE", "DOB|dayText", "GENDER", "EMAIL", "PASSPORT|numValue", "FATHER_NAME"]
 
 PLACE = {"city": ["PUNE", "PUNE"], "state": ["MAHARASHTRA", "MAHARASHTRA"]}
 PAIRS = [
@@ -49,20 +49,20 @@ def test_the_rules_do_not_read_column_names():
 
 def test_the_rules_hold_no_words_of_column_names():
     source = "".join((STATIC / name).read_text(encoding="utf-8") for name in ("pair-rules.js", "pair-suggest.js"))
-    assert not re.search(r"onmFirst|idNumber|PERNAME|PERADDRESS|PHNUMBER|DISTRICT/|/CITY|/STATE|NOMINEE|\\.column\\b", source)
+    assert not re.search(r"theFirst|numValue|XYZNAME|XYZADDRESS|PHNUMBER|DISTRICT/|/CITY|/STATE|NOMINEE|\\.column\\b", source)
 
 
 @pytest.mark.parametrize("names, types", [
     (USUAL, ["first_name", "pan", "dob", "gender", "phone", "city", "state", "postal", "address"]),
-    (["PERNAME|onmMiddle", "PERNAME|onmLast", "SURNAME", "FAMILY_NAME", "NAME"], ["middle_name", "last_name", "last_name", "last_name", "full_name"]),
-    (["PERADDRESS|district", "PERADDRESS|subdistrict", "KYC|idNumber", "DL|idNumber", "SOMETHING|else", "CITYDATA|state"], ["district", "district", "kyc", "licence", "other", "state"]),
+    (["XYZNAME|theMiddle", "XYZNAME|theLast", "SURNAME", "FAMILY_NAME", "NAME"], ["middle_name", "last_name", "last_name", "last_name", "full_name"]),
+    (["XYZADDRESS|district", "XYZADDRESS|subdistrict", "KYC|numValue", "DL|numValue", "SOMETHING|else", "CITYINFO|state"], ["district", "district", "kyc", "licence", "other", "state"]),
 ], ids=["usual", "names", "more"])
 def test_a_type_is_suggested_from_the_column_name(names, types):
     assert page(f"return rules.fieldsOf({json.dumps(names)}).map((f) => f.type);") == types
 
 
 def test_columns_about_a_relative_are_marked_and_say_nothing_about_the_person():
-    got = page(JUDGE + """const fields = rules.fieldsOf(["FATHER_NAME", "NOMINEE|birthDt", "PERNAME|onmFirst"]);
+    got = page(JUDGE + """const fields = rules.fieldsOf(["FATHER_NAME", "NOMINEE|birthOn", "XYZNAME|theFirst"]);
         const own = fields.map((f) => ({ ...f, relative: false }));
         const given = { full_name: ["RAVI SHARMA", "RAVI SHARMA"], dob: ["1984-05-12", "1991-11-30"], first_name: ["RAVI SHARMA", "RAVI SHARMA"] };
         return [fields.map((f) => f.relative), judge(fields, given)[0].decision, judge(own, given)[0].decision];""")

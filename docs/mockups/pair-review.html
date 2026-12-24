@@ -294,7 +294,7 @@
   <div class="pal-foot">Up and Down to choose, Enter to run, Esc to close</div>
 </dialog>
 
-<script type="application/json" id="data">{"columns":["PERNAME|onmFirst","PAN|idNumber","PASSPORT|idNumber","DOB|dateVal","GENDER|attrVal","PERPHONE|phNumber","PEREMAIL|emailAddr","PERADDRESS|address1","PERADDRESS|city","PERADDRESS|postalcode"],"total_members":482310,"score_counts":[[3.0,9006],[3.5,7644],[4.0,6484],[4.5,5501],[5.0,4673],[5.5,3967],[6.0,3362],[6.5,2852],[7.0,2421],[7.5,2058],[8.0,1746],[8.5,1484],[9.0,1258],[9.5,1064],[10.0,904],[10.5,771],[11.0,650],[11.5,560],[12.0,476],[12.5,398],[13.0,344],[13.5,292],[14.0,251],[14.5,207],[15.0,182],[15.5,155],[16.0,130],[16.5,114],[17.0,94],[17.5,81],[18.0,70],[18.5,63],[19.0,48],[19.5,45],[20.0,40],[20.5,30],[21.0,31],[21.5,23]],
+<script type="application/json" id="data">{"columns":["XYZNAME|theFirst","PAN|numValue","PASSPORT|numValue","DOB|dayText","GENDER|oneText","XYZPHONE|telValue","XYZEMAIL|mailValue","XYZADDRESS|address1","XYZADDRESS|city","XYZADDRESS|postalcode"],"total_members":482310,"score_counts":[[3.0,9006],[3.5,7644],[4.0,6484],[4.5,5501],[5.0,4673],[5.5,3967],[6.0,3362],[6.5,2852],[7.0,2421],[7.5,2058],[8.0,1746],[8.5,1484],[9.0,1258],[9.5,1064],[10.0,904],[10.5,771],[11.0,650],[11.5,560],[12.0,476],[12.5,398],[13.0,344],[13.5,292],[14.0,251],[14.5,207],[15.0,182],[15.5,155],[16.0,130],[16.5,114],[17.0,94],[17.5,81],[18.0,70],[18.5,63],[19.0,48],[19.5,45],[20.0,40],[20.5,30],[21.0,31],[21.5,23]],
 "pairs":[
 {"n":1,"score":8.2,"original":8.2,"truth":"Maybe","members":[{"memrecno":100002,"source":"CRM","more":"N","values":["SHALINI KUMAR REDDY","","Z0000147","1971-12-24","F","","shalini.reddy147@example.com","227 MG ROAD","KOCHI","682016"]},{"memrecno":100003,"source":"CARDS","more":"N","values":["SHALINI REDDY","ZZZPR0147Z","","","F","9000000148","shalini.reddy147@example.com","103 MARKET LANE","KOCHI","682016"]}]},
 {"n":2,"score":14.3,"original":14.3,"truth":"Yes","members":[{"memrecno":100004,"source":"CARDS","more":"N","values":["DIVYA PRASAD IYER","ZZZPI0073Z","Z0000073","1998-03-18","F","9000000073","divya.iyer73@example.com","121 MARKET LANE","JAIPUR","302001"]},{"memrecno":100005,"source":"CARDS","more":"N","values":["D P IYER","","Z0000073","1998-03-18","F","9000000073","divya.iyer73@example.com","121 MARKET LANE","JAIPUR","302001"]}]},
@@ -701,7 +701,7 @@ var INFO = ["memrecno", "Source", "Has more data?"];
 var pairs, cur, undoStack, rulesRun, tab = "review", layout, order = "file", dense = false, focusOn = false, showSug = false, auto = true;
 var filter = { status: "All", from: "", to: "", conflict: false, by: "any" }, sel = {}, tableRows = TABLE_STEP;
 var lines = null, withScoreRules = false, team = { mode: "split", n: 3, shared: 30, fix: {} };
-var draft = { value: "No", conds: [{ f: "PAN|idNumber", op: "conflict" }] };
+var draft = { value: "No", conds: [{ f: "PAN|numValue", op: "conflict" }] };
 
 /* Mock-up only: a few names that show spelling variants and initials */
 var RENAME = { 41: ["MEENA CHANDRA VERMA", "REKHA VERMA"], 42: ["MOHD IRFAN SHAIKH", "MOHAMMED IRFAN SHEIKH"], 47: ["GH NABI BHAT STAFF", "GHULAM NABI BHATT"], 50: ["SMT SUNITA DEVI W/O RAJ KR", "SUNITA"] };
@@ -713,8 +713,8 @@ function resetLayout() { layout = INFO.concat(D.columns).map(function (c) { retu
 function load(decided) {
   var t0 = new Date(2026, 11, 22, 10, 0, 0).getTime();
   rulesRun = decided === "all" ? [
-    { id: 1, conds: [{ f: "PAN|idNumber", op: "conflict" }], value: "No", time: t0 + 9e5 },
-    { id: 2, conds: [{ f: "score", op: "min", v: 17 }, { f: "PAN|idNumber", op: "exact" }], value: "Yes", time: t0 + 1e6 }] : [];
+    { id: 1, conds: [{ f: "PAN|numValue", op: "conflict" }], value: "No", time: t0 + 9e5 },
+    { id: 2, conds: [{ f: "score", op: "min", v: 17 }, { f: "PAN|numValue", op: "exact" }], value: "Yes", time: t0 + 1e6 }] : [];
   pairs = D.pairs.map(function (p) {
     var rows = comparePair(D.columns, p), human = p.truth, s = suggest(rows), from = "", rule = null;
     s.why = s.why.filter(Boolean);
@@ -901,7 +901,7 @@ function markPicked(v) {
 /* Bulk rules */
 var OPS = [["same", "is the same or similar"], ["exact", "is exactly the same"], ["similar", "is similar"], ["conflict", "is a conflict"], ["different", "is different or a conflict"], ["none", "is not evidence"]];
 var SCORE_OPS = [["min", "is at least"], ["max", "is at most"]];
-var STARTERS = [["Different valid PANs", "No", [{ f: "PAN|idNumber", op: "conflict" }]], ["Same PAN and same name", "Yes", [{ f: "PAN|idNumber", op: "exact" }, { f: "PERNAME|onmFirst", op: "same" }]], ["Different real birth dates, no PAN to compare", "No", [{ f: "DOB|dateVal", op: "conflict" }, { f: "PAN|idNumber", op: "none" }]], ["High score and same PAN", "Yes", [{ f: "score", op: "min", v: 17 }, { f: "PAN|idNumber", op: "exact" }]]];
+var STARTERS = [["Different valid PANs", "No", [{ f: "PAN|numValue", op: "conflict" }]], ["Same PAN and same name", "Yes", [{ f: "PAN|numValue", op: "exact" }, { f: "XYZNAME|theFirst", op: "same" }]], ["Different real birth dates, no PAN to compare", "No", [{ f: "DOB|dayText", op: "conflict" }, { f: "PAN|numValue", op: "none" }]], ["High score and same PAN", "Yes", [{ f: "score", op: "min", v: 17 }, { f: "PAN|numValue", op: "exact" }]]];
 function matches(conds, x) {
   return conds.every(function (c) {
     if (c.f === "score") return c.op === "max" ? x.p.score <= +c.v : x.p.score >= +c.v;
@@ -1152,7 +1152,7 @@ var ACT = {
   accept: function () { var x = cur; decide([x], x.sug.s, "sug"); toast("Suggestion accepted for pair " + x.p.n, true); draw(); },
   acceptOne: function (b) { var x = pairs[b.dataset.v - 1]; decide([x], x.sug.s, "sug"); toast("Suggestion accepted for pair " + x.p.n, true); draw(); },
   mark: function (b) { markPicked(b.dataset.v); }, unselect: function () { sel = {}; draw(); }, more: function () { tableRows += TABLE_STEP; draw(); },
-  addCond: function () { draft.conds.push({ f: "PERNAME|onmFirst", op: "same" }); draw(); }, dropCond: function (b) { draft.conds.splice(+b.dataset.v, 1); draw(); }, ruleValue: function (b) { draft.value = b.dataset.v; draw(); }, starter: function (b) { useStarter(+b.dataset.v); },
+  addCond: function () { draft.conds.push({ f: "XYZNAME|theFirst", op: "same" }); draw(); }, dropCond: function (b) { draft.conds.splice(+b.dataset.v, 1); draw(); }, ruleValue: function (b) { draft.value = b.dataset.v; draw(); }, starter: function (b) { useStarter(+b.dataset.v); },
   undoRule: function (b) { var l = pairs.filter(function (x) { return x.rule === +b.dataset.v; }); decide(l, null, ""); toast("Rule undone: " + plural(l.length, "pair") + " undecided again", true); draw(); },
   suggested: function () { lines = null; draw(); }, teamMode: function (b) { team.mode = b.dataset.v; draw(); }, fix: function (b) { team.fix[b.dataset.n] = b.dataset.v; draw(); },
   lab: function (b) { var i = +b.dataset.i, to = i + +b.dataset.by; moveLabel(i, to); labels('[data-i="' + to + '"][data-by="' + b.dataset.by + '"]'); }

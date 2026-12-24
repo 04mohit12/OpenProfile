@@ -1000,7 +1000,7 @@ def validate_column(
     non_null = values.drop_nulls().str.strip_chars()
     usable = non_null.filter(non_null != "")
 
-    # The name alone is not enough: MobileValidated or EconsentEmail hold
+    # The name alone is not enough: MobileValidated or AllowsEmail hold
     # Yes/No or status words. Validate only when at least half the values
     # look like what the name says (an "@", or at least 7 digits). In an
     # identifier (mobile_device_id) digits are not enough: half must be phone
@@ -1057,7 +1057,7 @@ FLAG_OTHER_VALUE_LIMIT = 10
 
 
 def is_flag_name(column_name: str) -> bool:
-    """Bpmflag, KYCFlag, nri_ind, MinorIndicator, consent_yn, is_active, has_kyc."""
+    """Autoflag, KYCFlag, nri_ind, MinorIndicator, consent_yn, is_active, has_kyc."""
     tokens = name_tokens(column_name)
     return bool(tokens) and (
         tokens[-1].endswith("flag")
@@ -1565,7 +1565,7 @@ def has_evidence(rows: int, a_squares: int, ab_squares: int, b_squares: int) -> 
 
 def _has_relationship_word(column_name: str, words: tuple[str, ...]) -> bool:
     """A word as itself or with a number suffix ("panno"); contact words also
-    at the end of a word ("vcmob"). "panel" is not "pan"."""
+    at the end of a word ("altmob"). "panel" is not "pan"."""
     return any(
         any(t == w + suffix for suffix in REL_NUMBER_SUFFIXES) or (w in REL_WORD_ENDINGS and t.endswith(w))
         for t in name_tokens(column_name) for w in words

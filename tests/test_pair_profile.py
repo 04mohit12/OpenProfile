@@ -112,11 +112,11 @@ def test_a_profile_gives_the_columns_of_a_client_their_types(columns):
 
 @needs_node
 def test_a_column_that_the_profile_does_not_name_keeps_its_suggested_type():
-    got = page("""const p = { ...profiles.defaultProfile(), fields: { "PAN|idNumber": { type: "other", relative: false }, X: { type: "phone", relative: true } } };
-      const names = ["PAN|idNumber", "X", "PERNAME|onmFirst", "FATHER_NAME", "__proto__", "constructor"], fields = profiles.fieldsFor(p, names);
+    got = page("""const p = { ...profiles.defaultProfile(), fields: { "PAN|numValue": { type: "other", relative: false }, X: { type: "phone", relative: true } } };
+      const names = ["PAN|numValue", "X", "XYZNAME|theFirst", "FATHER_NAME", "__proto__", "constructor"], fields = profiles.fieldsFor(p, names);
       const next = profiles.withFields(p, fields); return [fields.map((f) => [f.name, f.type, f.relative]), Object.keys(next.fields), Object.keys(p.fields).length];""")
-    assert got == [[["PAN|idNumber", "other", False], ["X", "phone", True], ["PERNAME|onmFirst", "first_name", False], ["FATHER_NAME", "full_name", True],
-                    ["__proto__", "other", False], ["constructor", "other", False]], ["PAN|idNumber", "X", "PERNAME|onmFirst", "FATHER_NAME", "__proto__", "constructor"], 2]
+    assert got == [[["PAN|numValue", "other", False], ["X", "phone", True], ["XYZNAME|theFirst", "first_name", False], ["FATHER_NAME", "full_name", True],
+                    ["__proto__", "other", False], ["constructor", "other", False]], ["PAN|numValue", "X", "XYZNAME|theFirst", "FATHER_NAME", "__proto__", "constructor"], 2]
 
 
 BAD = [
@@ -183,7 +183,7 @@ def test_the_pairs_are_compared_again_and_no_decision_changes():
       const marks = () => session.items.map((i) => [i.number, i.decision, i.from, i.time, i.bulk]);
       session.accept([session.find("12")], () => ({ decision: "yes" }), 5); session.mark([session.find("20")], "no", 6);
       const before = marks(), was = session.items.map((i) => i.results[0].state);
-      const profile = profiles.read(JSON.stringify({ ...given, fields: { "DOB|dateVal": { type: "unused" } } })); rules.useWords(profile.words);
+      const profile = profiles.read(JSON.stringify({ ...given, fields: { "DOB|dayText": { type: "unused" } } })); rules.useWords(profile.words);
       session.compareAgain(profiles.fieldsFor(profile, session.columns));
       const after = marks(), now = session.items.map((i) => [i.results[0].state, i.results[1].state, i.conflict]), fields = session.fields.map((f) => f.type);
       session.undo(); return [JSON.stringify(before) === JSON.stringify(after), was, now, fields, session.find("20").decision, session.canUndo];""")
@@ -209,7 +209,7 @@ def test_a_decided_pair_keeps_its_note_for_mdm():
 def test_a_loaded_profile_changes_suggestions_and_leaves_the_file_alone():
     got = page(SCREEN + """openTab("suggestions"); const counts = () => css("pr-accept-all").length + "|" + one(all((n) => n.getAttribute && n.getAttribute("role") === "tabpanel")).textContent.replace("The default profile is in use, with the suggested column types. No decision was changed.", "");
       const first = counts(), saved = decisions();
-      await loadProfile(JSON.stringify({ ...given, words: {}, fields: { "PAN|idNumber": { type: "unused" }, "PERNAME|onmFirst": { type: "unused" } } }));
+      await loadProfile(JSON.stringify({ ...given, words: {}, fields: { "PAN|numValue": { type: "unused" }, "XYZNAME|theFirst": { type: "unused" } } }));
       openTab("suggestions"); const second = counts(); openTab("rules"); click(inBox("Use the default")); openTab("suggestions");
       return [first !== second, counts() === first, decisions() === saved];""")
     assert got == [True, True, True]

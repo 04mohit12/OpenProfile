@@ -16,8 +16,8 @@ A_REVIEWED = "pair_review_batch_a_reviewed.xls"
 
 # Two people with nothing in common to compare. A test fills in what it is about.
 PAIR = """
-const COLUMNS = ["PAN|idNumber", "PASSPORT|idNumber", "DOB|dateVal", "GENDER|attrVal", "PERPHONE|phNumber", "EMAIL|emailAddr", "PERNAME|onmFirst", "PERADDRESS|city", "PERADDRESS|postalcode", "PERADDRESS|district",
-  "AADHAAR|idNumber", "DRIVINGLICENSE|idNumber", "VOTER|idNumber", "PERADDRESS|state", "PERADDRESS|address1"];
+const COLUMNS = ["PAN|numValue", "PASSPORT|numValue", "DOB|dayText", "GENDER|oneText", "XYZPHONE|telValue", "EMAIL|mailValue", "XYZNAME|theFirst", "XYZADDRESS|city", "XYZADDRESS|postalcode", "XYZADDRESS|district",
+  "AADHAAR|numValue", "DRIVINGLICENSE|numValue", "VOTER|numValue", "XYZADDRESS|state", "XYZADDRESS|address1"];
 const KEYS = ["pan", "passport", "dob", "gender", "phone", "email", "name", "city", "zip", "district", "aadhaar", "licence", "voter", "state", "line"];
 const pairOf = (given) => ({ members: [0, 1].map((m) => ({ values: KEYS.map((k) => (given[k] ? given[k][m] : "")) })) });
 const judge = (given) => suggest.suggest(rules, rules.fieldsOf(COLUMNS), pairOf(given));
@@ -409,7 +409,7 @@ def test_a_placeholder_name_is_not_a_name():
     for name in (["TEST", "TEST"], ["NA", "NA"], ["UNKNOWN", "RAVI NAIR"], ["TEST TEST", "TEST TEST"]):
         assert judge(name=name, pan=SAME_PAN) == judge(name=["", ""], pan=SAME_PAN), name
     # in a file with one column for each part, a placeholder part is left out
-    got = page("""const columns = ["PERNAME|onmFirst", "PERNAME|onmLast", "PAN|idNumber"];
+    got = page("""const columns = ["XYZNAME|theFirst", "XYZNAME|theLast", "PAN|numValue"];
         const pair = (one, two) => { const p = { members: [{ values: [...one, "ABCPK1234L"] }, { values: [...two, "ABCPK1234L"] }] };
           return suggest.suggest(rules, rules.fieldsOf(columns), p); };
         return [pair(["RAVI", "NA"], ["RAVI", "NA"]), pair(["RAVI", ""], ["RAVI", ""]), pair(["NA", "NAIR"], ["NA", "NAIR"]), pair(["", "NAIR"], ["", "NAIR"])];""")
@@ -540,17 +540,17 @@ return [list.length, bad.slice(0, 3), Object.values(count).every((n) => n > 1000
 def test_name_columns_are_read_as_one_name():
     got = page("""
 const judge = (columns, one, two) => { const s = suggest.suggest(rules, rules.fieldsOf(columns), { members: [{ values: one }, { values: two }] }); return [s.rule, s.decision, s.confidence, s.reasons.join("; ")]; };
-const parts = ["PERNAME|onmFirst", "PERNAME|onmMiddle", "PERNAME|onmLast", "PERPHONE|phNumber", "PERADDRESS|city"], mobile = "9812345670";
+const parts = ["XYZNAME|theFirst", "XYZNAME|theMiddle", "XYZNAME|theLast", "XYZPHONE|telValue", "XYZADDRESS|city"], mobile = "9812345670";
 return [
   judge(parts, ["RAVI", "", "SHARMA", mobile, "PUNE"], ["RAVI", "", "SHARMA", mobile, "PUNE"]),
   judge(parts, ["RAVI", "", "SHARMA", mobile, "PUNE"], ["RAVI", "KUMAR", "SHARMA", mobile, "PUNE"]),
   judge(parts, ["RAVI", "", "SHARMA", mobile, "PUNE"], ["RAVI", "", "PATEL", mobile, "PUNE"]),
   judge(parts, ["RAVI", "", "SHARMA", mobile, "PUNE"], ["MEENA", "", "SHARMA", mobile, "PUNE"]),
   judge(parts, ["", "", "SHARMA", mobile, "PUNE"], ["MEENA", "", "PATEL", mobile, "PUNE"]),
-  judge(["PERNAME|onmLast", "PERNAME|onmFirst", "PERPHONE|phNumber", "PERADDRESS|city"], ["SHARMA", "LAXMI", mobile, "PUNE"], ["SHARMA", "LAKSHMI", mobile, "PUNE"]),
-  judge(["FATHERNAME|onmFirst", "PERNAME|onmFirst", "PERPHONE|phNumber", "PERADDRESS|city"], ["MOHAN SHARMA", "RAVI SHARMA", mobile, "PUNE"], ["SURESH PATEL", "RAVI SHARMA", mobile, "PUNE"]),
-  judge(["PERPHONE|phNumber", "MOBILE|phNumber", "PERNAME|onmFirst", "PERADDRESS|city"], ["9712345671", mobile, "RAVI SHARMA", "PUNE"], [mobile, mobile, "RAVI SHARMA", "PUNE"]),
-  judge(["PERPHONE|phNumber", "PERNAME|onmFirst", "NOMINEEADDRESS|city"], [mobile, "RAVI SHARMA", "PUNE"], [mobile, "RAVI SHARMA", "PUNE"])
+  judge(["XYZNAME|theLast", "XYZNAME|theFirst", "XYZPHONE|telValue", "XYZADDRESS|city"], ["SHARMA", "LAXMI", mobile, "PUNE"], ["SHARMA", "LAKSHMI", mobile, "PUNE"]),
+  judge(["FATHERNAME|theFirst", "XYZNAME|theFirst", "XYZPHONE|telValue", "XYZADDRESS|city"], ["MOHAN SHARMA", "RAVI SHARMA", mobile, "PUNE"], ["SURESH PATEL", "RAVI SHARMA", mobile, "PUNE"]),
+  judge(["XYZPHONE|telValue", "MOBILE|telValue", "XYZNAME|theFirst", "XYZADDRESS|city"], ["9712345671", mobile, "RAVI SHARMA", "PUNE"], [mobile, mobile, "RAVI SHARMA", "PUNE"]),
+  judge(["XYZPHONE|telValue", "XYZNAME|theFirst", "NOMINEEADDRESS|city"], [mobile, "RAVI SHARMA", "PUNE"], [mobile, "RAVI SHARMA", "PUNE"])
 ];""")
     assert [g[:3] for g in got] == [[12, "yes", "medium"], [14, "maybe", "medium"], [14, "maybe", "low"], [6, "no", "medium"], [14, "maybe", "low"],
                                     [14, "maybe", "low"], [12, "yes", "medium"], [12, "yes", "medium"], [14, "maybe", "medium"]]
@@ -559,9 +559,9 @@ return [
 
 @needs_node
 @pytest.mark.parametrize("columns,one,two", [
-    (["PERNAME|onmFirst", "NOMINEE|birthDt"], ["RAVI SHARMA", "1984-05-12"], ["RAVI SHARMA", "1984-05-12"]),
-    (["PERNAME|onmFirst", "NOMINEE|birthDt"], ["RAVI SHARMA", "1984-05-12"], ["RAVI SHARMA", "1991-11-30"]),
-    (["PERNAME|onmFirst", "SPOUSEPAN|PAN"], ["RAVI SHARMA", "ABCPK1234L"], ["RAVI SHARMA", "ABCPK1234L"]),
+    (["XYZNAME|theFirst", "NOMINEE|birthOn"], ["RAVI SHARMA", "1984-05-12"], ["RAVI SHARMA", "1984-05-12"]),
+    (["XYZNAME|theFirst", "NOMINEE|birthOn"], ["RAVI SHARMA", "1984-05-12"], ["RAVI SHARMA", "1991-11-30"]),
+    (["XYZNAME|theFirst", "SPOUSEPAN|PAN"], ["RAVI SHARMA", "ABCPK1234L"], ["RAVI SHARMA", "ABCPK1234L"]),
 ])
 def test_the_columns_of_a_relative_are_not_evidence(columns, one, two):
     got = page(f"return suggest.suggest(rules, rules.fieldsOf({json.dumps(columns)}), {{ members: [{{ values: {json.dumps(one)} }}, {{ values: {json.dumps(two)} }}] }});")
@@ -840,3 +840,14 @@ def test_another_passport_licence_or_voter_id_never_weakens_a_match_on_a_strong_
         got = judged(base, *({**base, **other} for other in others))
         assert got == [got[0]] * 5
         assert got[0][0] == "yes" or "pan" not in strong
+
+
+@pytest.mark.parametrize("kind, two", [("pan", TWO_PANS), ("aadhaar", TWO_AADHAARS)])
+def test_a_different_pan_or_aadhaar_always_counts_as_a_conflict(kind, two):
+    """Only a different passport, licence or voter ID is ignored beside a matching strong ID. A different
+    PAN gives No; a different Aadhaar holds back every Yes."""
+    strong = {"pan": {"passport": SAME_PASSPORT, "aadhaar": SAME_AADHAAR}, "aadhaar": {"pan": SAME_PAN, "passport": SAME_PASSPORT}}[kind]
+    beside = [{}, *({key: value} for key, value in strong.items()), strong]
+    base = {"name": NAME, "dob": SAME_DOB, "phone": SAME_PHONE, "zip": ["411001", "411001"]}
+    assert {got[0] for got in judged(*({**base, **ids} for ids in beside))} == {"yes"}
+    assert {got[0] for got in judged(*({**base, **ids, kind: two} for ids in beside))} == {"no" if kind == "pan" else "maybe"}

@@ -3,7 +3,7 @@
 **Status:** draft for approval, 2026-12-11. Nothing built yet.
 
 ## Goal
-Save a profile, load it later, and see what changed between two extracts of the same data (for example the November and December MDM doctor master): structure, volume, keys, completeness, validity, values and relationships, most important first.
+Save a profile, load it later, and see what changed between two extracts of the same data (for example the November and December customer master): structure, volume, keys, completeness, validity, values and relationships, most important first.
 
 ## Where it runs
 - **Saving:** the browser builds the JSON from the profile it already shows and downloads it. Nothing is stored on the server (there is no storage policy yet, and Render's disk is not kept).

@@ -20,7 +20,7 @@ pytestmark = needs_node
 
 SUGGESTED = {
     "full_name": ["FULL_NM", "CUST_FULL_NM", "NAME", "CARD_HOLDER_NAME", "CUSTOMER_NAME"],
-    "first_name": ["FIRST_NM", "FNAME", "PERNAME|onmFirst"], "middle_name": ["MIDDLE_NM", "MNAME"], "last_name": ["LAST_NM", "LNAME", "SURNAME"],
+    "first_name": ["FIRST_NM", "FNAME", "XYZNAME|theFirst"], "middle_name": ["MIDDLE_NM", "MNAME"], "last_name": ["LAST_NM", "LNAME", "SURNAME"],
     "org_name": ["ORG_NAME", "Company Name", "VENDOR_NAME", "SUPPLIER NAME", "EMPLOYER", "LEGAL_NAME", "TRADE_NAME", "LAST_EMPLOYER_NAME"],
     "pan": ["PAN", "PAN_NO", "PAN NUMBER", "PANNO", "PAN_CARD_NO"], "aadhaar": ["AADHAAR_CARD_NO", "UID"], "voter": ["EPIC_NO"], "licence": ["DL_NO"],
     "dob": ["DOB", "BIRTH_DT", "BORN_ON"], "gender": ["SEX", "Gender"],
@@ -30,7 +30,7 @@ SUGGESTED = {
     "gstin": ["GSTIN", "GST_NO"], "inc_date": ["INC_DATE", "DATE_OF_INCORPORATION", "INCORPORATION DATE"],
     "customer_no": ["CUSTOMER_ID", "CUST_NO", "CLIENT CODE"], "employee_no": ["EMP_NO", "EMPLOYEE_ID", "STAFF_CODE"], "vendor_no": ["VENDOR_NO", "SUPPLIER_CODE"],
     "account_no": ["ACCOUNT_NO", "ACCT_NUM", "ACC_NO"], "card_no": ["CARD_NO", "CREDIT_CARD_NUMBER"], "collateral_no": ["COLLATERAL_ID"],
-    "other": ["ETHNICITY", "CAPACITY", "STATEMENT_DATE", "BRANCH_NAME", "BANK_NAME", "COUNTRY_NAME", "BIRTH_PLACE", "PLACE_OF_BIRTH", "ADDRESS_TYPE", "PERADDRESS|country",
+    "other": ["ETHNICITY", "CAPACITY", "STATEMENT_DATE", "BRANCH_NAME", "BANK_NAME", "COUNTRY_NAME", "BIRTH_PLACE", "PLACE_OF_BIRTH", "ADDRESS_TYPE", "XYZADDRESS|country",
               "ACCOUNT_TYPE", "CARD_EXPIRY", "RATION_CARD_NO", "COMPANY_SIZE", "TAX_REF", "SX", "CONTACT_NOTE", "PINNED", "INCOME", "REMARK"],
 }
 

@@ -22,7 +22,7 @@ Design and decisions: `docs/design-pair-review.md`. Not merged into `feature/adv
   - Second round: a marker in a name is enough for joint, except MEENA W/O RAVI beside MEENA (one person, unless the genders differ); without one, another given name and different genders. Same PAN stays No, High. Any driving licence value counts. ABCDE1234F and 9876543210 are placeholders. A review report also brings removed notes back.
 - **Selectable rules for any client (2026-12-24), steps 1-6 of 11:** the rules read column types only; client words and placeholder values are a profile to save and load (never committed); every rule has an ID and a switch; pairs decided by hand and in bulk are counted apart; a file opens on its column types and entity. Batch A/B suggestions did not change in steps 2 to 6. The proposed rules: `docs/pair-review-rules.md`.
 - **Not started, waits for approval:** steps 7-11 (optional cleaning rules, general rules G1-G11, presets for the other entities, rules made by the user). Birth dates with a typing error (P12) are being checked.
-- **Tests:** 3408 passed, 24 skipped.
+- **Tests:** 3418 passed, 24 skipped.
 - **Open:** import of a saved file into MDM is not proven; test on a second Render service; step 8 waits for that test.
 - **Checked on Render (sign-in):** bad email, rate limit, wrong code, real sign-in and sign-out all work.
 
@@ -44,21 +44,20 @@ Design and decisions: `docs/design-pair-review.md`. Not merged into `feature/adv
 - `89d9f0e` `/profile/csv` profiling runs in a worker thread, so one large profile no longer blocks other requests.
 - `b54fd13` The browser engine reads CSV like the main app: a quoted `""` is blank, not NULL; empty lines before the header are skipped.
 - `7db68c8` `compare_engines` masks mismatch paths by default.
-- **compare_engines:** all equal on the 13 files of the synthetic test pack (both engines refuse `09_inconsistent_rows`), and on the real 6-lakh file: 0 of 10,890 fields differ (600,000 rows x 101 columns; run without values).
-- MDM relationships audit (15-lakh doctor master), four commits:
+- **compare_engines:** all equal on the 13 files of the synthetic test pack (both engines refuse `09_inconsistent_rows`), and on a large file (run without values).
+- Relationships audit on a large file, four commits:
   - `f9d9cd9` Identifier names: joined names ending in `mdmid`, and `eid` as its own word.
   - `7de0f81` Rule coverage (`coverage_percentage`, `low_coverage` below 50%).
   - `4c08d68` Exceptions between two ID columns listed first; up to 20 listed, `exceptions_hidden` counts the rest.
   - `8eae08f` Copy columns (`copies`) listed apart and left out of the rules.
-  - **compare_engines** on the 15-lakh file: 0 of 4,515 fields differ (1,500,470 rows x 26 columns; run without values).
-- Relationships panel, round 2 (15-lakh file):
+  - **compare_engines** on a large file: no field differs (run without values).
+- Relationships panel, round 2:
   - `a9fadde` One line per exception; examples open on click.
   - `bdfceef` Placeholders and dummy values (`dummy`, `test`, `noemail`, repeated digits) count as missing; rows left out listed per column.
   - `0fb9536` Exceptions grouped in the panel.
   - `96b0820` Tendencies: ID or identity column to geography, in a collapsed section (no thresholds); new first group "Possible duplicates (one identity, several IDs)".
-  - **15-lakh panel:** 2 copies, 1 same-information group, 5 rules, 13 exceptions (possible duplicates 3, ID / merge 5, identity 4, geography 1), 6 tendencies (all `-> state`).
   - Fixed-location entities (branch, sol, store...) to geography stay exceptions, not tendencies.
-  - **compare_engines** on the 15-lakh file after the location rule: 0 of 4,532 fields differ (run without values); the panel is unchanged. Tests: 725 passed, 20 skipped.
+  - **compare_engines** on a large file after the location rule: no field differs (run without values); the panel is unchanged. Tests: 725 passed, 20 skipped.
 
 ## Done on 2026-12-11: save and compare profiles
 Design: `docs/design-compare-profiles.md` (approved with changes). No engine logic changed.

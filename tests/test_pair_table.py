@@ -30,7 +30,7 @@ const apply = () => one(all((n) => n.reviewKey === "rule-apply"));
 TABLE = OPEN + HELP + "tab('Table'); "
 RULES = OPEN + HELP + "tab('Rules'); "
 
-COLUMNS = """["PERNAME|onmFirst", "PAN|idNumber", "PASSPORT|idNumber", "DOB|dateVal"]"""
+COLUMNS = """["XYZNAME|theFirst", "PAN|numValue", "PASSPORT|numValue", "DOB|dayText"]"""
 
 
 def small(script):
@@ -88,7 +88,7 @@ def test_the_text_of_a_rule_has_the_full_column_names():
     assert page(f"""const c = {COLUMNS};
         return rules.ruleText({{ value: "no", conditions: [{{ column: "score", test: "min", value: 12.5 }}, {{ column: 1, test: "conflict" }},
           {{ column: 0, test: "same" }}, {{ column: "score", test: "max", value: 20 }}] }}, c);""") == (
-        "Score at least 12.5 and PAN|idNumber is a conflict and PERNAME|onmFirst is the same or similar and Score at most 20")
+        "Score at least 12.5 and PAN|numValue is a conflict and XYZNAME|theFirst is the same or similar and Score at most 20")
 
 
 @needs_node
@@ -100,23 +100,23 @@ def test_only_a_score_condition_makes_it_a_score_rule():
 @needs_node
 def test_starter_rules_are_found_by_role_and_skipped_without_their_columns():
     got = page(f"""const text = (columns) => rules.starterRules(rules.fieldsOf(columns)).map((s) => [s.name, s.value, rules.ruleText(s, columns)]);
-        return [text({COLUMNS}), text(["PASSPORT|idNumber", "FULLNAME|name", "BIRTHDT|dob"]), text(["PERNAME|onmFirst", "DOB|dateVal"]), text([])];""")
+        return [text({COLUMNS}), text(["PASSPORT|numValue", "FULLNAME|name", "BIRTHDT|dob"]), text(["XYZNAME|theFirst", "DOB|dayText"]), text([])];""")
     assert [(name, value) for name, value, _ in got[0]] == [
         ("Different valid PANs", "no"), ("Same PAN and same name", "yes"), ("Different birth dates, no PAN to compare", "no"),
         ("High score and same PAN", "yes")]
-    assert got[0][0][2] == "PAN|idNumber is a conflict"
-    assert got[0][1][2] == "PAN|idNumber is exactly the same and PERNAME|onmFirst is the same or similar"
-    assert got[0][2][2] == "DOB|dateVal is a conflict and PAN|idNumber is not evidence"
-    assert got[0][3][2] == "Score at least 17 and PAN|idNumber is exactly the same"
+    assert got[0][0][2] == "PAN|numValue is a conflict"
+    assert got[0][1][2] == "PAN|numValue is exactly the same and XYZNAME|theFirst is the same or similar"
+    assert got[0][2][2] == "DOB|dayText is a conflict and PAN|numValue is not evidence"
+    assert got[0][3][2] == "Score at least 17 and PAN|numValue is exactly the same"
     assert got[1:] == [[], [], []]
 
 
 @needs_node
 def test_starter_rules_use_every_name_column_or_leave_the_rule_out():
-    got = page("""const text = (n) => { const columns = ["PAN|idNumber", ...Array.from({ length: n }, (_, i) => `PERNAME|part${i}`)];
+    got = page("""const text = (n) => { const columns = ["PAN|numValue", ...Array.from({ length: n }, (_, i) => `XYZNAME|part${i}`)];
           return rules.starterRules(rules.fieldsOf(columns)).filter((s) => s.name === "Same PAN and same name").map((s) => rules.ruleText(s, columns)); };
         return [text(0), text(2), text(4), rules.MAX_CONDITIONS];""")
-    assert got == [[], ["PAN|idNumber is exactly the same and PERNAME|part0 is the same or similar and PERNAME|part1 is the same or similar"], [], 4]
+    assert got == [[], ["PAN|numValue is exactly the same and XYZNAME|part0 is the same or similar and XYZNAME|part1 is the same or similar"], [], 4]
 
 
 @needs_node
@@ -433,7 +433,7 @@ press("z", { ctrlKey: true }); out.back = [message(), saveState()];
 press("z", { ctrlKey: true }); out.gone = [message(), saveState()]; return out;""")
     assert got["message"] == "26 pairs marked No by a rule|Undo" and "66 of 120 decided" in got["counts"]
     assert got["apply"] == ["Nothing to mark", True]
-    assert "PAN|idNumber is a conflict" in got["used"] and "26 pairs" in got["used"] and "uses the score" not in got["used"]
+    assert "PAN|numValue is a conflict" in got["used"] and "26 pairs" in got["used"] and "uses the score" not in got["used"]
     assert len(got["changed"]) == 26 and got["changed"][:4] == ["41", "44", "48", "52"]
     assert got["kept"] and got["value"] and got["other"] == [] and got["rule"] == got["changed"] and got["by"].startswith("Rule")
     assert got["undoRule"] == ["26 pairs are undecided again|Undo", "26 unsaved changes. Time to save.", True]

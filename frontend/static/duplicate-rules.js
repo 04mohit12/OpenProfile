@@ -570,7 +570,7 @@
   }
 
   const NUMBER_SUFFIXES = ["", "no", "num", "number", "nbr"];
-  // Contact words also match inside a joined name ("vcmob", "emailaddr").
+  // Contact words also match inside a joined name ("altmob", "emailaddr").
   const JOINED_WORDS = ["mobile", "mob", "phone", "email", "mail"];
 
   function hasWord(name, words) {

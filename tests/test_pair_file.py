@@ -94,7 +94,7 @@ def texts(same: dict) -> dict:
 
 
 def pair_rows(count=6, same=(BLANK, BLANK), name=lambda r: f"NAME {r}", extra=()) -> list[list]:
-    rows = [FIXED + ["PERNAME|onmFirst", "DOB|dateVal"]]
+    rows = [FIXED + ["XYZNAME|theFirst", "DOB|dayText"]]
     for i in range(count):
         for member in range(2):
             row = 2 * i + member
@@ -330,7 +330,7 @@ def test_the_codes_can_be_configured(tmp_path):
 
 
 @needs_node
-@pytest.mark.parametrize("decisions", [{"999": "yes"}, {"1": "Yes"}, {"1": "delete"}, {"1": ""}, {"PERNAME|onmFirst": "yes"}])
+@pytest.mark.parametrize("decisions", [{"999": "yes"}, {"1": "Yes"}, {"1": "delete"}, {"1": ""}, {"XYZNAME|theFirst": "yes"}])
 def test_an_unknown_pair_or_decision_is_refused(tmp_path, decisions):
     got = node("return P.save(read(args[0]), new Map(args[1]));", str(UNDECIDED), [list(i) for i in decisions.items()])
     assert got["code"] == "decision"

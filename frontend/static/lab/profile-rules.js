@@ -92,7 +92,7 @@
   const FLAG_MAX_DISTINCT = 10;
   const FLAG_OTHER_VALUE_LIMIT = 10;
 
-  // Bpmflag, KYCFlag, nri_ind, MinorIndicator, consent_yn, is_active, has_kyc.
+  // Autoflag, KYCFlag, nri_ind, MinorIndicator, consent_yn, is_active, has_kyc.
   function isFlagName(columnName) {
     const tokens = nameTokens(columnName);
     if (!tokens.length) return false;
@@ -368,7 +368,7 @@
   }
 
   // A word matches as itself or with a number suffix ("panno", "phoneno");
-  // contact words also at the end of a word ("vcmob"). "panel" is not "pan".
+  // contact words also at the end of a word ("altmob"). "panel" is not "pan".
   function hasRelationshipWord(columnName, words) {
     return nameTokens(columnName).some((t) => words.some((w) =>
       REL_NUMBER_SUFFIXES.some((suffix) => t === w + suffix) || (REL_WORD_ENDINGS.includes(w) && t.endsWith(w))));

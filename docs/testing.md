@@ -38,6 +38,7 @@ python -m pytest -q tests
 - `test_pair_thresholds`: suggested lines and what-if areas with hand-worked counts, score rules left out and included, the chart, and the threshold report.
 - `test_pair_suggest`: each suggestion rule, Yes only in the five ways of the SOP (also over 86,400 made-up pairs, one in 13 of them with the members swapped as well), the definite match with an address, joint and spouse names, which names are compatible (also initials written together, such as RK, which never give No by themselves), different first names (No, but Maybe with the same real birth date and mobile), the SOP rule in each reason, accept one and all with Undo, the strip on the Review tab, and the accuracy counts.
 - `test_pair_fields`: the type suggested for each column name, and rules that read types only: the same pairs under other column names get the same suggestions.
+- `test_no_client_data`: no file holds a column name that looks like a client's, a real extract's file name or a description of real data. The words are put together in the test, so it does not hold them itself.
 - `test_pair_profile`: the client profile is saved, read back and refused when wrong; loading one changes suggestions, never a decision or the file.
 - `test_pair_rule_list`: every rule has an ID, a description and a switch, rules with missing columns say why, and pairs decided by hand and in bulk are counted apart.
 - `test_pair_opening`: column types and entity are asked before any rule runs, with made-up files of two clients with different column names, one of them vendors, which have no rules yet.
@@ -69,7 +70,7 @@ python tools\compare_engines.py "C:\Users\Mohit\Testing Profiling Tool\OpenProfi
 - **Masked by default:** each mismatch is listed by path only. A path shows only field names the profiler writes and the file's own column names; anything else is `***`. Errors show only the main app's error type and the browser's text before the first colon. This is the mode for real data: report the mismatch count, paths and column names.
 - **`--show-values`:** prints full paths with both values. **Synthetic files only, never real data.**
 - **`--multipass`** (put it after the files): the browser engine profiles in several passes with a tiny memory budget, as for files over 300 MB. Expected: `ALL EQUAL` as without it.
-- **Other options:** `--limit N` (mismatches listed per file, default 50), `--timeout S` (default 600; about 1200 for the 6-lakh file), `--browser path\to\chrome.exe`.
+- **Other options:** `--limit N` (mismatches listed per file, default 50), `--timeout S` (default 600; about 1200 for a file of several lakh rows), `--browser path\to\chrome.exe`.
 - **Before shipping a rule change:** run it on the test pack and on a realistic file.
 
 ## Drill-down, browser vs Python: `tools/compare_drilldown.py`

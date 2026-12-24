@@ -28,12 +28,12 @@ import random
 from pathlib import Path
 
 FIXED = ["Same?", "Pair number", "Score", "Original score", "memrecno", "Source", "Has more data?"]
-BATCH_A = ["DOB|dateVal", "GENDER|attrVal", "PERADDRESS|address1", "PERADDRESS|city",
-           "PERADDRESS|district", "PERADDRESS|postalcode", "PERADDRESS|subdistrict",
-           "PERNAME|onmFirst", "PERPHONE|phNumber"]
-BATCH_B = ["PERNAME|onmFirst", "PAN|idNumber", "PASSPORT|idNumber", "DOB|dateVal",
-           "GENDER|attrVal", "PERPHONE|phNumber", "PEREMAIL|emailAddr",
-           "PERADDRESS|address1", "PERADDRESS|city", "PERADDRESS|postalcode"]
+BATCH_A = ["DOB|dayText", "GENDER|oneText", "XYZADDRESS|address1", "XYZADDRESS|city",
+           "XYZADDRESS|district", "XYZADDRESS|postalcode", "XYZADDRESS|subdistrict",
+           "XYZNAME|theFirst", "XYZPHONE|telValue"]
+BATCH_B = ["XYZNAME|theFirst", "PAN|numValue", "PASSPORT|numValue", "DOB|dayText",
+           "GENDER|oneText", "XYZPHONE|telValue", "XYZEMAIL|mailValue",
+           "XYZADDRESS|address1", "XYZADDRESS|city", "XYZADDRESS|postalcode"]
 
 FIRST_M = ["RAJESH", "ANIL", "SURESH", "VIKRAM", "MOHAN", "DEEPAK", "KIRAN", "ARUN", "NAVEEN", "GANESH"]
 FIRST_F = ["PRIYA", "SUNITA", "KAVITA", "MEENA", "ANITA", "DIVYA", "LATHA", "REKHA", "POOJA", "SHALINI"]
@@ -148,10 +148,10 @@ class People:
 
 def cell(person: dict, column: str) -> str:
     key = {
-        "DOB|dateVal": "dob", "GENDER|attrVal": "gender", "PERADDRESS|address1": "address",
-        "PERADDRESS|city": "city", "PERADDRESS|district": "district", "PERADDRESS|postalcode": "pin",
-        "PERADDRESS|subdistrict": "sub", "PERNAME|onmFirst": "name", "PERPHONE|phNumber": "phone",
-        "PAN|idNumber": "pan", "PASSPORT|idNumber": "passport", "PEREMAIL|emailAddr": "email",
+        "DOB|dayText": "dob", "GENDER|oneText": "gender", "XYZADDRESS|address1": "address",
+        "XYZADDRESS|city": "city", "XYZADDRESS|district": "district", "XYZADDRESS|postalcode": "pin",
+        "XYZADDRESS|subdistrict": "sub", "XYZNAME|theFirst": "name", "XYZPHONE|telValue": "phone",
+        "PAN|numValue": "pan", "PASSPORT|numValue": "passport", "XYZEMAIL|mailValue": "email",
     }[column]
     return person[key]
 

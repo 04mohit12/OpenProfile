@@ -463,14 +463,14 @@ return [bad.slice(0, 5), states];
 
 
 @pytest.mark.parametrize("column, role", [
-    ("PERNAME|onmFirst", "name"), ("PAN|idNumber", "pan"), ("PASSPORT|idNumber", "passport"), ("DOB|dateVal", "dob"),
-    ("GENDER|attrVal", "gender"), ("PERPHONE|phNumber", "phone"), ("EMAIL|address", "email"), ("PERADDRESS|postalcode", "postal"),
-    ("PERADDRESS|address1", "address"), ("PERADDRESS|city", "place"), ("PERADDRESS|district", "place"),
-    ("PERADDRESS|subdistrict", "place"), ("PERADDRESS|cityName", "place"), ("SOMETHING|else", "other"), ("COMPANY|idNumber", "other"),
-    ("AADHAAR|idNumber", "aadhaar"), ("KYC|aadharNo", "aadhaar"), ("KYC|ADHAR", "aadhaar"), ("UID|idNumber", "aadhaar"), ("FLUID|level", "other"),
-    ("DRIVINGLICENSE|idNumber", "licence"), ("KYC|drivingLicence", "licence"), ("KYC|DL_NO", "licence"), ("DL|idNumber", "licence"), ("DRIVINGLICENSE|idIssuer", "other"), ("DRIVINGLICENSE|expiryDate", "other"), ("DRIVINGLICENSE|idType", "other"), ("HANDLE|dlx", "other"),
-    ("VOTER|idNumber", "voter"), ("KYC|voterId", "voter"), ("EPIC|idNumber", "voter"), ("VOTERID|voterName", "name"),
-    ("KYC|idNumber", "kyc"), ("PERKYC|value", "kyc"), ("KYC|PAN", "pan"), ("KYC|passportNo", "passport"),
+    ("XYZNAME|theFirst", "name"), ("PAN|numValue", "pan"), ("PASSPORT|numValue", "passport"), ("DOB|dayText", "dob"),
+    ("GENDER|oneText", "gender"), ("XYZPHONE|telValue", "phone"), ("EMAIL|address", "email"), ("XYZADDRESS|postalcode", "postal"),
+    ("XYZADDRESS|address1", "address"), ("XYZADDRESS|city", "place"), ("XYZADDRESS|district", "place"),
+    ("XYZADDRESS|subdistrict", "place"), ("XYZADDRESS|cityName", "place"), ("SOMETHING|else", "other"), ("COMPANY|numValue", "other"),
+    ("AADHAAR|numValue", "aadhaar"), ("KYC|aadharNo", "aadhaar"), ("KYC|ADHAR", "aadhaar"), ("UID|numValue", "aadhaar"), ("FLUID|level", "other"),
+    ("DRIVINGLICENSE|numValue", "licence"), ("KYC|drivingLicence", "licence"), ("KYC|DL_NO", "licence"), ("DL|numValue", "licence"), ("DRIVINGLICENSE|numIssuer", "other"), ("DRIVINGLICENSE|expiryDate", "other"), ("DRIVINGLICENSE|numType", "other"), ("HANDLE|dlx", "other"),
+    ("VOTER|numValue", "voter"), ("KYC|voterId", "voter"), ("EPIC|numValue", "voter"), ("VOTERID|voterName", "name"),
+    ("KYC|numValue", "kyc"), ("XYZKYC|value", "kyc"), ("KYC|PAN", "pan"), ("KYC|passportNo", "passport"),
 ])
 def test_role_comes_from_the_column_name(column, role):
     assert node("return R.roleOf(R.fieldsOf([args[0]])[0]);", column) == role
@@ -503,7 +503,7 @@ def test_the_aadhaar_check_digit_is_verhoeff():
 
 def test_a_kyc_column_is_read_by_the_shape_of_the_number():
     got = node("""
-const read = (x, y) => { const r = R.comparePair(R.fieldsOf(["KYC|idNumber"]), { members: [{ values: [x] }, { values: [y] }] })[0]; return [r.role, r.state, r.note]; };
+const read = (x, y) => { const r = R.comparePair(R.fieldsOf(["KYC|numValue"]), { members: [{ values: [x] }, { values: [y] }] })[0]; return [r.role, r.state, r.note]; };
 return args[0].map(([x, y]) => read(x, y));""", [
         ["ABCPK1234L", "ABCPK1234L"], ["ABCPK1234L", "ZZTPM9876Q"], ["K1234567", "K1234567"], ["ABX1234567", "ABX1234567"],
         ["MH12 20110012345", "MH1220110012345"], ["MH12", "MH12"], ["9999 4105 7058", "999941057058"], ["999941057058", "999971658847"], ["999941057059", "999941057059"],
@@ -599,7 +599,7 @@ JOINT_PAIRS = [
 
 def test_joint_and_spouse_names_are_found_whatever_the_order_of_the_members():
     got = node("""
-const columns = ["PERNAME|onmFirst", "GENDER|attrVal"];
+const columns = ["XYZNAME|theFirst", "GENDER|oneText"];
 return args[0].map(([x, y, g, k]) => [[[x, g], [y, k]], [[y, k], [x, g]]].map((m) => {
   const r = R.comparePair(R.fieldsOf(columns), { members: m.map((values) => ({ values })) })[0]; return [Boolean(r.joint), r.state, r.note]; }));
 """, JOINT_PAIRS)
@@ -618,7 +618,7 @@ def test_a_name_that_may_hold_two_people_does_not_fit_one_of_them():
 
 def test_a_joint_name_over_several_columns_is_marked_once_and_not_for_relatives():
     got = node("""
-const columns = ["PERNAME|onmFirst", "PERNAME|onmMiddle", "PERNAME|onmLast", "GENDER|attrVal", "FATHERNAME|onmFirst", "NOMINEE|gender"];
+const columns = ["XYZNAME|theFirst", "XYZNAME|theMiddle", "XYZNAME|theLast", "GENDER|oneText", "FATHERNAME|theFirst", "NOMINEE|gender"];
 const joint = (one, two) => R.comparePair(R.fieldsOf(columns), { members: [{ values: one }, { values: two }] }).map((r) => (r.joint ? r.state : "-")).join(" ");
 return [joint(["RAVI", "", "SHARMA MRS MEENA", "M", "", ""], ["RAVI", "", "SHARMA", "M", "", ""]),
   joint(["RAVI", "SHARMA", "MEENA", "F", "", ""], ["RAVI", "SHARMA", "", "M", "", ""]),

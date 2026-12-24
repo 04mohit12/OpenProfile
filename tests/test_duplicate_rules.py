@@ -708,8 +708,8 @@ def test_detect_joins_first_middle_and_last_name_when_there_is_no_full_name():
 
 
 def test_detect_contact_word_endings_and_number_suffixes():
-    got = detect([col("name", NAMES), col("vcmob", MOBILES), col("contact_no", MOBILES), col("emailaddr", EMAILS)])
-    assert (got["roles"]["mobile"], got["roles"]["email"]) == ("vcmob", "emailaddr")
+    got = detect([col("name", NAMES), col("altmob", MOBILES), col("contact_no", MOBILES), col("emailaddr", EMAILS)])
+    assert (got["roles"]["mobile"], got["roles"]["email"]) == ("altmob", "emailaddr")
 
 
 def test_detect_panel_is_not_pan():

@@ -41,8 +41,8 @@ def run_js(body, payload):
 COLUMN_NAMES = [
     "id", "ID", "customer_id", "CustomerID", "customerId", "customer-id", "Customer ID",
     "amount_paid", "is_paid", "valid", "paid", "uuid", "record_identifier", "AccountId",
-    "memrecno", "Vacci_Opti_id", "srcrecno", "employeeID", "product_id_2", "Id_number",
-    "value_date", "txn_dt", "DOB", "BirthDate", "createdDate", "MDMRUNDATE", "update",
+    "memrecno", "Batch_Local_id", "srcrecno", "employeeID", "product_id_2", "Id_number",
+    "value_date", "txn_dt", "DOB", "BirthDate", "createdDate", "ABCRUNDATE", "update",
     "dates", "candidate", "dt", "date_of_birth", "Data", "", "   ", "__", "ÉcoleID",
     "zipcode", "Zip_Code", "PIN-CODE", "postal code", "Mobile", "phone_no", "Telephone",
     "contact-number", "EmailAddress", "e_mail", "email", "PhoneNoValidated",
@@ -50,16 +50,16 @@ COLUMN_NAMES = [
     "ref_identifier", "row_uuid", "CustomerIDs", "account_id_no", "record_id_ref",
     "employeeid_2", "productid_x",
     # record numbers, joined "...id" names, and words that only end in "id"
-    "curentrecno", "memrecno", "srcrecno", "rec_no", "Batchid", "orderid", "groupid",
-    "TxnId", "valid", "paid", "rapid", "covid", "recnote", "record_count", "hcpid",
+    "latestrecno", "memrecno", "srcrecno", "rec_no", "Batchid", "orderid", "groupid",
+    "TxnId", "valid", "paid", "rapid", "covid", "recnote", "record_count", "abcid",
     "memidnum", "MemIdNum", "memid", "cust_idno", "member_id_num", "partyIdNbr", "validno", "rapidnum",
     "finalmdmid", "FinalMDMID", "srcmdmid", "eid", "EID", "final_eid", "mdm-eid", "FinalEid",
     "weid", "finaleid", "eid_date", "mdmidx", "squid",
     # code / number names
-    "medicalRegcode", "AffiliationCode", "invoice_no", "AccountNumber", "policy_num",
+    "localRegcode", "CollectionCode", "invoice_no", "AccountNumber", "policy_num",
     "member_nbr", "no_of_items", "unit_cost", "codename", "barcode",
     # flag names, and look-alikes that are not flags
-    "Bpmflag", "KYCFlag", "active_flag", "nri_ind", "MinorIndicator", "consent_yn", "is_active",
+    "Autoflag", "KYCFlag", "active_flag", "nri_ind", "MinorIndicator", "consent_yn", "is_active",
     "has_kyc", "is", "island", "kind", "flagship", "redflag_reason", "Has", "IS_NRI",
 ]
 
@@ -652,7 +652,7 @@ def test_relationship_constants_match_python():
 GROUP_NAMES = [
     ("mdmid", "Identifier"), ("legacycode", "Code"), ("CityCode", "Code"), ("doctor_id", "String"),
     ("panno", "String"), ("PAN_No", "String"), ("pan", "String"), ("Panel", "String"), ("email", "Email"),
-    ("vcemail", "String"), ("e-mail", "String"), ("MobileNumber", "String"), ("vcmob", "String"),
+    ("altemail", "String"), ("e-mail", "String"), ("MobileNumber", "String"), ("altmob", "String"),
     ("altPhoneNbr", "String"), ("contact", "Phone Number"), ("aadhar", "String"), ("Aadhaar Num", "String"),
     ("state", "String"), ("City", "String"), ("zipcode", "Postal Code"), ("pinned", "String"),
     ("PinCode", "String"), ("district_name", "String"), ("Geography", "String"), ("zone", "String"),
@@ -708,10 +708,10 @@ def test_browser_copies_match_python_with_small_samples(monkeypatch, sample, sec
     monkeypatch.setattr(profiler, "REL_SECOND_SAMPLE_ROWS", second)
     mobile = [f"98{i:08d}" if i % 10 < 6 else None for i in range(300)]
     for late in (False, True):
-        vcmob = [mobile[i] if i % 10 == 0 else None for i in range(300)]
+        altmob = [mobile[i] if i % 10 == 0 else None for i in range(300)]
         if late:
-            vcmob[290] = "9800000001"
-        df = pl.DataFrame({"code": [str(i % 30) for i in range(300)], "mobile": mobile, "vcmob": vcmob})
+            altmob[290] = "9800000001"
+        df = pl.DataFrame({"code": [str(i % 30) for i in range(300)], "mobile": mobile, "altmob": altmob})
         result = profiler.profile_dataframe(df)
         payload = rel_payload(df, result) | {"sample": sample, "second": second}
         assert run_find_relationships_many([payload])[0] == result["relationships"]
@@ -772,16 +772,16 @@ def edge_relationship_tables():
         data[f"state{k}"] = [f"S{c % m}" + ("x" if c in bad and i % 4 == 0 else "") for i, c in enumerate(codes)]
     data["txn_no"] = [str(i) for i in range(len(codes))]
     tables.append(data)
-    # copies: vcmob equal to mobile where filled; vcemail differs once in case;
+    # copies: altmob equal to mobile where filled; altemail differs once in case;
     # padded copy; a copy of a copy; an integer column never compared to a date
     data = branches(n_codes=60, rows_per_code=10)
     data["mobile"] = [f"98{i:08d}" if i % 10 < 6 else None for i in range(600)]
-    data["vcmob"] = [m if i % 10 == 0 else None for i, m in enumerate(data["mobile"])]
-    data["vcmob"][10] = " " + data["vcmob"][10] + "  "
-    data["vcmob2"] = [m if i % 20 == 0 else None for i, m in enumerate(data["vcmob"])]
+    data["altmob"] = [m if i % 10 == 0 else None for i, m in enumerate(data["mobile"])]
+    data["altmob"][10] = " " + data["altmob"][10] + "  "
+    data["altmob2"] = [m if i % 20 == 0 else None for i, m in enumerate(data["altmob"])]
     data["email"] = [f"u{i}@x.com" for i in range(600)]
-    data["vcemail"] = [e if i % 3 == 0 else None for i, e in enumerate(data["email"])]
-    data["vcemail"][3] = "U3@x.com"
+    data["altemail"] = [e if i % 3 == 0 else None for i, e in enumerate(data["email"])]
+    data["altemail"][3] = "U3@x.com"
     data["count"] = [str(i % 9) for i in range(600)]
     data["day"] = [f"2024-01-0{1 + i % 9}" for i in range(600)]
     tables.append(data)
@@ -793,8 +793,8 @@ def edge_relationship_tables():
     data["pan"][0], data["pan"][7] = " NA ", "9999999999"
     data["state"] = [f"S{i % 37}" if i % 13 else "TEST" for i in range(5040)]
     data["mobile"] = [f"98{i:08d}" if i % 10 < 6 else None for i in range(5040)]
-    data["vcmob"] = [m if i % 10 == 0 else None for i, m in enumerate(data["mobile"])]
-    data["vcmob"][20] = "0000000000"
+    data["altmob"] = [m if i % 10 == 0 else None for i, m in enumerate(data["mobile"])]
+    data["altmob"][20] = "0000000000"
     tables.append(data)
     # ID or identity -> geography: tendency; city -> state, ID -> speciality
     # and pan -> ID (possible duplicates) stay exceptions
@@ -825,7 +825,7 @@ def test_browser_relationships_match_python_on_edge_tables():
     assert any(r["rules"] for r in expected) and any(r["exceptions"] for r in expected)
     assert any(r["low_coverage"] for e in expected for r in e["rules"])
     assert any(e["exceptions_hidden"] for e in expected)
-    assert [c["column"] for e in expected for c in e["copies"]] == ["vcmob", "vcmob2", "vcmob"]
+    assert [c["column"] for e in expected for c in e["copies"]] == ["altmob", "altmob2", "altmob"]
     assert any(e["placeholders_left_out"] for e in expected)
     assert [(t["determinant"], t["dependent"]) for e in expected for t in e["tendencies"]] \
         == [("doctor_id", "state"), ("panno", "state")]

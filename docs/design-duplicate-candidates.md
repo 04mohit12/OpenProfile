@@ -94,7 +94,7 @@ Comparing every pair is impossible: 15 lakh rows make 1.1 trillion pairs. Only r
 - Pairs are deduplicated: a pair found by several keys is scored once, and the keys are kept as `via`.
 
 ### Measured: profiling, then duplicates, in one tab (395 MB file)
-**Test file:** synthetic and doctor-like, built to the size of the real 15-lakh extract.
+**Test file:** synthetic and doctor-like, made for this measurement.
 - 15,00,000 rows, 395 MB, 26 columns (263 bytes per row).
 - Columns: mdmid, finalmdmid, name, mobile, email, PAN, address, PIN, city, state, specialty, and 15 filler columns (dates, registration numbers, hospital).
 - Planted:
@@ -123,7 +123,7 @@ Comparing every pair is impossible: 15 lakh rows make 1.1 trillion pairs. Only r
 - **Both fit on this file.** Duplicates never set a new Windows peak: 5.24 GB, from profiling, in both A and B. It is the commit Windows records for the tab, including brief spikes the 1-second samples miss and reserved WASM pages.
 - **In A, duplicates start from profiling's heap.** DuckDB-WASM memory never shrinks, so the tab sits at 2.8 GB when duplicates start and ends at 3.2 GB. That is 0.4 GB above profiling, against the engine's limit of about 3.1 GiB of WASM memory.
 - **In B, the restart gives the heap back.** `cancel()` terminates the worker: the tab drops to 0.32 GB in 1 second, and duplicates then peak at 2.19 GB, about 1 GB below A. The cost is reading the file again (about 5 s of the 54 s).
-- **The real file needs more margin.** Profiling the real 390 MB extract peaks at 3.2 GB in Task Manager, against 2.8 GB here. Wider columns or bigger blocks than the synthetic file would push mode A towards the limit first.
+- **Other files need more margin.** Wider columns or bigger blocks than the synthetic file would push mode A towards the limit first.
 
 **Decision: duplicates always run in a fresh engine (mode B).**
 - The panel's button shuts down the profiling engine, starts a new one (1 s) and reads only the chosen columns.
@@ -297,7 +297,7 @@ The reverse check: rows that share the chosen ID but have **no supporting eviden
   - under it, an expandable list of those IDs with their row counts, largest first, 50 at a time;
   - the IDs appear **on screen only**: the saved profile and the profile export keep the count N and nothing else; the duplicates sheet has the count on its Summary sheet, not the IDs;
   - no line when there are none.
-- **Why not a capped comparison:** comparing only blocked pairs within a large ID (same PIN and first letters, or a shared contact) would miss exactly the wrong merges this check is for: two people whose names start differently and who share nothing. A partial result for those IDs would look like "checked, fine". A list that says "not compared" is honest, and these IDs are few: the synthetic 15 lakh file has none. If real files show many, a capped method is a later change, and the limit is one constant.
+- **Why not a capped comparison:** comparing only blocked pairs within a large ID (same PIN and first letters, or a shared contact) would miss exactly the wrong merges this check is for: two people whose names start differently and who share nothing. A partial result for those IDs would look like "checked, fine". A list that says "not compared" is honest, and these IDs are few: the synthetic test file has none. If real files show many, a capped method is a later change, and the limit is one constant.
 
 **A pair under one ID is supported when:**
 - the PANs are not different (both valid and different is never support);

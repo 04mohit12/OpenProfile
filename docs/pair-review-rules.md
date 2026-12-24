@@ -159,12 +159,12 @@ Compared fields: name, PAN, GST, vendor number, email, address, phone.
 
 Compared fields: name, date of birth, email, address, phone, employee number, login ID, gender. PAN is not compared.
 
+The same employee number is a matching identifier. A different employee number is ignored, as if there were no number to compare: a person who is hired again gets a new one. E3 and E4, which used a different number, are removed; the other IDs stay as they are.
+
 | ID | Rule | Suggest | Status |
 |---|---|---|---|
 | E1 | Same employee number or login ID, name agrees | Yes | Confirm |
 | E2 | Same employee number or login ID, names clearly different | Maybe | Confirm |
-| E3 | Different employee numbers, but name and date of birth agree, plus mobile or email | Maybe (possible rehire) | Open: a different employee number is ignored, so this rule cannot use it. Settle before building |
-| E4 | Different employee numbers, only the name agrees | No | Open: a different employee number is ignored, so this rule cannot use it. Settle before building |
 | E5 | No ID to compare, name and date of birth agree, plus mobile, email or address | Yes | Confirm |
 | E6 | Name and date of birth agree, nothing else to compare | Maybe | Confirm |
 | E7 | Name agrees, real dates of birth clearly differ, no ID agrees | No | Confirm |

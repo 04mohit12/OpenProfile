@@ -208,15 +208,15 @@ def test_comments_do_not_call_date_separators_special_characters():
 def test_export_has_year_and_flag_rows():
     df = pl.DataFrame({
         "joined": ["2021-01-05", "2019-03-01", "2021-07-09"],
-        "Bpmflag": ["N", "O", "Y"],
+        "Autoflag": ["N", "O", "Y"],
     })
     found = blocks(export(profile_dataframe(df)))
 
     years = next(r[2] for r in found["joined"] if r[1] == "Year-wise distribution")
     assert years == "2019 : 1\n2021 : 2"
-    flag = next(r[2] for r in found["Bpmflag"] if r[1] == "Values other than Y / N")
+    flag = next(r[2] for r in found["Autoflag"] if r[1] == "Values other than Y / N")
     assert flag.startswith("1\nO : 1")
-    assert "Flag column (Y/N): 1 value is something else (O 1)." in found["Bpmflag"][0][8]
+    assert "Flag column (Y/N): 1 value is something else (O 1)." in found["Autoflag"][0][8]
 
 
 def test_inspector_shows_the_same_comment_as_the_export():
@@ -426,17 +426,17 @@ def test_a_rule_with_low_coverage_says_how_rarely_both_are_filled():
 def copy_profile():
     data = {"branch_code": [f"{i % 60:03d}" for i in range(600)],
             "mobile": [f"98{i:08d}" if i % 10 < 6 else None for i in range(600)]}
-    data["vcmob"] = [m if i % 10 == 0 else None for i, m in enumerate(data["mobile"])]
+    data["altmob"] = [m if i % 10 == 0 else None for i, m in enumerate(data["mobile"])]
     return profile_dataframe(pl.DataFrame(data))
 
 
 @needs_node
 def test_a_copy_column_names_its_original_and_the_summary_counts_copies():
     profile = copy_profile()
-    assert profile["relationships"]["copies"] == [{"column": "vcmob", "copy_of": "mobile", "rows": 60}]
+    assert profile["relationships"]["copies"] == [{"column": "altmob", "copy_of": "mobile", "rows": 60}]
     ws = export(profile)
-    assert check_rows(ws, "vcmob", "Copy of") == ["mobile (equal on all 60 rows where both are filled)"]
-    assert check_rows(ws, "mobile", "Copied in") == ["vcmob"]
+    assert check_rows(ws, "altmob", "Copy of") == ["mobile (equal on all 60 rows where both are filled)"]
+    assert check_rows(ws, "mobile", "Copied in") == ["altmob"]
     assert "Relationships: 1 copy column" in ws["C1"].value
 
 
@@ -494,12 +494,12 @@ def col(name, inferred="String", validation=None):
 def test_exceptions_are_grouped_by_what_the_columns_hold():
     columns = [col("memrecno", "Identifier"), col("srcrecno", "Identifier"), col("CityCode", "Code"),
                col("name"), col("panno"), col("email", validation="Email"), col("Mobile", validation="Phone Number"),
-               col("vcmob"), col("PhoneNo"), col("contact", "Phone Number"), col("aadhaar_no"),
+               col("altmob"), col("PhoneNo"), col("contact", "Phone Number"), col("aadhaar_no"),
                col("City"), col("State"), col("zipcode"), col("pin", "Postal Code"), col("Geography"), col("Zone"),
                col("district_name"), col("speciality"), col("Panel"), col("emailvalidated")]
-    pairs = [["panno", "memrecno"], ["email", "CityCode"], ["vcmob", "srcrecno"],     # identity -> ID
+    pairs = [["panno", "memrecno"], ["email", "CityCode"], ["altmob", "srcrecno"],     # identity -> ID
              ["memrecno", "srcrecno"], ["memrecno", "CityCode"],                       # both ID-like
-             ["name", "panno"], ["name", "email"], ["name", "Mobile"], ["name", "vcmob"],
+             ["name", "panno"], ["name", "email"], ["name", "Mobile"], ["name", "altmob"],
              ["name", "PhoneNo"], ["name", "contact"], ["name", "aadhaar_no"],          # identity
              ["memrecno", "City"], ["name", "State"], ["name", "zipcode"], ["name", "pin"],
              ["name", "Geography"], ["name", "Zone"], ["name", "district_name"],        # geography

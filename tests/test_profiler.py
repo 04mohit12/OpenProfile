@@ -1038,16 +1038,16 @@ def test_year_zero_datetimes_do_not_crash_profiling():
 
 
 # ------------------------------------------------------------
-# Name-based rules that gave wrong signals on a real MDM extract
+# Name-based rules that gave wrong signals before
 # ------------------------------------------------------------
 
 @pytest.mark.parametrize(
     "column_name, values",
     [
-        ("MobileValidated", ["Yes-Correct", "Invalid", "To be Validated-HCP"]),
+        ("MobileValidated", ["Yes-Correct", "Invalid", "To be Validated-ABC"]),
         ("EmailValidated", ["Invalid", "Yes-Correct", "Invalid"]),
-        ("EconsentEmail", ["No", "Yes", "No"]),
-        ("EconsentMobile", ["Yes", "No", "Yes"]),
+        ("AllowsEmail", ["No", "Yes", "No"]),
+        ("AllowsMobile", ["Yes", "No", "Yes"]),
         ("PhoneNoValidated", [None, None, None]),
         ("PreferredEmailFlag", ["Y", "N", "Y@"]),   # only 1 of 3 looks like an email
     ],
@@ -1079,7 +1079,7 @@ def test_phone_column_with_mostly_bad_numbers_is_still_validated():
 
 @pytest.mark.parametrize(
     "column_name",
-    ["curentrecno", "memrecno", "srcrecno", "rec_no", "Batchid", "batchID", "orderid",
+    ["latestrecno", "memrecno", "srcrecno", "rec_no", "Batchid", "batchID", "orderid",
      "TxnId", "groupid", "SessionId",
      # ID numbers written together (MDM style): member id number, etc.
      "memidnum", "MemIdNum", "memid", "cust_idno", "member_id_num", "Id_number", "partyIdNbr",
@@ -1107,11 +1107,11 @@ def test_ordinary_words_are_still_not_identifiers(column_name):
 
 @pytest.mark.parametrize(
     "column_name",
-    ["medicalRegcode", "AffiliationCode", "PositionCode", "branch_code", "invoice_no",
+    ["localRegcode", "CollectionCode", "PositionCode", "branch_code", "invoice_no",
      "AccountNumber", "policy_num", "member_nbr"],
 )
 def test_code_and_number_columns_get_no_number_statistics(column_name):
-    column = _column(["1008", "10287", "SRI999", "1125373"], column_name)
+    column = _column(["1008", "10287", "ABC999", "1125373"], column_name)
 
     assert column["numeric_min"] is None
     assert column["numeric_mean"] is None
@@ -1459,7 +1459,7 @@ def test_non_date_columns_have_no_year_distribution():
 # ------------------------------------------------------------
 
 def test_flag_named_column_reports_values_outside_the_pair():
-    column = _column(["N", "O", "N", "O", "Y", " n ", None], "Bpmflag")
+    column = _column(["N", "O", "N", "O", "Y", " n ", None], "Autoflag")
 
     assert column["flag_pair"] == "Y/N"
     assert column["flag_other_count"] == 2
@@ -1883,36 +1883,36 @@ def test_no_exceptions_hidden_when_all_are_listed():
 
 
 def copy_table():
-    """600 rows: mobile on 60% of them, vcmob equal to mobile on 10% (and
+    """600 rows: mobile on 60% of them, altmob equal to mobile on 10% (and
     empty elsewhere). Both are mostly unique, so no rule could link them."""
     data = branches(n_codes=60, rows_per_code=10)
     data["mobile"] = [f"98{i:08d}" if i % 10 < 6 else None for i in range(600)]
-    data["vcmob"] = [data["mobile"][i] if i % 10 == 0 else None for i in range(600)]
+    data["altmob"] = [data["mobile"][i] if i % 10 == 0 else None for i in range(600)]
     return data
 
 
 def test_a_column_equal_to_another_wherever_both_are_filled_is_a_copy():
     rel = relationships_of(pl.DataFrame(copy_table()))
-    assert rel["copies"] == [{"column": "vcmob", "copy_of": "mobile", "rows": 60}]
+    assert rel["copies"] == [{"column": "altmob", "copy_of": "mobile", "rows": 60}]
     pairs = rule_pairs(rel) + [(e["determinant"], e["dependent"]) for e in rel["exceptions"]]
-    assert all("vcmob" not in pair for pair in pairs)
-    assert all("vcmob" not in group for group in rel["same_information"])
+    assert all("altmob" not in pair for pair in pairs)
+    assert all("altmob" not in group for group in rel["same_information"])
 
 
 def test_one_different_value_is_not_a_copy():
     data = copy_table()
-    data["vcmob"][590] = "9800000001"
+    data["altmob"][590] = "9800000001"
     assert relationships_of(pl.DataFrame(data))["copies"] == []
 
 
 def test_copies_compare_trimmed_values_and_case_counts():
     data = copy_table()
-    data["vcmob"][10] = "  " + data["vcmob"][10] + " "
+    data["altmob"][10] = "  " + data["altmob"][10] + " "
     data["email"] = [f"u{i}@x.com" for i in range(600)]
-    data["vcemail"] = [e if i % 3 == 0 else None for i, e in enumerate(data["email"])]
-    data["vcemail"][3] = "U1@x.com".replace("1", "3")
+    data["altemail"] = [e if i % 3 == 0 else None for i, e in enumerate(data["email"])]
+    data["altemail"][3] = "U1@x.com".replace("1", "3")
     rel = relationships_of(pl.DataFrame(data))
-    assert rel["copies"] == [{"column": "vcmob", "copy_of": "mobile", "rows": 60}]
+    assert rel["copies"] == [{"column": "altmob", "copy_of": "mobile", "rows": 60}]
 
 
 def test_a_difference_found_only_on_later_rows_is_not_a_copy(monkeypatch):
@@ -1920,15 +1920,15 @@ def test_a_difference_found_only_on_later_rows_is_not_a_copy(monkeypatch):
     monkeypatch.setattr(profiler_module, "REL_SECOND_SAMPLE_ROWS", 200)
     data = copy_table()
     assert relationships_of(pl.DataFrame(data))["copies"] != []
-    data["vcmob"][590] = "9800000001"
+    data["altmob"][590] = "9800000001"
     assert relationships_of(pl.DataFrame(data))["copies"] == []
 
 
 def test_a_copy_needs_five_rows_and_two_values():
     data = copy_table()
-    data["vcmob"] = [data["mobile"][i] if i in (0, 10, 20, 30) else None for i in range(600)]
+    data["altmob"] = [data["mobile"][i] if i in (0, 10, 20, 30) else None for i in range(600)]
     assert relationships_of(pl.DataFrame(data))["copies"] == []        # 4 rows
-    data["vcmob"][40] = data["mobile"][40]
+    data["altmob"][40] = data["mobile"][40]
     assert relationships_of(pl.DataFrame(data))["copies"] != []        # 5 rows
     data = branches(n_codes=60, rows_per_code=10)
     # flag2 has two values, but where flag is also filled only one (Y)
@@ -1991,10 +1991,10 @@ def test_rows_left_out_are_counted_per_column_on_distinct_rows():
 
 def test_a_dummy_value_does_not_break_a_copy():
     data = copy_table()
-    data["vcmob"][590] = "9999999999"       # mobile is filled on both rows
-    data["vcmob"][20] = "TEST"
+    data["altmob"][590] = "9999999999"       # mobile is filled on both rows
+    data["altmob"][20] = "TEST"
     rel = relationships_of(pl.DataFrame(data))
-    assert rel["copies"] == [{"column": "vcmob", "copy_of": "mobile", "rows": 58}]
+    assert rel["copies"] == [{"column": "altmob", "copy_of": "mobile", "rows": 58}]
 
 
 @pytest.mark.parametrize("a, b, expected", [
@@ -2113,11 +2113,11 @@ def col(name, inferred="String", validation=None):
 GROUP_CASES = [
     (col("panno"), col("mdmid", "Identifier"), "duplicates"),
     (col("email", validation="Email"), col("legacycode", "Code"), "duplicates"),
-    (col("vcmob"), col("doctor_id"), "duplicates"),
+    (col("altmob"), col("doctor_id"), "duplicates"),
     (col("memrecno", "Identifier"), col("srcrecno", "Identifier"), "id"),
     (col("memrecno", "Identifier"), col("CityCode", "Code"), "id"),
     (col("name"), col("panno"), "identity"), (col("email"), col("pan"), "identity"),
-    (col("name"), col("Mobile", validation="Phone Number"), "identity"), (col("name"), col("vcmob"), "identity"),
+    (col("name"), col("Mobile", validation="Phone Number"), "identity"), (col("name"), col("altmob"), "identity"),
     (col("name"), col("PhoneNo"), "identity"), (col("name"), col("contact", "Phone Number"), "identity"),
     (col("name"), col("aadhaar_no"), "identity"), (col("mdmid", "Identifier"), col("pan"), "identity"),
     (col("memrecno", "Identifier"), col("City"), "geography"), (col("name"), col("State"), "geography"),

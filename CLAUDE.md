@@ -19,7 +19,7 @@ Read only the doc you need:
 
 **Secrets and data**
 - Never ask for, print or repeat secrets (`.env` values, passwords, API keys, connection strings). Refer to settings by name only.
-- Never commit, print values from, or build files from real data: the MDM extract (`MDM_STG_FULLEXTRACT_6L_test.csv`, personal data) and the bank profiling workbook. They are for verification only, and column names may be inspected. Use synthetic test files.
+- Never commit, print values from, or build files from real data, whatever client or system it comes from. Real files are for verification only, and column names may be inspected. Use synthetic test files.
 - On Render, never reveal environment variable values.
 
 **Changes**

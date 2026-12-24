@@ -21,7 +21,7 @@
 - **Server CSV routes** (`/delimiters/*`, `/profile/csv`) are still in the backend and tested, but the page no longer uses them.
 - **Both engines give identical results on every field.** Shared rules and search logic live in `frontend/static/lab/profile-rules.js` and are cross-checked against Python in Node (see `testing.md`).
 - **Only known difference:** the last binary digit of the mean or stddev for numbers near 2^63.
-- **Engine checks:** `tools/compare_engines.py` runs both engines (with `--multipass`, the browser profiles in several passes on a tiny memory budget, so every multi-pass path is used even on small files) on the same CSV and compares every field (see `testing.md`). On 2026-12-10 it was all equal on the synthetic test pack and on the real 6-lakh file (0 of 10,890 fields differ). Earlier checks used sandbox harnesses on fuzz files, synthetic key and relationship files and a 600k x 101 wide file.
+- **Engine checks:** `tools/compare_engines.py` runs both engines (with `--multipass`, the browser profiles in several passes on a tiny memory budget, so every multi-pass path is used even on small files) on the same CSV and compares every field (see `testing.md`). On 2026-12-10 it was all equal on the synthetic test pack and on a large file. Earlier checks used sandbox harnesses on fuzz files, synthetic key and relationship files and a wide file.
 
 ## Reading CSV files (both engines)
 - **Delimiter:** detected from the first lines (comma, semicolon, pipe, tab, then space).

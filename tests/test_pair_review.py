@@ -35,7 +35,7 @@ SMALL = """
 const member = (name, dob) => ({ memrecno: 1, source: "SRC", more: null, values: [name, dob] });
 const pair = (number, score, decision, problem, one, two) =>
   ({ number, score, original: score, decision, problem: problem || null, members: [member(...one), member(...two)] });
-const small = () => ({ attributes: [{ name: "PERNAME|onmFirst" }, { name: "DOB|dateVal" }], scoreCounts: null, pairs: [
+const small = () => ({ attributes: [{ name: "XYZNAME|theFirst" }, { name: "DOB|dayText" }], scoreCounts: null, pairs: [
   pair("11", 5, "no", null, ["RAVI NAIR", "1980-01-02"], ["ANIL NAIR", "1980-01-02"]),
   pair("12", 8, null, null, ["RAVI NAIR", "1980-01-02"], ["RAVI NAIR", "1980-01-02"]),
   pair("14", "9.5", null, null, ["RAVI NAIR", "1980-01-02"], ["RAVI NAIR", "1991-07-02"]),
@@ -152,7 +152,7 @@ def test_speed_needs_five_decisions_and_leaves_breaks_out():
 
 
 LABELS = """
-const columns = ["DOB|dateVal", "PERNAME|onmFirst", "PERADDRESS|address1", "PERADDRESS|city", "PAN|idNumber", "PAN|idNumber", "NOTE"];
+const columns = ["DOB|dayText", "XYZNAME|theFirst", "XYZADDRESS|address1", "XYZADDRESS|city", "PAN|numValue", "PAN|numValue", "NOTE"];
 const labels = review.labelsOf(rules.fieldsOf(columns), rules.roleOf);
 const keys = (list) => list.map((l) => (l.on ? "" : "-") + l.key);
 """
@@ -162,30 +162,30 @@ const keys = (list) => list.map((l) => (l.on ? "" : "-") + l.key);
 def test_labels_are_readable_and_every_column_has_its_own():
     got = page(LABELS + "return labels.map((l) => [l.key, l.text]);")
     assert got == [["#memrecno", "Member record"], ["#source", "Source"], ["#more", "Has more data?"],
-                   ["DOB|dateVal", "Birth date"], ["PERNAME|onmFirst", "Name"], ["PERADDRESS|address1", "Address 1"],
-                   ["PERADDRESS|city", "City"], ["PAN|idNumber", "PAN (idNumber)"], ["PAN|idNumber#2", "PAN (idNumber)"],
+                   ["DOB|dayText", "Birth date"], ["XYZNAME|theFirst", "Name"], ["XYZADDRESS|address1", "Address 1"],
+                   ["XYZADDRESS|city", "City"], ["PAN|numValue", "PAN (numValue)"], ["PAN|numValue#2", "PAN (numValue)"],
                    ["NOTE", "NOTE"]]
 
 
 @needs_node
 def test_a_remembered_layout_fits_files_with_other_columns():
     got = page(LABELS + """
-        const saved = { order: ["NOTE", "GONE", "DOB|dateVal"], hidden: ["#source", "GONE"], rows: "mine" };
+        const saved = { order: ["NOTE", "GONE", "DOB|dayText"], hidden: ["#source", "GONE"], rows: "mine" };
         const layout = review.applyLayout(labels, saved);
         const again = review.layoutToSave(layout, saved, "mine");
         return [keys(layout), again, keys(review.applyLayout(labels, null)), keys(review.applyLayout(labels, again))];""")
-    layout = ["NOTE", "DOB|dateVal", "#memrecno", "-#source", "#more", "PERNAME|onmFirst", "PERADDRESS|address1",
-              "PERADDRESS|city", "PAN|idNumber", "PAN|idNumber#2"]
+    layout = ["NOTE", "DOB|dayText", "#memrecno", "-#source", "#more", "XYZNAME|theFirst", "XYZADDRESS|address1",
+              "XYZADDRESS|city", "PAN|numValue", "PAN|numValue#2"]
     assert got[0] == got[3] == layout
     assert got[1] == {"order": [k.lstrip("-") for k in layout] + ["GONE"], "hidden": ["#source", "GONE"], "rows": "mine"}
-    assert got[2][:4] == ["#memrecno", "#source", "#more", "DOB|dateVal"]
+    assert got[2][:4] == ["#memrecno", "#source", "#more", "DOB|dayText"]
 
 
 @needs_node
 def test_row_orders():
     got = page(SMALL + """
         const labels = review.labelsOf(session.fields, rules.roleOf);
-        const mine = review.applyLayout(labels, { order: ["DOB|dateVal", "#source"], hidden: ["#more"] });
+        const mine = review.applyLayout(labels, { order: ["DOB|dayText", "#source"], hidden: ["#more"] });
         const rows = (n, order) => review.gridRows(session.find(n), labels, mine, order).map((r) => r.label.text + ":" + r.state);
         return [rows("11", "file"), rows("11", "mine"), rows("11", "differences"), rows("14", "differences"), rows("21", "differences")];""")
     assert got == [
@@ -259,7 +259,7 @@ def test_customer_values_are_text_and_never_in_a_field():
     got = page("""
         const tricky = '<img src=x onerror=alert(1)> "&amp;';
         const m = { memrecno: tricky, source: tricky, more: tricky, values: [tricky, tricky] };
-        const f = { attributes: [{ name: "PERNAME|onmFirst" }, { name: "NOTE" }], scoreCounts: null,
+        const f = { attributes: [{ name: "XYZNAME|theFirst" }, { name: "NOTE" }], scoreCounts: null,
           pairs: [{ number: "1", score: 5, original: 5, decision: null, problem: null, members: [m, m] }] };
         const app = mount({ reader: { open: () => f } }); await app.openFile(fileOf());
         const cells = css("pr-value");
@@ -484,7 +484,7 @@ def test_nothing_but_the_labels_is_stored_and_nothing_is_sent():
 # One pair with an Aadhaar column and a KYC column. The Aadhaar numbers are test numbers published by UIDAI.
 AADHAAR = """
 const person = (values) => ({ memrecno: 1, source: "SRC", more: null, values });
-const idFile = { attributes: ["PERNAME|onmFirst", "AADHAAR|idNumber", "KYC|idNumber", "VOTER|idNumber"].map((name) => ({ name })), scoreCounts: null, pairs: [
+const idFile = { attributes: ["XYZNAME|theFirst", "AADHAAR|numValue", "KYC|numValue", "VOTER|numValue"].map((name) => ({ name })), scoreCounts: null, pairs: [
   { number: "1", score: 9, original: 9, decision: null, problem: null,
     members: [person(["RAVI NAIR", "9999 4105 7058", "999941057058", "ABX1234567"]), person(["RAVI NAIR", "9999 7165 8847", "999941057058", "ABX1234567"])] },
   { number: "2", score: 8, original: 8, decision: null, problem: null,
@@ -518,7 +518,7 @@ def test_the_aadhaar_is_masked_again_in_the_next_file_and_has_a_command():
 COUPLES = """
 const person = (memrecno, values) => ({ memrecno, source: "SRC", more: null, values });
 const two = (number, decision, one, other) => ({ number, score: 9, original: 9, decision, problem: null, members: [one, other] });
-const couples = () => ({ attributes: ["PERNAME|onmFirst", "GENDER|attrVal"].map((name) => ({ name })), scoreCounts: null, pairs: [
+const couples = () => ({ attributes: ["XYZNAME|theFirst", "GENDER|oneText"].map((name) => ({ name })), scoreCounts: null, pairs: [
   two("1", null, person(501, ["RAVI NAIR MRS ASHA NAIR", "M"]), person(502, ["RAVI NAIR", "M"])),
   two("2", null, person(503, ["RAVI NAIR", "M"]), person(504, ["RAVI NAIR", "M"])),
   two("3", "yes", person(505, ["ASHA NAIR W/O RAVI NAIR", "F"]), person(506, ["RAVI NAIR", "M"])),
@@ -576,7 +576,7 @@ def test_the_filter_for_false_positive_candidates():
 def test_the_key_fields_and_the_table_show_the_new_ids():
     got = page(AADHAAR + """const chips = () => css("pr-chip").map((n) => n.childNodes[0]); const out = [chips()]; press("ArrowRight"); out.push(chips());
         click(button("Table")); out.push(css("pr-table")[0].textContent.includes("AadhaarVoter ID"), css("pr-table")[0].textContent.includes("7058")); return out;""")
-    assert got == [["Name", "Aadhaar", "IdNumber", "Voter ID"], ["Name", "IdNumber", "Aadhaar", "Voter ID"], True, False]
+    assert got == [["Name", "Aadhaar", "NumValue", "Voter ID"], ["Name", "NumValue", "Aadhaar", "Voter ID"], True, False]
 
 
 @needs_node

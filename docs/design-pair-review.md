@@ -612,7 +612,7 @@ Added 2026-12-22, after trying another tool for reviewing pairs with synthetic d
 
 ### Bulk rules
 Example: "PAN is an exact match and score is at least 12, mark as Yes".
-- **Conditions:** a field result from section 4 (exact match, similar, conflict, different, not evidence), or a score limit. All conditions must hold. Fields show their full column name, because PAN and passport both end in `idNumber`.
+- **Conditions:** a field result from section 4 (exact match, similar, conflict, different, not evidence), or a score limit. All conditions must hold. Fields show their full column name, because the PAN and passport columns can end in the same word.
 - **Preview first:** the number of pairs that will change, their pair numbers, and how many matching pairs are skipped because they are already decided. Nothing changes until the reviewer applies the rule.
 - **Decided pairs are never touched**, whoever or whatever decided them.
 - **Own Undo:** each applied rule is listed with its own Undo. It clears only the pairs that still have that rule's decision; a pair changed by hand since then keeps the new decision. The normal Undo also treats a rule as one step, in order with the other decisions.
