@@ -60,13 +60,16 @@ def test_the_name_of_an_organization_is_no_part_of_a_persons_name():
 ENTITIES = ["person", "organization", "vendor", "employee", "account", "card", "collateral", "other"]
 
 
-def test_an_entity_without_rules_gets_maybe_for_every_pair():
+def test_an_entity_without_a_preset_gets_the_general_rules():
     got = page(f"""const fields = rules.fieldsOf(["NAME", "PAN"]), pair = {{ members: [0, 1].map(() => ({{ values: ["RAVI NAIR", "ABCPK1234L"] }})) }};
       const results = rules.comparePair(fields, pair);
       return [Object.keys(fieldTypes.ENTITIES), {json.dumps(ENTITIES)}.map((e) => suggest.suggest(rules, fields, pair, results, [], e)), suggest.suggest(rules, fields, pair, results)];""")
     assert got[0] == ENTITIES
     assert got[1][0] == got[2] and got[2]["decision"] == "yes" and got[2]["rule"] == 9
-    assert got[1][1:] == [{"rule": None, "decision": "maybe", "confidence": "low", "reasons": ["No rules for this entity yet"]}] * 7
+    # The PAN of an account, a card or a collateral is the one of its owner.
+    same = {"rule": "G1", "decision": "yes", "confidence": "medium", "reasons": ["General rule G1 Yes: same strong ID, and the names match", "same PAN", "same name"]}
+    owner = {"rule": None, "decision": "maybe", "confidence": "low", "reasons": ["No rule applies: not enough information", "same PAN", "same name"]}
+    assert got[1][1:] == [same] * 3 + [owner] * 3 + [same]
 
 
 def test_only_a_person_can_be_a_joint_name():
@@ -159,23 +162,24 @@ def test_a_column_about_another_person_and_one_that_is_not_used_are_no_evidence(
     assert "same PAN" not in got[4][0] and "birth date" not in got[4][0]
 
 
-def test_an_entity_without_rules_is_said_before_and_after():
+def test_an_entity_without_a_preset_is_said_before_and_after():
     got = page(TWO_CLIENTS + """source = blue; await app.openFile(fileOf()); const first = types(); pick("fields-entity", "vendor"); const said = text(); go();
       const row = suggestions(), told = text(); openTab("rules"); const list = one(css("pr-sop")); const boxes = all((n) => n.type === "checkbox", list).length;
       openTab("review"); return [first, said, row, told, list.textContent, boxes, text()];""")
-    none = "There are no rules for Vendor yet. Every pair is suggested as Maybe, with low confidence."
+    none = "General rules - not yet confirmed against the SOP"
     assert got[0] == ["org_name", "gstin", "vendor_no", "email", "postal"]
-    assert none in got[1] and none in got[3] and none in got[4] and got[5] == 0
-    assert len(got[2]) == 2 and all("Maybe" in row and "No rules for this entity yet" in row and "SOP" not in row for row in got[2])
+    assert none in got[1] and none in got[3] and none in got[4] and got[5] == 11
+    assert len(got[2]) == 2 and "General rulesG7" in got[2][0] and "No rule" in got[2][1] and all("Maybe" in row and "SOP" not in row for row in got[2])
     assert "joint" not in got[6].lower().replace("joint names", "")
 
 
-def test_the_report_of_an_entity_without_rules_names_no_rule():
+def test_the_report_of_an_entity_without_a_preset_names_the_general_rule():
     got = page(TWO_CLIENTS + """source = blue; await app.openFile(fileOf()); pick("fields-entity", "vendor"); go(); press("y");
       openTab("suggestions"); click(button("Review report")); click(button("Export CSV", dialogBox())); return downloads[0][1];""")
     rows = list(csv.DictReader(io.StringIO(got.lstrip("\ufeff"))))
     assert [(r["Suggestion"], r["Confidence"], r["Suggestion rule"], r["Reasons"], r["Final decision"], r["How decided"]) for r in rows] == [
-        ("Maybe", "Low", "", "No rules for this entity yet", "Yes", "By hand"), ("Maybe", "Low", "", "No rules for this entity yet", "Undecided", "")]
+        ("Maybe", "Medium", "G7", "General rule G7 Maybe: the names and a contact or the address are the same, with no date or ID to compare; same email; same postal code; same name", "Yes", "By hand"),
+        ("Maybe", "Low", "", "No rule applies: not enough information", "Undecided", "")]
 
 
 def test_columns_can_be_corrected_later_without_changing_a_decision():

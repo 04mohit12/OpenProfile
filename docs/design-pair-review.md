@@ -31,7 +31,7 @@ Mock-up: `docs/mockups/pair-review.html`, on 120 made-up pairs. The comparison, 
 - Reviewers get working files with only their pairs. Merge copies the decisions into the original `.xls`, and refuses files that do not match it (section 14).
 - The word lists and placeholder values are a client profile that can be saved and loaded; yours are the default (section 4).
 - Before any rule runs, the reviewer checks what each column holds and what the pairs are about (section 4).
-- `docs/pair-review-rules.md` lists the rules proposed for any client. Built so far: the profile, the rule list with its switches, and the check of the columns. The other entities have no rules yet.
+- `docs/pair-review-rules.md` lists the rules proposed for any client. Built so far: the profile, the rule list with its switches, and the check of the columns. The other entities use the general rules.
 
 The mock-up shows all of this. Files are not really read or written in it.
 
@@ -174,7 +174,7 @@ The type gives the role, which says how values are compared (name, PAN, Aadhaar,
 A file opens on the screen "Check what the columns hold". No pair is compared until the reviewer presses Continue.
 - **One line per column:** its name, the suggested type, a tick for "About another person", and why: suggested from the name, from the client profile, as confirmed before, changed by the reviewer, or "Not recognized: compared as plain text".
 - **The entity:** person, organization, vendor, employee, account, credit card, collateral or something else. It is Person unless the profile says otherwise; the app does not guess it.
-- **Only Person has suggestion rules today.** For any other entity the screen says so, and every pair is suggested as Maybe, Low, "No rules for this entity yet". Joint and spouse names are looked for in persons only.
+- **Only Person has a preset today,** the SOP rules. Any other entity uses the general rules (section 5), and the screen says "General rules - not yet confirmed against the SOP". Joint and spouse names are looked for in persons only.
 - **"Not used"** leaves a column out. It is not compared and gives no evidence.
 - **Close file** goes back without comparing anything.
 - **Later:** "Columns and entity" on the Rules tab (also a command) opens the same table. Continue compares all pairs again. No decision changes.
@@ -369,6 +369,18 @@ The Rules tab lists every rule in the order it is tried, with its ID ("SOP 8"), 
 - Each stands just before the SOP rule it replaces: S1 before SOP 3, P5 before SOP 6, P8 before SOP 7, P4 and P6 before SOP 10, P11 before SOP 11. So a joint or spouse name, HUF and different PANs always come first, and different birth dates come before all but S1.
 - A proposed Yes is held back to Maybe by an SOP rule that is off, as above. Different Aadhaar numbers or genders stop P4 and P6.
 
+### General rules and layers
+The general rules G1 to G11 of `pair-review-rules.md` stand under every preset. They are asked after it and decide only the pairs it leaves undecided. They are on from the start, are not confirmed against the SOP, and the screen says so.
+- **The layers never switch each other off.** A preset rule or a cleaning rule that is on leaves every general rule on. One general rule can be switched off on the Rules tab, and is then held like an SOP rule.
+- **Person:** SOP 14 gives every pair that is left Maybe, so no pair of persons reaches the general rules. The Rules tab says this.
+- **Any other entity** has no preset yet, so the general rules decide. Every result is Medium. When none applies: Maybe, Low, "No rule applies: not enough information".
+- **Order:** G4, G3, G2, G1, G11, G9, G10, G5, G6, G7, G8. A conflict between IDs comes first.
+- **Strong IDs:** PAN, Aadhaar, GSTIN and the customer, employee, vendor, account, card and collateral numbers. Different customer, employee and vendor numbers are ignored. An account, card or collateral is known by its own number only; every other ID in its file is of the owner.
+- **GSTIN:** only a full GSTIN counts. Two with the same PAN inside are one company in two states: neither the same nor different.
+- **Dates:** birth date or date of incorporation. Different dates or genders stop G1 and G6.
+- **Clearly different names (G10):** another first name, or two companies that share no word.
+- **The layer** ("Person preset", "General rules" or "No rule") stands beside the rule ID in the list, in the strip above a pair and in the review report.
+
 ### Joint and spouse names
 MDM matches one person with a couple by mistake: RAVI SHARMA and RAVI SHARMA MRS MEENA SHARMA. The SOP owner's decision is **No, High**, with the note "Apply False Positive Filter in MDM". The words are in `JOINT_NAMES`.
 
@@ -468,6 +480,7 @@ Separate files, `.xlsx` or `.csv`. The MDM file never gets extra columns or shee
 |---|---|
 | Decided by | "Person", "Accepted suggestion", "Bulk rule", "Bulk rule with score", or "Already in the file" (its origin is not known) |
 | Rule | The rule's text, for a bulk rule |
+| Rule layer | Where the suggestion comes from: "Person preset", "General rules", or "No rule" |
 | Suggestion rule | The ID of the rule behind the suggestion, such as "SOP 9" |
 | How decided | "By hand" (one pair at a time) or "In bulk" (Accept all, a bulk rule, or several ticked pairs at once). "Not known" for decisions already in the file. |
 | Reviewer | The name or initials typed in the report dialog, or the reviewer number from a team file. Optional. |

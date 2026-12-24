@@ -42,7 +42,8 @@ python -m pytest -q tests
 - `test_pair_profile`: the client profile is saved, read back and refused when wrong; loading one changes suggestions, never a decision or the file.
 - `test_pair_rule_list`: every rule has an ID, a description and a switch, rules with missing columns say why, and pairs decided by hand and in bulk are counted apart.
 - `test_pair_proposed_rules`: each proposed rule off and then on, the guards that no proposed rule passes, no random pair changes while all are off, and the switches in the profile, on the screen and in the report.
-- `test_pair_opening`: column types and entity are asked before any rule runs, with made-up files of two clients with different column names, one of them vendors, which have no rules yet.
+- `test_pair_opening`: column types and entity are asked before any rule runs, with made-up files of two clients with different column names, one of them vendors, which have no preset.
+- `test_pair_general_rules`: the general rules G1 to G11 one by one for entities without a preset, both ways round; that no preset or cleaning rule turns them off, that a person never reaches them, and the layer in the list, the strip and the report.
 - `test_pair_report`: the review report in both formats with its Note column, the export of false positive candidates, no customer values in either, and a report opened beside its file (relabels, brings removed notes back, never changes a decision).
 - `test_node_output`: results and errors of more than 1 MB arrive whole from each Node harness.
 - `test_requirements`: every requirement pinned with `==`.

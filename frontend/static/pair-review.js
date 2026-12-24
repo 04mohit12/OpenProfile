@@ -1495,7 +1495,7 @@
         h("div", { class: "pr-rule-actions" },
           select("fields-entity", "The pairs are about", Object.entries(rules.ENTITIES).map(([id, e]) => [id, e.label]), form.entity,
             (value) => { form.entity = value; draw(); })),
-        !rules.hasRules(form.entity) && h("p", { class: "pr-no-rules" }, options.suggest.noRules(form.entity)),
+        !rules.hasRules(form.entity) && h("p", { class: "pr-no-rules" }, options.suggest.GENERAL_NOTE),
         h("div", { class: "table-wrap" }, h("table", { class: "pr-fields-table" },
           h("thead", {}, h("tr", {}, ["Column", "Holds", "About another person", "Why"].map((text) => h("th", { scope: "col" }, text)))),
           h("tbody", {}, form.fields.map((field, i) => h("tr", {},
@@ -1620,7 +1620,7 @@
       reportBase: () => fileName.replace(/\.xls$/i, "").replace(/_reviewed$/i, ""), stamp: options.report.stamp,
       keep: (key, node) => { node.reviewKey = key; keyed.set(key, node); },
       say: (text) => say(text), accept, reportBox: () => reports.box(),
-      rulesOff: () => profile.rules.off, rulesOn, setRules, ruleId: options.suggest.ruleId,
+      rulesOff: () => profile.rules.off, rulesOn, setRules, ruleId: options.suggest.ruleId, layerOf: options.suggest.layerOf,
       suggestion: (item) => suggestions.of(item), levelWord: options.suggest.LEVEL_WORD, ruleText: (rule) => rules.ruleText(rule, columnNames)
     };
     const thresholds = options.thresholds.createScreen(kit), suggestions = options.suggest.createScreen(kit), reports = options.report.createScreen(kit);

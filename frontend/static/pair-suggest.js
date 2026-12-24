@@ -23,11 +23,13 @@
   // The name columns are compared as one name. Without a first name on both sides nothing can be said about it.
   function readName(rules, fields, members) {
     const { picked, names: [one, two], complete } = rules.personNames(fields, members);
-    const missing = { missing: true, huf: false, fits: false, firstDiffers: false, sure: "", weak: "", compatible: "" };
+    const missing = { missing: true, huf: false, fits: false, firstDiffers: false, apart: false, sure: "", weak: "", compatible: "" };
     if (picked[0] === undefined) return missing;
     const found = rules.compareValues("name", one, two);
     if (found.state === "none" || !complete) return { ...missing, huf: found.huf };
-    return { missing: false, huf: found.huf, fits: found.fits, firstDiffers: found.firstDiffers, sure: found.fits ? sureness(found.align || []) : "",
+    // A company has no first name. Its names are clearly different when they share no word.
+    const company = fields[picked[0]].type === "org_name", apart = company ? (found.align || []).length > 0 && found.align.every((part) => ["different", "only"].includes(part[2])) : found.firstDiffers;
+    return { missing: false, huf: found.huf, fits: found.fits, firstDiffers: found.firstDiffers, apart, sure: found.fits ? sureness(found.align || []) : "",
       weak: found.fits ? weakness(rules, found.align || [], one, two) : "", compatible: found.fits ? rules.compatibleNames(one, two) : "" };
   }
   // "same" or "variant" when every word of the name is the same, or a listed variant. Tags and optional words do not count.
@@ -100,6 +102,11 @@
   // A column about a relative does not count. A column with IDs of any kind counts for each ID.
 
   const ANY_ID = [...ID_ROLES, "kyc"], CONTACT = ["phone", "email"];
+  // The IDs of the general rules. Two records of one customer, employee or vendor often have different numbers, so only the same one counts.
+  const STRONG = { pan: "PAN", aadhaar: "Aadhaar", gstin: "GSTIN", customer_no: "customer number", employee_no: "employee number", vendor_no: "vendor number",
+    account_no: "account number", card_no: "card number", collateral_no: "collateral number" };
+  const WEAK = ["passport", "licence", "voter"], MAY_DIFFER = ["customer_no", "employee_no", "vendor_no"];
+  const OWN = { account: "account_no", card: "card_no", collateral: "collateral_no" };
   const NEEDS = {
     name: ["name", (of) => of.name],
     pan: ["PAN", (of) => of.role("pan", "kyc")],
@@ -115,15 +122,22 @@
     evidence: ["ID, birth date, mobile or email", (of) => of.role(...ANY_ID, "dob", ...CONTACT)],
     customer: ["customer number", (of) => of.type("customer_no")],
     reissued: ["Aadhaar, driving licence or voter ID", (of) => of.role("aadhaar", "licence", "voter", "kyc")],
-    number: ["number", (of) => ["customer_no", "employee_no", "vendor_no", "account_no", "card_no", "collateral_no", "gstin"].some(of.type)]
+    number: ["number", (of) => ["customer_no", "employee_no", "vendor_no", "account_no", "card_no", "collateral_no", "gstin"].some(of.type)],
+    // For the general rules. An account, card or collateral is known by its own number; every other ID there is of the owner.
+    ownId: [(of) => (OWN[of.entity] ? types.FIELD_TYPES[OWN[of.entity]].label.toLowerCase() : "strong ID"), (of) => (OWN[of.entity] ? of.type(OWN[of.entity]) : Object.keys(STRONG).some(of.type) || of.role("kyc"))],
+    fixedId: ["PAN, Aadhaar, GSTIN, account, card or collateral number", (of) => Object.keys(STRONG).filter((type) => !MAY_DIFFER.includes(type)).some(of.type) || of.role("kyc")],
+    weakId: ["passport, driving licence or voter ID", (of) => of.role(...WEAK, "kyc")],
+    date: ["date", (of) => of.type("dob") || of.type("inc_date")],
+    ownerId: ["owner ID", (of) => Object.keys(STRONG).some((type) => type !== OWN[of.entity] && of.type(type)) || of.role("kyc")]
   };
   // Why a rule cannot apply to a file with these columns and the words of the profile, or "" when it can.
-  function missingFor(rule, fields, rules) {
+  function missingFor(rule, fields, rules, entity = "person") {
+    if (rule.ownerOnly && !OWN[entity]) return "only for accounts, cards and collateral";
     if (rule.words && !rule.words[1](rules).length) return `the client profile has no ${rule.words[0]}`;
     const used = fields.filter((f) => !f.relative && f.type !== "unused").map(({ type }) => ({ type, ...types.FIELD_TYPES[type] }));
-    const of = { name: used.some((f) => f.role === "name" && f.part === 0), role: (...roles) => used.some((f) => roles.includes(f.role)), type: (type) => used.some((f) => f.type === type) };
+    const of = { entity, name: used.some((f) => f.role === "name" && f.part === 0), role: (...roles) => used.some((f) => roles.includes(f.role)), type: (type) => used.some((f) => f.type === type) };
     const missing = rule.needs.map((list) => list.filter((need) => !NEEDS[need][1](of))).sort((a, b) => a.length - b.length)[0];
-    return missing.length ? `this file has no ${missing.map((need) => `${NEEDS[need][0]} column${need === "number" ? " such as a customer or account number" : ""}`).join(" and no ")}` : "";
+    return missing.length ? `this file has no ${missing.map((need) => NEEDS[need][0]).map((text) => (typeof text === "function" ? text(of) : text)).map((text) => `${text} column${text === "number" ? " such as a customer or account number" : ""}`).join(" and no ")}` : "";
   }
 
   // ---- the facts of a pair, as the rules use them
@@ -269,10 +283,88 @@
   ];
   for (const rule of PROPOSED) rule.number = rule.id;
 
+  // ---- the general rules: for any entity, and under every preset. They decide only what the preset leaves undecided.
+
+  const GSTIN = /^\d{2}([A-Z]{5}\d{4}[A-Z])[A-Z\d]Z[A-Z\d]$/;
+  // How the two values of a strong or weak ID compare: "same", "differs", "unclear" (such as 12-34 and 1234), or "" when one says nothing.
+  function idState(rules, kind, r, values) {
+    const same = r.state === "exact" || r.state === "similar";
+    if (!rules.NUMBERS.includes(kind)) return same ? "same" : r.state === "conflict" ? "differs" : "";
+    if (!values.every(rules.isRealNumber)) return "";
+    const [a, b] = values.map(rules.plainNumber);
+    if (kind !== "gstin") return same ? "same" : a === b ? "unclear" : "differs";
+    // One company has a GSTIN in each state, with its PAN inside.
+    const pans = [a, b].map((text) => (GSTIN.exec(text) || [])[1]);
+    return !pans[0] || !pans[1] ? "" : same ? "same" : pans[0] === pans[1] ? "unclear" : "differs";
+  }
+  function generalFacts(rules, fields, pair, results, entity) {
+    const found = factsOf(rules, fields, pair, results), own = OWN[entity], ids = [], dates = [];
+    results.forEach((r, i) => {
+      if (r.relative) return;
+      const kind = STRONG[r.type] ? r.type : r.role, values = pair.members.map((member) => member.values[i]);
+      if (r.type === "dob" || r.type === "inc_date") {
+        const date = r.type === "dob" ? r : rules.compareValues("dob", ...values);
+        if (date.state !== "none") dates.push(/swapped/.test(date.note) ? "unclear" : date.state === "exact" || date.state === "similar" ? "same" : "differs");
+      }
+      if (!STRONG[kind] && !WEAK.includes(kind)) return;
+      const state = idState(rules, kind, r, values);
+      if (state && !(state === "differs" && MAY_DIFFER.includes(kind))) ids.push({ kind, state });
+    });
+    const of = (state, test) => [...new Set(ids.filter((id) => id.state === state && test(id.kind)).map((id) => id.kind))];
+    const strong = (kind) => Boolean(STRONG[kind]), word = (kind) => STRONG[kind] || rules.ID_WORD[kind];
+    const same = of("same", (kind) => (own ? kind === own : strong(kind))), differ = of("differs", strong);
+    const { name, address } = found, contacts = found.contacts.filter(Boolean);
+    return {
+      name, contact: contacts.length > 0 || Boolean(address), nameColumn: fields.some((f) => !f.relative && rules.roleOf(f) === "name"),
+      strong: same.length > 0, differ: differ.length > 0, weakDiffers: of("differs", (kind) => !strong(kind)).length > 0,
+      owner: Boolean(own) && of("same", (kind) => kind !== own).length > 0, anySame: ids.some((id) => id.state === "same"), noId: ids.length === 0,
+      sameDate: dates.includes("same") && !dates.includes("differs"), datesDiffer: dates.includes("differs") && !dates.includes("same"), noDate: dates.length === 0,
+      gender: found.gender === "conflict",
+      why: [...of("same", () => true).map((kind) => `same ${word(kind)}`), ...of("differs", () => true).map((kind) => `different ${word(kind)}`), ...contacts, address && `same ${address}`,
+        dates.includes("same") && "same date", dates.includes("differs") && "different dates", found.gender === "conflict" && "different gender", name.fits && found.names]
+    };
+  }
+  const general = (id, decision, text, facts) => say(decision, "medium", `General rule ${id} ${WORD[decision]}: ${text}`, ...facts.why);
+  // In the order they are asked: a conflict between IDs first, then the strong IDs, then the rest.
+  const GENERAL = [
+    { id: "G4", result: "maybe", text: "One strong ID is the same, and another one differs. A different passport, licence or voter ID does not count.", needs: [["ownId", "fixedId"]],
+      reason: "one strong ID is the same, another one differs", when: (f) => f.strong && f.differ },
+    { id: "G3", result: "no", text: "Different strong IDs of the same kind. Different customer, employee and vendor numbers do not count.", needs: [["fixedId"]],
+      reason: "different strong IDs", when: (f) => f.differ },
+    { id: "G2", result: "maybe", text: "Same strong ID, but the names do not match.", needs: [["ownId", "name"]],
+      reason: "same strong ID, but the names do not match", when: (f) => f.strong && f.nameColumn && !f.name.fits && !f.name.missing },
+    { id: "G1", result: "yes", text: "Same strong ID, and the names match or the file has no name column. Not when dates or genders differ.", needs: [["ownId"]],
+      reason: (f) => (f.nameColumn ? "same strong ID, and the names match" : "same strong ID, and no name column"), when: (f) => f.strong && (f.name.fits || !f.nameColumn) && !f.datesDiffer && !f.gender },
+    { id: "G11", result: "no", text: "Only an ID of the owner is the same, such as the customer number of an account.", needs: [["ownerId"]], ownerOnly: true,
+      reason: "only an ID of the owner is the same", when: (f) => f.owner && !f.strong && !f.name.fits && !f.sameDate && !f.contact },
+    { id: "G9", result: "no", text: "The names match, but the dates differ and no ID is the same.", needs: [["name", "date"]],
+      reason: "the names match, but the dates differ and no ID is the same", when: (f) => f.name.fits && f.datesDiffer && !f.anySame },
+    { id: "G10", result: "no", text: "Only a contact or the address is the same, and the names are clearly different: another first name, or two companies that share no word.", needs: [["name", "contact"], ["name", "address"]],
+      reason: "only a contact or the address is the same, and the names are clearly different", when: (f) => f.contact && f.name.apart && !f.anySame && !f.sameDate },
+    { id: "G5", result: "maybe", text: "Only a passport, driving licence or voter ID differs. It can be issued again, so this is not No.", needs: [["weakId"]],
+      reason: "a passport, licence or voter ID differs, which can be issued again", when: (f) => f.weakDiffers && !f.anySame },
+    { id: "G6", result: "yes", text: "The names and the date match, and a contact or the address is the same. Not when the genders differ.", needs: [["name", "date", "contact"], ["name", "date", "address"]],
+      reason: "the names, the date and a contact or the address are the same", when: (f) => f.name.fits && f.sameDate && f.contact && !f.gender },
+    { id: "G7", result: "maybe", text: "The names match and a contact or the address is the same, with no date and no ID to compare.", needs: [["name", "contact"], ["name", "address"]],
+      reason: "the names and a contact or the address are the same, with no date or ID to compare", when: (f) => f.name.fits && f.contact && f.noDate && f.noId },
+    { id: "G8", result: "maybe", text: "Only the names match, with no date and no ID to compare.", needs: [["name"]],
+      reason: "only the names match, with no date or ID to compare", when: (f) => f.name.fits && !f.contact && f.noDate && f.noId }
+  ];
+  for (const rule of GENERAL) {
+    rule.number = rule.id;
+    rule.run = (facts) => rule.when(facts) && general(rule.id, rule.result, typeof rule.reason === "function" ? rule.reason(facts) : rule.reason, facts);
+  }
+  const GENERAL_NOTE = "General rules - not yet confirmed against the SOP";
+
   const ruleId = (rule) => (rule === null ? "" : typeof rule === "number" ? `SOP ${rule}` : rule);
   for (const rule of RULES) rule.id = ruleId(rule.number);
   const PERSON_ORDER = RULES.flatMap((rule) => [...PROPOSED.filter((other) => other.before === rule.number), rule]);
-  const ruleNamed = (id) => [...RULES, ...PROPOSED].find((rule) => rule.id === id);
+  // The preset of the entity, if it has one, and the general rules underneath.
+  const orderOf = (entity) => [...(types.hasRules(entity) ? PERSON_ORDER : []), ...GENERAL];
+  const isGeneral = (id) => GENERAL.some((rule) => rule.id === id);
+  const ruleNamed = (id) => [...RULES, ...PROPOSED, ...GENERAL].find((rule) => rule.id === id);
+  // The layer a suggestion comes from.
+  const layerOf = (id) => (!id ? "No rule" : isGeneral(id) ? "General rules" : "Person preset");
   const isProposed = (id) => PROPOSED.some((rule) => rule.id === id);
   const ruleText = (id) => (ruleNamed(id) || { text: "" }).text;
   // Whether a profile can turn the rule off. A proposed rule is off already.
@@ -280,13 +372,15 @@
 
   // off: the IDs of the rules that are turned off. Such a rule is skipped, and the next one that applies decides.
   // But when it said No or Maybe, its evidence is still there: a rule that is off never makes a pair Yes.
-  // entity: what the pairs are about. The rules are those for persons; without rules every pair is Maybe.
+  // entity: what the pairs are about. Persons have a preset, the rules of the SOP. The general rules stand under it, and stay on
+  // whatever is on above them. SOP 14 decides every pair of persons, so those never get that far.
   // on: the IDs of the proposed rules that are turned on.
-  function suggest(rules, fields, pair, results, off = [], entity = "person", on = []) {
-    if (!types.hasRules(entity)) return { rule: null, ...say("maybe", "low", "No rules for this entity yet") };
-    const facts = factsOf(rules, fields, pair, results);
+  function suggest(rules, fields, pair, given, off = [], entity = "person", on = []) {
+    const preset = types.hasRules(entity), results = given || rules.comparePair(fields, pair);
+    const facts = preset ? factsOf(rules, fields, pair, results) : generalFacts(rules, fields, pair, results, entity);
+    const none = { rule: preset ? 14 : null }, start = preset ? "Not in the SOP" : "No rule for this";
     let held = null;
-    for (const rule of PERSON_ORDER) {
+    for (const rule of preset ? PERSON_ORDER : GENERAL) {
       const found = (!rule.before || on.includes(rule.id)) && rule.run(facts);
       if (!found) continue;
       if (!rule.always && off.includes(rule.id)) {
@@ -294,14 +388,13 @@
         continue;
       }
       if (held && found.decision === "yes") {
-        return { rule: 14, ...say("maybe", "low", `Not in the SOP, so Maybe: rule ${held.id} is off, and a rule that is off never makes a pair Yes`, ...found.reasons.slice(1)) };
+        return { ...none, ...say("maybe", "low", `${start}, so Maybe: rule ${held.id} is off, and a rule that is off never makes a pair Yes`, ...found.reasons.slice(1)) };
       }
       return { rule: rule.number, ...found };
     }
-    return null;                                  // never: the last rule always applies
+    return { rule: null, ...say("maybe", "low", `No rule applies: ${facts.datesDiffer || facts.gender ? "the evidence does not agree" : "not enough information"}`, ...facts.why) };
   }
 
-  const noRules = (entity) => `There are no rules for ${types.ENTITIES[entity].label} yet. Every pair is suggested as Maybe, with low confidence.`;
 
   // list: [{suggested, confidence, decision}]. Counts only.
   function agreement(list) {
@@ -340,8 +433,9 @@
       return known.get(item);
     }
     const reasons = (s) => s.reasons.join("; ");
-    const withoutRules = () => !types.hasRules(kit.session().entity) && h("p", { class: "pr-no-rules" }, noRules(kit.session().entity));
-    const ruleTag = (s) => s.rule !== null && h("span", { class: "pr-suggestion-rule", title: ruleText(ruleId(s.rule)) }, ruleId(s.rule));
+    const withoutPreset = () => !types.hasRules(kit.session().entity) && h("p", { class: "pr-no-rules" }, GENERAL_NOTE);
+    const ruleTag = (s) => [h("span", { class: "pr-suggestion-layer" }, layerOf(ruleId(s.rule))),
+      s.rule !== null && h("span", { class: "pr-suggestion-rule", title: ruleText(ruleId(s.rule)) }, ruleId(s.rule))];
     // One click accepts one pair: a double click, or a key held down, must not take the next one too.
     const acceptButton = (key, item, label, moveOn) => button(key, "Accept", undefined, { "aria-label": label, on: {
       click: (event) => { if (!(event.detail > 1)) kit.accept([item], moveOn); },
@@ -383,7 +477,7 @@
       return h("div", { class: "pr-suggestions" },
         h("section", { class: "pr-rule-box", tabindex: "-1", key: "card" }, h("h2", {}, "Suggestions"),
           h("p", {}, "Fixed rules, worked out in this browser. No AI service is used. A suggestion becomes a decision only when you accept it."),
-          withoutRules(),
+          withoutPreset(),
           undecided === 0 && h("p", {}, "Every pair has a decision."),
           h("div", { class: "pr-rule-actions" },
             select("suggest-from", "Confidence", [["high", "High only"], ["medium", "Medium and higher"], ["low", "All"]], from, (value) => { from = value; kit.draw(); }),
@@ -408,20 +502,21 @@
     // ---- the list of rules, on the Rules tab
 
     function ruleList() {
-      const off = kit.rulesOff(), fields = kit.session().fields;
+      const off = kit.rulesOff(), { fields, entity } = kit.session(), list = withoutPreset() ? GENERAL : RULES;
       const turn = (ids, text) => { kit.setRules(ids, kit.rulesOn()); forget(); kit.say(`${text} No decision was changed.`); kit.draw(); };
       const row = ({ id, text, result, always, ...rule }) => {
-        const missing = missingFor(rule, fields), on = !missing && !off.includes(id);
+        const missing = missingFor(rule, fields, kit.rules, entity), on = !missing && !off.includes(id);
         return h("li", { class: on ? undefined : "pr-sop-off" },
           h("input", { type: "checkbox", key: `rule-on:${id}`, checked: on, disabled: Boolean(always || missing), "aria-label": `Rule ${id}: ${text}`, on: {
             change: (event) => (event.target.checked ? turn(off.filter((other) => other !== id), `Rule ${id} is on.`) : turn([...off, id], `Rule ${id} is off.`)) } }),
           h("b", {}, id), h("span", {}, text, missing ? h("small", {}, `Off: ${missing}`) : always && h("small", {}, "Always on")), badge(result));
       };
-      if (withoutRules()) return h("section", { class: "pr-rule-box pr-sop" }, h("h2", {}, "Rules for suggestions"), withoutRules());
-      return h("section", { class: "pr-rule-box pr-sop" }, h("h2", {}, "Rules for suggestions"),
+      return [h("section", { class: "pr-rule-box pr-sop" }, h("h2", {}, "Rules for suggestions"), withoutPreset(),
         h("p", {}, "The first rule that applies gives the suggestion. Turning a rule on or off never changes a decision. A pair that a rule kept from Yes stays Maybe when that rule is off."),
         off.length > 0 && h("div", { class: "pr-rule-actions" }, button("rules-all-on", "Turn all on", () => turn([], "All rules are on."))),
-        h("ul", { class: "pr-rule-list pr-sop-list" }, RULES.map(row)));
+        h("ul", { class: "pr-rule-list pr-sop-list" }, list.map(row))),
+      !withoutPreset() && h("section", { class: "pr-rule-box pr-general" }, h("h2", {}, "General rules"),
+        h("p", {}, GENERAL_NOTE), h("p", {}, "They are always on underneath, for a pair that the rules above leave undecided. SOP 14 decides every pair of persons, so none is left for them here."))];
     }
 
     // The proposed rules. All start off. Those that decide pairs are for persons only.
@@ -438,7 +533,8 @@
           h("b", {}, id), h("span", {}, text, missing && h("small", {}, `Off: ${missing}`)), result ? badge(result) : h("span", { class: "pr-rule-kind" }, "Cleaning"));
       };
       return h("section", { class: "pr-rule-box pr-proposed" }, h("h2", {}, "Proposed rules"),
-        h("p", {}, "These are not confirmed yet, so each one starts off. One that is on is asked before the SOP rule it stands for. A joint or spouse name, HUF and different PANs always come first."),
+        h("p", {}, "These are not confirmed yet, so each one starts off. ", types.hasRules(entity) ? "One that is on is asked before the SOP rule it stands for. A joint or spouse name, HUF and different PANs always come first."
+          : "They clean the values before the general rules use them, and turn no general rule off."),
         h("ul", { class: "pr-rule-list pr-sop-list" }, PROPOSED.filter((rule) => !rule.before || types.hasRules(entity)).map(row)));
     }
 
@@ -505,7 +601,7 @@
     return { view, accuracy, ruleList, proposedList, strip: stripOf, stripToggle, of, forget, reset, restart };
   }
 
-  const api = { suggest, agreement, LEVELS, LEVEL_WORD, RULES, PROPOSED, isProposed, ruleId, ruleText, canSwitch, missingFor, noRules, createScreen };
+  const api = { suggest, agreement, LEVELS, LEVEL_WORD, RULES, PROPOSED, GENERAL, GENERAL_NOTE, layerOf, orderOf, isProposed, ruleId, ruleText, canSwitch, missingFor, createScreen };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfilePairSuggest = api;
 })(typeof self !== "undefined" ? self : this);

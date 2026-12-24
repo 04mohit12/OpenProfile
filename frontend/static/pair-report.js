@@ -3,7 +3,7 @@
 (function (root) {
   "use strict";
 
-  const HEADERS = ["Pair number", "Score", "Suggestion", "Confidence", "Reasons", "Final decision", "Decided by", "Rule", "Reviewer", "Time", "Note", "Suggestion rule", "How decided"];
+  const HEADERS = ["Pair number", "Score", "Suggestion", "Confidence", "Reasons", "Final decision", "Decided by", "Rule", "Reviewer", "Time", "Note", "Rule layer", "Suggestion rule", "How decided"];
   const CANDIDATE_HEADERS = ["Pair number", "memrecno 1", "memrecno 2", "Note"];
   const WORD = { yes: "Yes", no: "No", maybe: "Maybe" }, NOT_KNOWN = "Not known", BY_HAND = "By hand", IN_BULK = "In bulk";
   // "Decided by" in a report -> what a pair is marked with.
@@ -27,14 +27,14 @@
   }
 
   const header = (names) => names.map((value) => ({ value, style: "header" }));
-  // tools: {suggestion(item), levelWord, ruleText(rule), noteOf(item), ruleId(rule)}
+  // tools: {suggestion(item), levelWord, ruleText(rule), noteOf(item), ruleId(rule), layerOf(id)}
   function rows(items, tools, reviewer) {
     return [header(HEADERS), ...items.map((item) => {
       const s = tools.suggestion(item), here = Boolean(item.decision) && item.from !== "file" && !item.fromReport;
       return [item.pair.number, item.score === null ? "" : item.score, WORD[s.decision], tools.levelWord[s.confidence], s.reasons.join("; "),
         WORD[item.decision] || "Undecided", sourceOf(item), item.from !== "rule" ? "" : item.rule ? tools.ruleText(item.rule) : NOT_KNOWN,
         here ? reviewer : "", !item.decision ? "" : item.time ? stamp(item.time) : NOT_KNOWN, tools.noteOf(item),
-        tools.ruleId(s.rule), !item.decision ? "" : item.bulk === null ? NOT_KNOWN : item.bulk ? IN_BULK : BY_HAND];
+        tools.layerOf(tools.ruleId(s.rule)), tools.ruleId(s.rule), !item.decision ? "" : item.bulk === null ? NOT_KNOWN : item.bulk ? IN_BULK : BY_HAND];
     })];
   }
 
@@ -123,9 +123,9 @@
   // Returns Map(pair number -> {by: the text of "Decided by", bulk, reasons}), or null when the table is not a review report.
   // reasons: only for a No with an empty "Note"; a joint name among them lost its note.
   function entriesOf(table) {
-    const top = table.findIndex((row) => row.some((c) => same(c, HEADERS[0])) && row.some((c) => same(c, HEADERS[6])));
+    const top = table.findIndex((row) => row.some((c) => same(c, "Pair number")) && row.some((c) => same(c, "Decided by")));
     if (top < 0) return null;
-    const [number, reasons, final, by, note, how] = [0, 4, 5, 6, 10, 12].map((n) => table[top].findIndex((c) => same(c, HEADERS[n])));
+    const [number, reasons, final, by, note, how] = ["Pair number", "Reasons", "Final decision", "Decided by", "Note", "How decided"].map((name) => table[top].findIndex((c) => same(c, name)));
     const cell = (row, at) => String(row[at] === undefined ? "" : row[at]).trim();
     const entries = new Map();
     for (const row of table.slice(top + 1)) {
@@ -166,9 +166,9 @@
     reset();
 
     function exportAs(type) {
-      const tools = { suggestion: kit.suggestion, levelWord: kit.levelWord, ruleText: kit.ruleText, noteOf: kit.session().noteOf, ruleId: kit.ruleId };
+      const tools = { suggestion: kit.suggestion, levelWord: kit.levelWord, ruleText: kit.ruleText, noteOf: kit.session().noteOf, ruleId: kit.ruleId, layerOf: kit.layerOf };
       kit.saveReport(`${kit.reportBase()}_review_report.${type}`,
-        [{ name: "Review report", rows: rows(kit.session().items, tools, reviewer.trim()), widths: [12, 10, 12, 12, 60, 15, 22, 40, 16, 18, 36, 16, 14], freezeRows: 1 }]);
+        [{ name: "Review report", rows: rows(kit.session().items, tools, reviewer.trim()), widths: [12, 10, 12, 12, 60, 15, 22, 40, 16, 18, 36, 16, 16, 14], freezeRows: 1 }]);
     }
     function dialog() {
       kit.ask("Review report", [

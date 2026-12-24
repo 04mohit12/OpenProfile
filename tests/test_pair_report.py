@@ -11,7 +11,7 @@ from test_pair_review import COUPLES_SHOWN, MDM_NOTE, needs_node, page
 from test_pair_suggest import A_REVIEWED, SCREEN
 from test_pair_table import B
 
-HEADERS = ["Pair number", "Score", "Suggestion", "Confidence", "Reasons", "Final decision", "Decided by", "Rule", "Reviewer", "Time", "Note", "Suggestion rule", "How decided"]
+HEADERS = ["Pair number", "Score", "Suggestion", "Confidence", "Reasons", "Final decision", "Decided by", "Rule", "Reviewer", "Time", "Note", "Rule layer", "Suggestion rule", "How decided"]
 
 # One pair of each origin: 41 by a person, one accepted suggestion, one table mark, and the rule on the screen.
 MIXED = SCREEN + """
@@ -188,7 +188,7 @@ const beside = async (name, data) => { openTab("suggestions"); const input = one
 const text8 = (s) => new TextEncoder().encode(s), asBytes = (d) => (typeof d === "string" ? text8(d) : d);
 const next = () => { openTab("review"); click(one(all((n) => n.reviewKey === "next"))); };
 const again = async () => { click(button("Close file")); const ask = all((n) => n.tagName === "BUTTON", dialogBox()).filter((n) => /Close without/.test(n.textContent)); if (ask.length && dialogBox().open) click(ask[0]); await app.openFile(fileOf()); };
-const notes = () => { const lines = report().split(/\\r?\\n/); return [1, 2, 3, 4].map((n) => (/,"?Apply False Positive Filter in MDM"?,SOP \\d+,[^,]*$/.test(lines[n]) ? "note" : "")); };
+const notes = () => { const lines = report().split(/\\r?\\n/); return [1, 2, 3, 4].map((n) => (/,"?Apply False Positive Filter in MDM"?,Person preset,SOP \\d+,[^,]*$/.test(lines[n]) ? "note" : "")); };
 """
 REPORT_WITH_NOTES = "Pair number,Reasons,Final decision,Decided by,Note\r\n"
 

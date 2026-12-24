@@ -9,13 +9,14 @@ This is the list the selectable rules are built from. `docs/design-pair-review.m
 The rules have three layers:
 
 1. **General rules (G)** work on field types, so they apply to any file and any entity.
-2. **Entity presets (P, O, V, E, A, R, L)** add detail for common entities. They replace the G rules for that entity.
+2. **Entity presets (P, O, V, E, A, R, L)** add detail for common entities. They run first. The G rules always stay on underneath and decide only what the preset leaves undecided; no preset rule turns a G rule off.
 3. **Client profile** holds everything that changes by client: column mapping, placeholder values, words to remove and ID formats. No client value belongs in the rule code.
 
 **Status**
 
 - **App: SOP n**: in the app, as that rule of the rule list. "App" alone: part of how values are compared.
 - **Switch, off**: in the app as a proposed rule with this ID, off until the reviewer turns it on. Not confirmed against the SOP.
+- **App: general**: in the app as a general rule with this ID, on from the start. Not confirmed against the SOP, and the screen says so. It decides every pair of an entity without a preset. For Person the SOP rules decide every pair (SOP 14 takes what is left), so it never gets there.
 - **Log**: comes from a client's data quality log, written here in general form. Not in the app yet, unless it also says Switch.
 - **Confirm**: proposed. Not in the app yet, unless it also says Switch; it will start switched off. Check it against the client's SOP before switching it on. Where the app gives another result today, the status says so.
 
@@ -25,7 +26,7 @@ If a rule here differs from the client's SOP, the SOP wins.
 
 1. Clean the values (C rules).
 2. Check for wrong entity and joint names (S rules).
-3. Run the entity preset, or the G rules if there is no preset. IDs come before name, date, contact and address.
+3. Run the entity preset, then the G rules for pairs it leaves undecided. IDs come before name, date, contact and address.
 4. If one strong ID agrees and another strong ID differs, suggest Maybe. A different passport, licence or voter ID does not count: those documents get reissued.
 5. If rules conflict and the SOP does not cover it, suggest Maybe.
 6. If no rule fires, suggest Maybe with the reason "not enough information".
@@ -76,17 +77,17 @@ Each column is mapped to one field type. These rules then work for any entity, i
 
 | ID | Rule | Suggest | Status |
 |---|---|---|---|
-| G1 | Same strong ID, name agrees or there is no name column | Yes | Confirm |
-| G2 | Same strong ID, names clearly different | Maybe | Confirm |
-| G3 | Different valid strong IDs of the same type, except customer, employee and vendor numbers | No | Confirm |
-| G4 | One strong ID agrees, another strong ID differs. A different passport, licence or voter ID does not count here: it never weakens a match on a strong ID | Maybe | Confirm |
-| G5 | Only a weak ID differs | Conflict, not No on its own | Confirm |
-| G6 | Name and date agree, plus contact or address | Yes | Confirm |
-| G7 | Name and contact or address agree, no date or ID to compare | Maybe | Confirm |
-| G8 | Name agrees, nothing else to compare | Maybe | Confirm |
-| G9 | Name agrees, real dates clearly differ, no ID agrees | No | Confirm |
-| G10 | Only contact or address agrees, names clearly different | No | Confirm |
-| G11 | Only the parent ID agrees | No | Confirm |
+| G1 | Same strong ID, name agrees or there is no name column | Yes | App: general |
+| G2 | Same strong ID, but the names do not match | Maybe | App: general |
+| G3 | Different valid strong IDs of the same type, except customer, employee and vendor numbers | No | App: general |
+| G4 | One strong ID agrees, another strong ID differs. A different passport, licence or voter ID does not count here: it never weakens a match on a strong ID | Maybe | App: general |
+| G5 | Only a weak ID differs | Maybe (a conflict, not No on its own) | App: general |
+| G6 | Name and date agree, plus contact or address | Yes | App: general |
+| G7 | Name and contact or address agree, no date or ID to compare | Maybe | App: general |
+| G8 | Name agrees, nothing else to compare | Maybe | App: general |
+| G9 | Name agrees, real dates clearly differ, no ID agrees | No | App: general |
+| G10 | Only contact or address agrees, names clearly different | No | App: general |
+| G11 | Only the parent ID agrees | No | App: general |
 
 **Different numbers of the same kind**
 
