@@ -396,6 +396,7 @@ const zone = css("dropzone")[0], event = fire(zone, "click");
 await pause(10);
 const cancelled = [css("dropzone").length, css("pr-open-message")[0].textContent];
 fire(css("dropzone")[0], "click"); fire(css("dropzone")[0], "click");   // a double click opens one picker
+await until(() => css("pr-fields").length); passFields();
 await until(() => css("pr-card").length);
 press("y"); """ + SAVE + """
 return [event.defaultPrevented, cancelled, calls.length, Object.values(calls[1].types[0].accept), decisionsIn(file.data)];
@@ -426,6 +427,7 @@ def test_a_dropped_file_can_be_saved_when_the_browser_allows_it(item, label):
     got = page(f"""
 mount(); const file = onDisk(), item = {item};
 fire(css("dropzone")[0], "drop", {{ dataTransfer: {{ types: ["Files"], files: [fileOf()], items: [item] }} }});
+await until(() => css("pr-fields").length); passFields();
 await until(() => css("pr-card").length);
 return one(all((n) => n.reviewKey === "save")).childNodes[0];
 """)

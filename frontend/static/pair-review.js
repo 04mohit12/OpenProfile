@@ -18,6 +18,7 @@
   const DECIDED_SHORT = { person: "Person", suggestion: "Suggestion", rule: "Rule", file: "In the file" };   // in the table
   const TABS = [["review", "Review"], ["table", "Table"], ["rules", "Rules"], ["suggestions", "Suggestions"],
     ["thresholds", "Thresholds"], ["accuracy", "Accuracy"]];
+  const NOT_RECOGNIZED = "Not recognized: compared as plain text";
   const PAIR_TABS = ["review", "table"];          // the tabs that show pairs: only these have filters and pair keys
   const EVIDENCE = {
     exact: ["\u2713", "Exact"], similar: ["\u2248", "Similar"], conflict: ["\u2715", "Conflict"],
@@ -71,11 +72,11 @@
 
   const noFilter = () => ({ status: "all", from: null, to: null, conflict: false, joint: false, by: "any" });
 
-  // given: what the columns hold, or else what their names suggest.
-  function createSession(file, rules, given) {
+  // given: what the columns hold, or else what their names suggest. entity: what the pairs are about.
+  function createSession(file, rules, given, entity = "person") {
     const columns = file.attributes.map((a) => a.name), fields = [...(given || rules.fieldsOf(columns))];
     const compared = (pair) => {
-      const results = rules.comparePair(fields, pair);
+      const results = rules.comparePair(fields, pair, entity === "person");
       // jointNow: a joint or spouse name, so a false positive candidate for MDM.
       return { results, conflict: results.some((r) => r.state === "conflict"), jointNow: results.some((r) => r.joint) };
     };
@@ -208,10 +209,12 @@
         items.forEach(clear);
         for (const step of history) for (const { was } of step.before) clear(was);
       },
-      // Compares all pairs again after another client profile was loaded. No decision changes, and a decided pair
+      get entity() { return entity; },
+      // Compares all pairs again after the columns or the entity changed. No decision changes, and a decided pair
       // keeps its note for MDM. next: what the columns hold now.
-      compareAgain(next) {
+      compareAgain(next, about = entity) {
         fields.splice(0, fields.length, ...next);
+        entity = about;
         for (const item of items) {
           Object.assign(item, compared(item.pair));
           if (!item.decision) item.joint = item.jointNow;
@@ -389,8 +392,11 @@
     let saveEvery = SAVE_EVERY, remindAt = REMIND_AFTER;
     let picking = false, pickerBlocked = false;
     // The table and the rules. draft: the rule being built; selected: the ticked pairs.
-    // The client profile in use, until the page is reloaded. It is never stored in the browser.
-    let profile = profiles.defaultProfile(), profileNote = "", readingProfile = false;
+    // The client profile in use, until the page is reloaded. It is never stored in the browser. confirmed: what the
+    // reviewer said that columns hold, for the next file; apart from the profile, which may be for another client.
+    let profile = profiles.defaultProfile(), profileNote = "", readingProfile = false, confirmed = {};
+    // The Fields screen, or null: {columns, fields, entity, touched}. Without a session it also holds the file that is being opened.
+    let form = null;
     let tab = "review", tableRows = TABLE_STEP, draft = null, columnNames = [], starters = [];
     const selected = new Set();
 
@@ -592,17 +598,20 @@
 
     // from: the file's handle, when the browser gave one.
     async function openFile(file, from) {
-      if (!file || busy || session) return;
+      if (!file || busy || session || form) return;
       busy = true;
       openMessage = `Reading ${file.name}`;
       draw();
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
         await new Promise((done) => setTimeout(done, 20));   // lets the message appear before the work starts
-        start(reader.open(bytes), file.name);
-        handle = from || null;
-        base = bytes;
-        openMessage = "";
+        const pairs = reader.open(bytes), columns = pairs.attributes.map((a) => a.name);
+        form = {
+          file: pairs, name: file.name, bytes, handle: from || null, columns, entity: profile.entity, touched: new Set(),
+          fields: profiles.fieldsFor({ fields: confirmed }, columns, profiles.fieldsFor(profile, columns))
+        };
+        openMessage = profileNote = "";
+        readingProfile = false;
       } catch (error) {
         openMessage = error && error.name === "PairFileError" ? error.message : "This file could not be read. Nothing was changed.";
       }
@@ -615,9 +624,12 @@
       columnNames = labels.filter((l) => l.index !== undefined).map((l) => l.key);
       starters = rules.starterRules(session.fields);
     }
-    function start(file, name) {
-      session = createSession(file, rules, profiles.fieldsFor(profile, file.attributes.map((a) => a.name)));
+    // From here on the rules run: the reviewer has seen what the columns hold.
+    function start({ file, name, bytes, handle: from, fields, entity }) {
+      session = createSession(file, rules, fields, entity);
       fileName = name;
+      handle = from;
+      base = bytes;
       attempt = null;
       lastSave = saveProblem = "";
       saveEvery = SAVE_EVERY;
@@ -641,7 +653,7 @@
       if (saving) { say("Wait until the file is saved"); drawMessage(); return; }
       const changed = session.counts().changed;
       const close = () => {
-        session = null; message = null; handle = base = attempt = null; labels = layout = []; live.textContent = "";
+        session = form = null; message = null; handle = base = attempt = null; labels = layout = []; live.textContent = "";
         filters.replaceChildren(); restartTable(); setFocusMode(false);
       };
       if (!changed) { close(); return; }
@@ -973,6 +985,7 @@
       add("Actions", compact ? "Comfortable rows" : "Compact rows", () => { compact = !compact; draw(); });
       add("Actions", "Labels", labelsDialog);
       add("Actions", "How pairs are compared", rulesDialog);
+      add("Actions", "Columns and entity", openFields);
       if (holdsAadhaar()) add("Actions", revealed ? "Hide Aadhaar numbers" : "Show Aadhaar numbers", toggleAadhaar);
       add("Actions", "Export the review report", reports.dialog);
       add("Actions", `Turn letter and arrow keys ${keysOn ? "off" : "on"}`, () => { keysOn = !keysOn; draw(); });
@@ -1075,7 +1088,7 @@
         const types = event.dataTransfer ? [...(event.dataTransfer.types || [])] : [];
         if (!isActive() || !types.includes("Files")) return;
         event.preventDefault();
-        if (name === "drop" && session) { say("Close this file before you open another one"); drawMessage(); }
+        if (name === "drop" && (session || form)) { say("Close this file before you open another one"); drawMessage(); }
       });
     }
 
@@ -1423,21 +1436,106 @@
         suggestions.ruleList());
     }
 
+    // ---- fields: what the columns hold and what the pairs are about
+
+    const sameField = (a, b) => Boolean(a && b) && a.type === b.type && a.relative === b.relative;
+    const suggested = (columns) => rules.fieldsOf(columns);
+    function fieldState(i, usual) {
+      const field = form.fields[i], given = Object.getOwnPropertyDescriptor(profile.fields, field.name);
+      if (form.touched.has(i)) return "Changed by you";
+      if (given && sameField(field, given.value)) return "From the client profile";
+      if (!sameField(field, usual[i])) return "As you confirmed it before";
+      return field.type === "other" ? NOT_RECOGNIZED : "Suggested from the name";
+    }
+    function setField(i, change) {
+      form.fields[i] = { ...form.fields[i], ...change };
+      form.touched.add(i);
+      draw();
+    }
+    // Opens the screen again for the file under review.
+    function openFields() {
+      if (focusMode) setFocusMode(false);
+      if (!form) form = { columns: session.columns, fields: [...session.fields], entity: session.entity, touched: new Set() };
+      profileNote = "";
+      showTab("rules");
+    }
+    function closeFields() {
+      form = null;
+      readingProfile = false;
+      profileNote = "";
+      message = null;
+      draw();
+    }
+    function confirmFields() {
+      const { fields, entity } = form, opening = !session;
+      if (opening) {
+        try {
+          start(form);
+        } catch (error) {
+          session = null;
+          openMessage = "The pairs of this file could not be compared. Nothing was changed.";
+        }
+      } else compareWith(fields, entity);
+      confirmed = { ...confirmed, ...Object.fromEntries(fields.map(({ name, type, relative }) => [name, { type, relative }])) };
+      profile = { ...profile, entity };
+      form = null;
+      message = null;
+      if (!opening) say("The pairs were compared again. No decision was changed.");
+      draw();
+    }
+    function fieldsScreen() {
+      const usual = suggested(form.columns), states = form.columns.map((name, i) => fieldState(i, usual));
+      const unknown = states.filter((s) => s === NOT_RECOGNIZED).length;
+      return h("section", { class: "pr-rule-box pr-fields", tabindex: "-1", key: "card" }, h("h2", {}, "Check what the columns hold"),
+        h("p", {}, form.file ? h("strong", {}, form.name) : h("strong", {}, fileName),
+          `: ${plural(form.file ? form.file.pairs.length : session.items.length, "pair")}, ${plural(form.columns.length, "column")}. `,
+          "The rules use the types below, never the column names. ",
+          form.file ? "No rule has run yet." : "When you continue, the pairs are compared again. No decision changes."),
+        unknown > 0 && h("p", { class: "pr-fields-unknown" }, `${plural(unknown, "column")} ${unknown === 1 ? "was" : "were"} not recognized. ${unknown === 1 ? "It is" : "They are"} compared as plain text until you choose a type.`),
+        h("div", { class: "pr-rule-actions" },
+          select("fields-entity", "The pairs are about", Object.entries(rules.ENTITIES).map(([id, e]) => [id, e.label]), form.entity,
+            (value) => { form.entity = value; draw(); })),
+        !rules.hasRules(form.entity) && h("p", { class: "pr-no-rules" }, options.suggest.noRules(form.entity)),
+        h("div", { class: "table-wrap" }, h("table", { class: "pr-fields-table" },
+          h("thead", {}, h("tr", {}, ["Column", "Holds", "About another person", "Why"].map((text) => h("th", { scope: "col" }, text)))),
+          h("tbody", {}, form.fields.map((field, i) => h("tr", {},
+            h("th", { scope: "row" }, field.name),
+            h("td", {}, h("select", { key: `field-type:${i}`, "aria-label": `What ${field.name} holds`, on: { change: (event) => setField(i, { type: event.target.value }) } },
+              Object.entries(rules.FIELD_TYPES).map(([id, type]) => h("option", { value: id, selected: id === field.type }, type.label)))),
+            h("td", {}, h("input", { type: "checkbox", key: `field-relative:${i}`, checked: field.relative, "aria-label": `${field.name} is about another person`,
+              on: { change: (event) => setField(i, { relative: event.target.checked }) } })),
+            h("td", { class: "pr-field-state" }, states[i])))))),
+        h("p", {}, "Choose Not used to leave a column out. A column about another person, such as a father or a nominee, is shown but is no evidence."),
+        h("div", { class: "pr-rule-actions" },
+          button("fields-continue", "Continue", confirmFields, { class: "button-primary", disabled: readingProfile }),
+          form.file ? button("fields-close", "Close file", closeFields) : button("fields-cancel", "Cancel", closeFields)),
+        form.file && h("div", { class: "pr-rule-actions" }, h("span", {}, "Client profile: ", h("strong", {}, profile.name)), profileTools()),
+        form.file && profileState(), form.file && dock);
+    }
+
     // ---- client profile
 
     // Decisions stay as they are; the pairs are compared again and get new suggestions.
-    function useProfile(next) {
-      profile = next;
-      rules.useWords(profile.words);
-      session.compareAgain(profiles.fieldsFor(profile, session.columns));
+    function compareWith(fields, entity) {
+      session.compareAgain(fields, entity);
       readColumns();
       const place = new Map(layout.map((l, i) => [l.key, i])), on = new Map(layout.map((l) => [l.key, l.on]));
       layout = labels.map((l) => ({ ...l, on: on.get(l.key) })).sort((a, b) => place.get(a.key) - place.get(b.key));
       suggestions.forget();
     }
+    // The types of the profile win. A column it does not name keeps its type; without keep it gets the suggested one.
+    function useProfile(next, keep) {
+      const now = session || form, names = new Set(Object.keys(next.fields));
+      const fields = profiles.fieldsFor(next, now.columns, keep ? now.fields : null), entity = next.entity || now.entity;
+      profile = { ...next, entity };
+      confirmed = keep ? Object.fromEntries(Object.entries(confirmed).filter(([name]) => !names.has(name))) : {};
+      rules.useWords(profile.words);
+      if (session) { compareWith(fields, entity); return; }
+      Object.assign(form, { fields, entity, touched: new Set([...form.touched].filter((i) => keep && !names.has(form.columns[i]))) });
+    }
     async function loadProfile(file) {
       if (!file || readingProfile) return;
-      const opened = session;
+      const opened = session || form;
       readingProfile = true;
       draw();
       let next = null, reason = "It could not be read.";
@@ -1449,12 +1547,12 @@
       } catch (error) {
         if (error && error.name === "PairProfileError") reason = error.message;
       }
-      if (session !== opened) return;      // the pair file was closed meanwhile
+      if ((session || form) !== opened) return;      // the pair file was closed meanwhile
       readingProfile = false;
       if (next) {
-        useProfile(next);
+        useProfile(next, true);
         profileNote = "";
-        say(`Client profile ${profile.name} loaded. No decision was changed.`);
+        say(`Client profile ${profile.name} loaded.${session ? " No decision was changed." : ""}`);
       } else profileNote = `${file.name} was not loaded. ${reason} Nothing changed.`;
       draw();
     }
@@ -1473,27 +1571,35 @@
     function profileDialog() {
       const name = h("input", { type: "text", maxlength: 80, value: profile.name, "aria-label": "Profile name", autocomplete: "off" });
       ask("Save client profile", [
-        h("p", {}, "The profile holds the column names of this file, what they hold, the word lists of the rules, and the rules that are off. It holds no value of a pair and no decision."),
+        h("p", {}, "The profile holds the column names of this file, what they hold, what the pairs are about, the word lists of the rules, and the rules that are off. It holds no value of a pair and no decision."),
         h("label", { class: "pr-reviewer" }, "Profile name", name),
         h("p", {}, "It belongs to the client: keep it with the client's files.")
       ], [["Cancel"], ["Save", () => saveProfile(name.value), true]]);
     }
+    function useDefault() {
+      useProfile(profiles.defaultProfile(), false);
+      profileNote = "";
+      say(`The default profile is in use, with the suggested column types.${session ? " No decision was changed." : ""}`);
+      draw();
+    }
+    function profileTools() {
+      const now = session || form, types = suggested(now.columns), usual = profiles.defaultProfile();
+      return [
+        h("label", { class: "pr-report-file" }, "Load profile ", h("input", { type: "file", accept: ".json", key: "profile-open", disabled: readingProfile,
+          on: { change: (event) => loadProfile(event.target.files[0]) } })),
+        session && button("profile-save", "Save profile", profileDialog),
+        button("profile-default", "Use the default", useDefault, { disabled: profile.name === usual.name && !profile.rules.off.length &&
+          now.entity === usual.entity && now.fields.every((field, i) => sameField(field, types[i])) })
+      ];
+    }
+    const profileState = () => [
+      readingProfile && h("p", { class: "pr-report-note pr-profile-busy" }, "Reading the profile"),
+      profileNote && h("p", { class: "pr-report-note", role: "status" }, profileNote)];
     function profileBox() {
-      const usual = profile.name === profiles.defaultProfile().name && !profile.rules.off.length;
       return h("section", { class: "pr-rule-box pr-profile" }, h("h2", {}, "Client profile"),
-        h("p", {}, "In use: ", h("strong", {}, profile.name), ". It says what the columns hold and which words the rules know. It stays until this page is reloaded; the browser does not store it."),
-        h("div", { class: "pr-rule-actions" },
-          h("label", { class: "pr-report-file" }, "Load profile ", h("input", { type: "file", accept: ".json", key: "profile-open", disabled: readingProfile,
-            on: { change: (event) => loadProfile(event.target.files[0]) } })),
-          button("profile-save", "Save profile", profileDialog),
-          button("profile-default", "Use the default", () => {
-            useProfile(profiles.defaultProfile());
-            profileNote = "";
-            say("The default profile is in use. No decision was changed.");
-            draw();
-          }, { disabled: usual })),
-        readingProfile && h("p", { class: "pr-report-note pr-profile-busy" }, "Reading the profile"),
-        profileNote && h("p", { class: "pr-report-note", role: "status" }, profileNote));
+        h("p", {}, "In use: ", h("strong", {}, profile.name), ". It says what the columns hold, what the pairs are about and which words the rules know. It stays until this page is reloaded; the browser does not store it."),
+        h("p", {}, `The pairs are about: ${rules.ENTITIES[session.entity].label}. `, button("fields-open", "Columns and entity", openFields)),
+        h("div", { class: "pr-rule-actions" }, profileTools()), profileState());
     }
 
     // What the other tabs get from this one.
@@ -1537,18 +1643,18 @@
     function draw() { keepingFocus(drawAll); }
     function drawAll() {
       keyed = new Map();
-      host.classList.toggle("pr-open", Boolean(session));
+      host.classList.toggle("pr-open", Boolean(session || form));
       drawMessage();
       drawTabs();
       filters.hidden = Boolean(session) && !PAIR_TABS.includes(tab);
       if (!session) {
         head.replaceChildren();
-        view.replaceChildren(...openScreen());
+        view.replaceChildren(...(form ? [fieldsScreen()] : openScreen()));
       } else {
         const now = session.view();
         drawHead();
         drawFilters(now.list.length);
-        if (tab === "rules") view.replaceChildren(rulesScreen());
+        if (tab === "rules") view.replaceChildren(form ? fieldsScreen() : rulesScreen());
         else if (tab === "thresholds") {
           view.replaceChildren(thresholds.view());
           thresholds.place();                     // the chart needs the width it gets on the page

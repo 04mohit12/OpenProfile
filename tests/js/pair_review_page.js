@@ -158,13 +158,19 @@ const saveState = () => one(css("pr-save-state")).textContent;
 const notices = () => css("pr-notice").map((n) => n.textContent);
 
 const state = { active: true, time: 1766480000000, theme: 0 };
-const mount = (more) => review.mount({
+// A file opens on the Fields screen. Tests about something else continue at once; { fieldsFirst: true } stays there.
+const mount = ({ fieldsFirst, ...more } = {}) => {
+  const app = review.mount({
   document, window: windowListeners, root, reader, rules, profiles, thresholds, suggest, report: reports, xlsx, csv, storage, isActive: () => state.active,
   now: () => state.time, toggleTheme: () => { state.theme += 1; }, ...more
-});
+  });
+  if (fieldsFirst) return app;
+  return { ...app, openFile: async (...given) => { await app.openFile(...given); passFields(); } };
+};
+const passFields = () => { for (const node of all((n) => n.reviewKey === "fields-continue")) click(node); };
 
 const names = { fs, document, windowListeners, root, stored, storage, reader, fieldTypes, profiles, rules, review, thresholds, suggest, reports, all, css, one, button, click, press,
-  change, type, field, labelled, title, message, rowLabels, bytes, fileOf, fire, state, mount,
+  change, type, field, labelled, title, message, rowLabels, bytes, fileOf, fire, state, mount, passFields,
   downloads, onDisk, failure, decisionsIn, dialogBox, pause, until, saveState, notices };
 const { script } = JSON.parse(fs.readFileSync(0, "utf8"));
 const run = new (Object.getPrototypeOf(async () => {}).constructor)(...Object.keys(names), script);

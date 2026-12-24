@@ -10,7 +10,7 @@
  */
 (function (root) {
   "use strict";
-  const { fieldsOf, roleOf, partOf } = typeof module !== "undefined" && module.exports ? require("./pair-fields.js") : root.OpenProfilePairFields;
+  const { fieldsOf, roleOf, partOf, FIELD_TYPES, ENTITIES, hasRules } = typeof module !== "undefined" && module.exports ? require("./pair-fields.js") : root.OpenProfilePairFields;
 
   const profiles = typeof module !== "undefined" && module.exports ? require("./pair-profile.js") : root.OpenProfilePairProfile;
 
@@ -307,7 +307,9 @@
   function personNames(fields, members) {
     // A part such as NA or TEST is left out, like a blank one.
     const text = (m, i) => (isPlaceholder("name", clean(members[m].values[i])) ? "" : String(members[m].values[i] == null ? "" : members[m].values[i]).trim());
-    const own = fields.map((field, i) => ({ i, field })).filter((c) => roleOf(c.field) === "name" && !c.field.relative);
+    const all = fields.map((field, i) => ({ i, field })).filter((c) => roleOf(c.field) === "name" && !c.field.relative);
+    // The name of an employer beside the name of a person is no part of it.
+    const person = all.filter((c) => c.field.type !== "org_name"), own = person.length ? person : all;
     const picked = [0, 1, 2].map((part) => {
       const list = own.filter((c) => partOf(c.field) === part).map((c) => c.i);
       const found = list.find((i) => text(0, i) && text(1, i));
@@ -408,21 +410,22 @@
 
   // One result for each attribute column. `fields` come from pair-fields.js, `pair` from the reader.
   // The role of a column for any ID is the kind of ID, when both values are of one kind.
-  function comparePair(fields, pair) {
+  // persons: false when the pairs are not about persons, so that no name can be a joint name.
+  function comparePair(fields, pair, persons = true) {
     const [one, two] = pair.members;
     const results = fields.map((field, i) => {
       const named = roleOf(field), kinds = named === "kyc" ? [kindOfId(one.values[i]), kindOfId(two.values[i])] : [];
       const role = kinds[0] && kinds[0] === kinds[1] ? kinds[0] : named;
       return Object.assign({ column: field.name, type: field.type, relative: field.relative, role }, compareValues(role, one.values[i], two.values[i]));
     });
-    markJoint(fields, pair.members, results);
+    if (persons) markJoint(fields, pair.members, results);
     return results;
   }
 
   // The name columns of a false positive candidate are marked: those that differ, or else the first one.
   function markJoint(fields, members, results) {
     const { picked, names } = personNames(fields, members), used = picked.filter((i) => i !== undefined);
-    if (!names[0] || !names[1]) return;
+    if (!names[0] || !names[1] || used.every((i) => fields[i].type === "org_name")) return;
     if (!isJointPair(...names, results.some((r) => r.role === "gender" && r.state === "conflict" && !r.relative))) return;
     const differing = used.filter((i) => !["exact", "none"].includes(results[i].state));
     for (const i of differing.length ? differing : used.slice(0, 1)) Object.assign(results[i], { joint: true, state: "conflict", note: "possible joint or spouse name" });
@@ -555,7 +558,7 @@
   }
 
   const api = {
-    useWords, PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, NAME_RULES, JOINT_NAMES, personNames, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, VALID, ID_WORD, fieldsOf, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
+    useWords, PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, NAME_RULES, JOINT_NAMES, personNames, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, VALID, ID_WORD, FIELD_TYPES, ENTITIES, hasRules, fieldsOf, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
     RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

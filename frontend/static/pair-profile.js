@@ -84,7 +84,7 @@
   // ---------------------------------------------------------------- reading
 
   const copy = (value) => JSON.parse(JSON.stringify(value));
-  const defaultProfile = () => ({ name: "Default", fields: {}, words: copy(WORDS), rules: { off: [] } });
+  const defaultProfile = () => ({ name: "Default", entity: "person", fields: {}, words: copy(WORDS), rules: { off: [] } });
 
   // For the person who opens the file: the text says what is wrong and where.
   const problem = (text) => Object.assign(new Error(text), { name: "PairProfileError" });
@@ -181,21 +181,26 @@
     }
     if (!isObject(given) || given.format !== FORMAT) throw problem("It does not hold a client profile.");
     if (given.version !== VERSION) throw problem("It was saved by another version of this app.");
-    known(given, ["format", "version", "name", "fields", "words", "rules"], "The profile");
+    known(given, ["format", "version", "name", "entity", "fields", "words", "rules"], "The profile");
+    if (has(given, "entity") && !types.isEntity(given.entity)) throw problem(`entity must be one of ${Object.keys(types.ENTITIES).join(", ")}.`);
     const words = readWords(has(given, "words") ? given.words : {}, WORDS);
     const alone = words.names.numbered.find((word) => !words.names.tags.includes(word));
     if (alone !== undefined) throw problem("names.numbered: each word must be in names.tags too.");
-    return { name: readText(given.name, "name", LIMITS.text), fields: readFields(has(given, "fields") ? given.fields : {}), words, rules: readRules(has(given, "rules") ? given.rules : {}) };
+    // entity: null when the file does not say what its pairs are about.
+    return {
+      name: readText(given.name, "name", LIMITS.text), entity: has(given, "entity") ? given.entity : null,
+      fields: readFields(has(given, "fields") ? given.fields : {}), words, rules: readRules(has(given, "rules") ? given.rules : {})
+    };
   }
 
   // ---------------------------------------------------------------- saving and using
 
-  const write = (profile) => `${JSON.stringify({ format: FORMAT, version: VERSION, name: profile.name, fields: profile.fields, words: profile.words, rules: profile.rules }, null, 2)}\n`;
+  const write = (profile) => `${JSON.stringify({ format: FORMAT, version: VERSION, name: profile.name, entity: profile.entity || undefined, fields: profile.fields, words: profile.words, rules: profile.rules }, null, 2)}\n`;
   const fileName = (name) => `${name.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "client"}.pair-profile.json`;
 
-  // The columns of a file: the type the profile gives, or else the type their name suggests.
-  const fieldsFor = (profile, columns) => types.fieldsOf(columns).map((field) =>
-    (has(profile.fields, field.name) ? { name: field.name, ...profile.fields[field.name] } : field));
+  // The columns of a file: the type the profile gives, or else what they hold now, or else the type their name suggests.
+  const fieldsFor = (profile, columns, now) => types.fieldsOf(columns).map((field, i) =>
+    (has(profile.fields, field.name) ? { name: field.name, ...profile.fields[field.name] } : now ? now[i] : field));
   // The profile with the types of these columns added.
   const withFields = (profile, fields) => ({
     ...profile, fields: Object.fromEntries(Object.entries(profile.fields).concat(fields.map(({ name, type, relative }) => [name, { type, relative }])))

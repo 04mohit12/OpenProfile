@@ -207,7 +207,7 @@ def test_a_decided_pair_keeps_its_note_for_mdm():
 
 @needs_node
 def test_a_loaded_profile_changes_suggestions_and_leaves_the_file_alone():
-    got = page(SCREEN + """openTab("suggestions"); const counts = () => css("pr-accept-all").length + "|" + one(all((n) => n.getAttribute && n.getAttribute("role") === "tabpanel")).textContent.replace("The default profile is in use. No decision was changed.", "");
+    got = page(SCREEN + """openTab("suggestions"); const counts = () => css("pr-accept-all").length + "|" + one(all((n) => n.getAttribute && n.getAttribute("role") === "tabpanel")).textContent.replace("The default profile is in use, with the suggested column types. No decision was changed.", "");
       const first = counts(), saved = decisions();
       await loadProfile(JSON.stringify({ ...given, words: {}, fields: { "PAN|idNumber": { type: "unused" }, "PERNAME|onmFirst": { type: "unused" } } }));
       openTab("suggestions"); const second = counts(); openTab("rules"); click(inBox("Use the default")); openTab("suggestions");

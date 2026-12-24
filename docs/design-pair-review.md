@@ -30,6 +30,8 @@ Mock-up: `docs/mockups/pair-review.html`, on 120 made-up pairs. The comparison, 
 - An earlier review report can be opened beside the `.xls`: pair numbers and "Decided by" only (section 8).
 - Reviewers get working files with only their pairs. Merge copies the decisions into the original `.xls`, and refuses files that do not match it (section 14).
 - The word lists and placeholder values are a client profile that can be saved and loaded; yours are the default (section 4).
+- Before any rule runs, the reviewer checks what each column holds and what the pairs are about (section 4).
+- `docs/pair-review-rules.md` lists the rules proposed for any client. Built so far: the profile, the rule list with its switches, and the check of the columns. The other entities have no rules yet.
 
 The mock-up shows all of this. Files are not really read or written in it.
 
@@ -168,6 +170,16 @@ Each column has a field type: full, first, middle or last name, organization nam
 
 The type gives the role, which says how values are compared (name, PAN, Aadhaar, passport, driving licence, voter ID, birth date, gender, phone, email, postal code, address, city). In a column for an ID of any kind the shape of each number says which ID it is. Unknown columns are compared as plain text.
 
+### Columns and entity, before any rule runs
+A file opens on the screen "Check what the columns hold". No pair is compared until the reviewer presses Continue.
+- **One line per column:** its name, the suggested type, a tick for "About another person", and why: suggested from the name, from the client profile, as confirmed before, changed by the reviewer, or "Not recognized: compared as plain text".
+- **The entity:** person, organization, vendor, employee, account, credit card, collateral or something else. It is Person unless the profile says otherwise; the app does not guess it.
+- **Only Person has suggestion rules today.** For any other entity the screen says so, and every pair is suggested as Maybe, Low, "No rules for this entity yet". Joint and spouse names are looked for in persons only.
+- **"Not used"** leaves a column out. It is not compared and gives no evidence.
+- **Close file** goes back without comparing anything.
+- **Later:** "Columns and entity" on the Rules tab (also a command) opens the same table. Continue compares all pairs again. No decision changes.
+- What the reviewer confirmed is kept for the next files until the page is reloaded. Save profile keeps it for good.
+
 | Result | Colour | When |
 |---|---|---|
 | Exact match | green | Same value. Case and extra spaces are ignored. |
@@ -197,12 +209,13 @@ All values are shown on screen as "How pairs are compared". The word lists and p
 - **Names:** `NAME_RULES`, below.
 
 ### Client profile
-A profile is a JSON file (`<name>.pair-profile.json`) with the word lists, the placeholder values, the note for MDM, and the type of each column. It holds no value of a pair and no decision. `pair-profile.js` holds the default one and checks every file it reads.
+A profile is a JSON file (`<name>.pair-profile.json`) with the word lists, the placeholder values, the note for MDM, the entity, the rule switches, and the type of each column. It holds no value of a pair and no decision. `pair-profile.js` holds the default one and checks every file it reads.
 
 - **Load, save, use the default:** on the Rules tab. The profile in use stays until the page is reloaded and applies to the next files too. The browser does not store it.
 - **Loading with a file open** compares all pairs again and gives new suggestions. No decision changes, and a decided pair keeps its note for MDM.
 - **A list the file leaves out** keeps its default. An empty list is empty. A file with an unknown setting, field type or a wrong entry is refused, and nothing changes.
-- **A column the profile does not name** gets the type its name suggests.
+- **A column the profile does not name** keeps the type the reviewer confirmed for it, else gets the type its name suggests. "Use the default" forgets what was confirmed.
+- **A file without an entity** leaves the entity as it is.
 - **Never committed:** `.gitignore` leaves `*.pair-profile.json` out, because a profile belongs to a client.
 - To change a list, save the profile, edit the JSON file and load it. The app has no editor for the lists.
 
@@ -473,7 +486,7 @@ No report contains customer names, IDs or contact values. They reuse `xlsx-write
 | File | Purpose |
 |---|---|
 | `frontend/static/pair-file.js` (new) | Read the `.xls`, edit the Same? cells, compare before saving |
-| `frontend/static/pair-fields.js` (new) | Field types, and the type suggested for a column name |
+| `frontend/static/pair-fields.js` (new) | Field types and entities, and the type suggested for a column name |
 | `frontend/static/pair-profile.js` (new) | The default client profile; reads, checks and writes profiles |
 | `frontend/static/pair-rules.js` (new) | Constants, comparison, name words, bulk rules |
 | `frontend/static/pair-thresholds.js` (new) | Suggested lines, what-if areas, chart and threshold report |
@@ -581,6 +594,7 @@ From the MDM reviewer and the SOP owner, 2026-12-23:
 28. Client words and placeholder values are in a client profile, not in the rules. Today's values are the default profile. Profiles are never committed and never stored in the browser.
 29. How each pair was decided, by hand or in bulk, is stored, shown and written to the reports, so bulk answers can be left out of threshold work.
 30. Every rule except SOP 14 can be switched off. A rule that is off never makes a pair Yes, and switching never changes a decision.
+31. Every file opens on the column types and the entity, and no rule runs before the reviewer continues. The app suggests a type and never guesses the entity. An entity without rules gets Maybe, Low.
 
 ## 13. Borrowed ideas
 Added 2026-12-22, after trying another tool for reviewing pairs with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.

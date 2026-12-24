@@ -231,7 +231,7 @@
           gender === "conflict" && "different gender", ...(mixed ? [] : differ));
       } }
   ];
-  const ruleId = (rule) => (typeof rule === "number" ? `SOP ${rule}` : rule);
+  const ruleId = (rule) => (rule === null ? "" : typeof rule === "number" ? `SOP ${rule}` : rule);
   for (const rule of RULES) rule.id = ruleId(rule.number);
   const ruleNamed = (id) => RULES.find((rule) => rule.id === id);
   const ruleText = (id) => (ruleNamed(id) || { text: "" }).text;
@@ -239,7 +239,9 @@
 
   // off: the IDs of the rules that are turned off. Such a rule is skipped, and the next one that applies decides.
   // But when it said No or Maybe, its evidence is still there: a rule that is off never makes a pair Yes.
-  function suggest(rules, fields, pair, results, off = []) {
+  // entity: what the pairs are about. The rules are those for persons; without rules every pair is Maybe.
+  function suggest(rules, fields, pair, results, off = [], entity = "person") {
+    if (!types.hasRules(entity)) return { rule: null, ...say("maybe", "low", "No rules for this entity yet") };
     const facts = factsOf(rules, fields, pair, results);
     let held = null;
     for (const rule of RULES) {
@@ -256,6 +258,8 @@
     }
     return null;                                  // never: the last rule always applies
   }
+
+  const noRules = (entity) => `There are no rules for ${types.ENTITIES[entity].label} yet. Every pair is suggested as Maybe, with low confidence.`;
 
   // list: [{suggested, confidence, decision}]. Counts only.
   function agreement(list) {
@@ -290,11 +294,12 @@
     // An accepted suggestion stays as it was given: rules that change later do not touch a decided pair.
     function of(item) {
       if (item.from === "suggestion" && item.given) return item.given;
-      if (!known.has(item)) known.set(item, suggest(kit.rules, kit.session().fields, item.pair, item.results, kit.rulesOff()));
+      if (!known.has(item)) known.set(item, suggest(kit.rules, kit.session().fields, item.pair, item.results, kit.rulesOff(), kit.session().entity));
       return known.get(item);
     }
     const reasons = (s) => s.reasons.join("; ");
-    const ruleTag = (s) => h("span", { class: "pr-suggestion-rule", title: ruleText(ruleId(s.rule)) }, ruleId(s.rule));
+    const withoutRules = () => !types.hasRules(kit.session().entity) && h("p", { class: "pr-no-rules" }, noRules(kit.session().entity));
+    const ruleTag = (s) => s.rule !== null && h("span", { class: "pr-suggestion-rule", title: ruleText(ruleId(s.rule)) }, ruleId(s.rule));
     // One click accepts one pair: a double click, or a key held down, must not take the next one too.
     const acceptButton = (key, item, label, moveOn) => button(key, "Accept", undefined, { "aria-label": label, on: {
       click: (event) => { if (!(event.detail > 1)) kit.accept([item], moveOn); },
@@ -336,6 +341,7 @@
       return h("div", { class: "pr-suggestions" },
         h("section", { class: "pr-rule-box", tabindex: "-1", key: "card" }, h("h2", {}, "Suggestions"),
           h("p", {}, "Fixed rules, worked out in this browser. No AI service is used. A suggestion becomes a decision only when you accept it."),
+          withoutRules(),
           undecided === 0 && h("p", {}, "Every pair has a decision."),
           h("div", { class: "pr-rule-actions" },
             select("suggest-from", "Confidence", [["high", "High only"], ["medium", "Medium and higher"], ["low", "All"]], from, (value) => { from = value; kit.draw(); }),
@@ -369,6 +375,7 @@
             change: (event) => (event.target.checked ? turn(off.filter((other) => other !== id), `Rule ${id} is on.`) : turn([...off, id], `Rule ${id} is off.`)) } }),
           h("b", {}, id), h("span", {}, text, missing ? h("small", {}, `Off: ${missing}`) : always && h("small", {}, "Always on")), badge(result));
       };
+      if (withoutRules()) return h("section", { class: "pr-rule-box pr-sop" }, h("h2", {}, "Rules for suggestions"), withoutRules());
       return h("section", { class: "pr-rule-box pr-sop" }, h("h2", {}, "Rules for suggestions"),
         h("p", {}, "The first rule that applies gives the suggestion. Turning a rule on or off never changes a decision. A pair that a rule kept from Yes stays Maybe when that rule is off."),
         off.length > 0 && h("div", { class: "pr-rule-actions" }, button("rules-all-on", "Turn all on", () => turn([], "All rules are on."))),
@@ -438,7 +445,7 @@
     return { view, accuracy, ruleList, strip: stripOf, stripToggle, of, forget, reset, restart };
   }
 
-  const api = { suggest, agreement, LEVELS, LEVEL_WORD, RULES, ruleId, ruleText, canSwitch, missingFor, createScreen };
+  const api = { suggest, agreement, LEVELS, LEVEL_WORD, RULES, ruleId, ruleText, canSwitch, missingFor, noRules, createScreen };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfilePairSuggest = api;
 })(typeof self !== "undefined" ? self : this);

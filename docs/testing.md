@@ -37,6 +37,10 @@ python -m pytest -q tests
 - `test_pair_table`: the table with multi-select, bulk rules with their preview, and Undo for both.
 - `test_pair_thresholds`: suggested lines and what-if areas with hand-worked counts, score rules left out and included, the chart, and the threshold report.
 - `test_pair_suggest`: each suggestion rule, Yes only in the five ways of the SOP (also over 86,400 made-up pairs, one in 13 of them with the members swapped as well), the definite match with an address, joint and spouse names, which names are compatible (also initials written together, such as RK, which never give No by themselves), different first names (No, but Maybe with the same real birth date and mobile), the SOP rule in each reason, accept one and all with Undo, the strip on the Review tab, and the accuracy counts.
+- `test_pair_fields`: the type suggested for each column name, and rules that read types only: the same pairs under other column names get the same suggestions.
+- `test_pair_profile`: the client profile is saved, read back and refused when wrong; loading one changes suggestions, never a decision or the file.
+- `test_pair_rule_list`: every rule has an ID, a description and a switch, rules with missing columns say why, and pairs decided by hand and in bulk are counted apart.
+- `test_pair_opening`: column types and entity are asked before any rule runs, with made-up files of two clients with different column names, one of them vendors, which have no rules yet.
 - `test_pair_report`: the review report in both formats with its Note column, the export of false positive candidates, no customer values in either, and a report opened beside its file (relabels, brings removed notes back, never changes a decision).
 - `test_node_output`: results and errors of more than 1 MB arrive whole from each Node harness.
 - `test_requirements`: every requirement pinned with `==`.
