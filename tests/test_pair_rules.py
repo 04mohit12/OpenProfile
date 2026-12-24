@@ -309,7 +309,7 @@ def test_the_lists_are_named_constants_with_the_agreed_values():
     assert not set(surnames) & set(others) and all(w == w.upper() for w in surnames + others)
     # A word of these lists would hide a second person.
     assert not {"RAVI", "MEENA", "SALMA", "ASHA"} & set(surnames + others)
-    assert got[0] == {"titles": TITLES, "tags": TAGS, "numbered": ["CODE"], "relations": RELATIONS, "variants": VARIANTS, "optional": OPTIONAL}
+    assert got[0] == {"titles": TITLES, "tags": TAGS, "numbered": ["CODE"], "relations": RELATIONS, "variants": VARIANTS, "optional": OPTIONAL, "phrases": []}
     assert got[1] == PLACEHOLDERS
     assert got[2] == {"names": EMAIL_NAMES, "domains": EMAIL_DOMAINS}
     assert got[3] == [["phone", "one digit repeated"], ["phone", "fewer than 10 digits"], ["aadhaar", "one digit repeated"],

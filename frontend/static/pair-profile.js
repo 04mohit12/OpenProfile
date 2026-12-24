@@ -34,6 +34,7 @@
       titles: ["MR", "MRS", "MS", "SMT", "SHRI", "SH", "KUMARI", "DR"],     // left out; KUMARI only at the front of a name
       tags: ["STAFF", "STF", "HUF", "CODE"],                                // left out and noted
       numbered: ["CODE"],                                                   // the tags that also take the number after them
+      phrases: [],                                                          // left out as whole phrases, when rule C6 is on
       relations: ["S/O", "D/O", "W/O", "H/O", "C/O"],                       // left out together with all the text after them
       variants: [                                                           // each row is one name
         ["MOHD", "MD", "MOHAMMAD", "MOHAMMED", "MUHAMMAD"],
@@ -63,6 +64,8 @@
       others: ["BAI", "BANO", "BEGUM", "BEN", "BHAI", "BIBI", "CHAND", "DEVI", "KAUR", "KHATUN", "KR", "KUMAR", "KUMARI", "LAL", "NATH", "PRASAD", "RAM", "SINGH"],
       note: "Apply False Positive Filter in MDM"                            // for the review report and the export
     },
+    // Words or phrases that say a record of a person is something else, such as an internal account. For rule S1.
+    wrongEntity: [],
     // Real names that look alike. Two words in one row are different names, whatever their similarity.
     differentNames: [
       ["RAMESH", "RAJESH", "RAKESH", "MAHESH", "NARESH", "SURESH", "DINESH", "MUKESH", "RITESH", "HITESH"],
@@ -103,7 +106,9 @@
   // What one entry of a list may be: how it is read, a test for it, and that in words.
   const WORD = [clean, /^[\p{L}\p{M}\p{N}]+$/u, "one word"];
   const ID = [(text) => plainId(clean(text)), /^[A-Z0-9]+$/, "a number"];
+  const PHRASE = [clean, /[\p{L}\p{N}]/u, "a word or phrase"], RULE = /^[A-Z]{1,6} ?\d{1,3}$/;
   const ENTRY = {
+    "names.phrases": PHRASE, "wrongEntity": PHRASE,
     "placeholders.dob": [clean, /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "a date such as 1900-01-31"],
     "placeholders.postal": [clean, /./, "a value"],
     "placeholders.gender": [clean, /./, "a value"],
@@ -116,7 +121,7 @@
     "names.relations": [(text) => clean(text).replace(/\s/g, ""), /^\p{L}+(\/\p{L}+)+$/u, "letters with a slash, such as S/O"],
     "joint.relations": [(text) => clean(text).replace(/\s/g, ""), /^\p{L}+(\/\p{L}+)+$/u, "letters with a slash, such as W/O"],
     "joint.joiners": [clean, /^([\p{L}\p{M}\p{N}]+|&)$/u, "one word, or &"],
-    "rules.off": [clean, /^[A-Z]{1,6} \d{1,3}$/, "the ID of a rule, such as SOP 8"]
+    "rules.off": [clean, RULE, "the ID of a rule, such as SOP 8"], "rules.on": [clean, RULE, "the ID of a rule, such as P4"]
   };
 
   function readList(list, where) {
@@ -166,12 +171,13 @@
     }));
   }
 
-  // The profile in the text of a file. Throws PairProfileError; its message is for the user and holds no entry of the file.
-  // The rules that are turned off. pair-suggest.js knows which rules there are.
+  // The rules that are turned off, and the proposed rules that are turned on. pair-suggest.js knows which rules there are.
+  const rulesOf = (off, on) => (on.length ? { off, on } : { off });
   function readRules(given) {
-    known(given, ["off"], "rules");
-    return { off: has(given, "off") ? readList(given.off, "rules.off") : [] };
+    known(given, ["off", "on"], "rules");
+    return rulesOf(...["off", "on"].map((key) => (has(given, key) ? readList(given[key], `rules.${key}`) : [])));
   }
+  // The profile in the text of a file. Throws PairProfileError; its message is for the user and holds no entry of the file.
   function read(text) {
     let given;
     try {
@@ -206,7 +212,7 @@
     ...profile, fields: Object.fromEntries(Object.entries(profile.fields).concat(fields.map(({ name, type, relative }) => [name, { type, relative }])))
   });
 
-  const api = { FORMAT, VERSION, LIMITS, defaultProfile, read, readName: (text) => readText(text, "The name", LIMITS.text), write, fileName, fieldsFor, withFields };
+  const api = { FORMAT, VERSION, LIMITS, defaultProfile, read, readName: (text) => readText(text, "The name", LIMITS.text), write, fileName, fieldsFor, withFields, rulesOf };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfilePairProfile = api;
 })(typeof self !== "undefined" ? self : this);

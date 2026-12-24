@@ -253,7 +253,7 @@ def test_the_switches_are_part_of_the_profile():
 @needs_node
 @pytest.mark.parametrize("given, message", [
     ({"off": "SOP 8"}, "rules.off must be a list"), ({"off": ["RAVI NAIR"]}, "rules.off: entry 1 must be the ID of a rule, such as SOP 8"),
-    ({"on": []}, "rules has a setting that is not known: on"), ([], "rules must be a group of settings"),
+    ({"on": ["RAVI NAIR"]}, "rules.on: entry 1 must be the ID of a rule, such as P4"), ({"more": []}, "rules has a setting that is not known: more"), ([], "rules must be a group of settings"),
 ])
 def test_a_profile_with_wrong_switches_is_refused(given, message):
     got = page(f"""try {{ profiles.read({json.dumps(json.dumps({**BLANK, "rules": given}))}); return "read"; }} catch (error) {{ return [error.name, error.message]; }}""")

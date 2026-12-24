@@ -1080,7 +1080,7 @@ th:first-child, td:first-child { padding-left: var(--sp-5); }
 .pr-rule-list { margin-bottom: 0; }
 .pr-rule-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
 .pr-rule-list li > span:first-child { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
-.pr-sop { grid-column: 1 / -1; }
+.pr-sop, .pr-proposed { grid-column: 1 / -1; }
 .pr-fields { max-width: 1040px; margin: 0 auto; }
 .pr-fields .pr-rule-actions { margin-bottom: var(--sp-3); }
 .pr-fields-table th, .pr-fields-table td { padding: 6px var(--sp-3) 6px 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); text-align: left; text-transform: none; letter-spacing: 0; }

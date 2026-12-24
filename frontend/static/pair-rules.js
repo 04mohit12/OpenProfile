@@ -17,7 +17,7 @@
   // The word lists of the client profile in use, at first the default one. What each list is for: pair-profile.js.
   const WORDS = profiles.defaultProfile().words;
   const { placeholders: PLACEHOLDERS, placeholderEmails: PLACEHOLDER_EMAILS, names: NAME_RULES, joint: JOINT_NAMES,
-    differentNames: KNOWN_DIFFERENT_NAMES, shortNames: SHORT_REAL_NAMES } = WORDS;
+    differentNames: KNOWN_DIFFERENT_NAMES, shortNames: SHORT_REAL_NAMES, wrongEntity: WRONG_ENTITY } = WORDS;
   // Changes to the word lists of another profile. The lists themselves stay the same objects, so everyone who holds one sees the change.
   function useWords(words) {
     const replace = (to, from) => {
@@ -28,6 +28,13 @@
       }
     };
     replace(WORDS, words);
+  }
+  // The proposed cleaning rules that are on. C6: noise phrases are left out of a name. C9: numbers are compared without spaces
+  // and hyphens. C12: the gender O is not known. They change what a comparison says, so the pairs must be compared again.
+  const CLEANING = ["C6", "C9", "C12"], cleaning = new Set();
+  function useCleaning(ids) {
+    cleaning.clear();
+    for (const id of ids) if (CLEANING.includes(id)) cleaning.add(id);
   }
 
   // Placeholders with too many forms to list. Tested on the number without spaces and signs.
@@ -131,9 +138,14 @@
     return first;
   }
 
+  // Words or phrases as whole words, whatever stands between the words. The longest one comes first.
+  const phraseTest = (phrases) => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(${[...phrases].sort((a, b) => b.length - a.length).map((p) => wordsOf(p).join("[^\\p{L}\\p{M}\\p{N}]+")).join("|")})(?![\\p{L}\\p{M}\\p{N}])`, "gu");
+  const holdsPhrase = (text, phrases) => phrases.length > 0 && phraseTest(phrases).test(clean(text));
+  const nameText = (value) => (cleaning.has("C6") && NAME_RULES.phrases.length ? clean(clean(value).replace(phraseTest(NAME_RULES.phrases), " ")) : clean(value));
+
   // The words of a name that count, and what was left out.
   function nameParts(value) {
-    const { own: text, relation } = splitRelation(clean(value));
+    const { own: text, relation } = splitRelation(nameText(value));
     const all = wordsOf(text), words = [], tags = [];
     for (let i = 0; i < all.length; i++) {
       let w = all[i];
@@ -248,7 +260,7 @@
   // The markers of a second person in one name, or null. people: the words of everyone in it;
   // splits: how many of them stand before each marker between two names.
   function secondPerson(value) {
-    const { own, relation, rest } = splitRelation(clean(value));
+    const { own, relation, rest } = splitRelation(nameText(value));
     const [all, after] = [own, rest].map((text) => text.replace(/&/g, " & ").split(/[^\p{L}\p{M}\p{N}&]+/u).filter(Boolean));
     const words = all.filter(isPersonWord), others = JOINT_NAMES.relations.includes(relation) ? after.filter(isPersonWord) : [];
     const splits = all.flatMap((w, i) => (JOINT_NAMES.titles.includes(w) || JOINT_NAMES.joiners.includes(w) ? [all.slice(0, i).filter(isPersonWord).length] : []))
@@ -393,6 +405,7 @@
       return p[0] === q[0] && p[1] === q[2] && p[2] === q[1] ? is("similar", "day and month swapped") : is("conflict", "both valid");
     }
     // Half of all people share a gender: only a difference says something.
+    if (role === "gender" && cleaning.has("C12") && [a, b].some((text) => /^O(THERS?)?$/.test(text))) return is("none", "gender O says nothing");
     if (role === "gender") return (sexOf(a) || a) === (sexOf(b) || b) ? is("none", "the same, but not an identifier") : is("conflict");
     if (role === "email" && !(VALID.email.test(a) && VALID.email.test(b))) return is("none", "not a valid email");
     if (a === b) return is("exact");
@@ -408,6 +421,16 @@
     return Object.assign({ huf: false, fits: false, firstDiffers: false }, judge(role, clean(x), clean(y)));
   }
 
+  // The numbers of a client: no check of their form. A real ID has its own role, and is always compared without spaces and hyphens.
+  const NUMBERS = ["customer_no", "employee_no", "vendor_no", "account_no", "card_no", "collateral_no", "gstin"];
+  const plainNumber = (value) => clean(value).replace(/[\s\p{Pd}]+/gu, "");
+  // A number that says nothing: blank, a placeholder, only zeros, or one character again and again.
+  const isRealNumber = (value) => !isPlaceholder("other", clean(value)) && !/^(0+|(.)\2+)$/u.test(plainNumber(value));
+  function compareNumbers(x, y) {
+    const found = compareValues("other", x, y), [a, b] = [x, y].map(plainNumber);
+    return found.state === "different" && a === b ? { ...found, state: "similar", note: "same number, written differently" } : found;
+  }
+
   // One result for each attribute column. `fields` come from pair-fields.js, `pair` from the reader.
   // The role of a column for any ID is the kind of ID, when both values are of one kind.
   // persons: false when the pairs are not about persons, so that no name can be a joint name.
@@ -416,7 +439,8 @@
     const results = fields.map((field, i) => {
       const named = roleOf(field), kinds = named === "kyc" ? [kindOfId(one.values[i]), kindOfId(two.values[i])] : [];
       const role = kinds[0] && kinds[0] === kinds[1] ? kinds[0] : named;
-      return Object.assign({ column: field.name, type: field.type, relative: field.relative, role }, compareValues(role, one.values[i], two.values[i]));
+      return Object.assign({ column: field.name, type: field.type, relative: field.relative, role },
+        cleaning.has("C9") && NUMBERS.includes(field.type) ? compareNumbers(one.values[i], two.values[i]) : compareValues(role, one.values[i], two.values[i]));
     });
     if (persons) markJoint(fields, pair.members, results);
     return results;
@@ -558,7 +582,7 @@
   }
 
   const api = {
-    useWords, PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, NAME_RULES, JOINT_NAMES, personNames, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, VALID, ID_WORD, FIELD_TYPES, ENTITIES, hasRules, fieldsOf, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
+    useWords, useCleaning, CLEANING, NUMBERS, isRealNumber, holdsPhrase, WRONG_ENTITY, PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, NAME_RULES, JOINT_NAMES, personNames, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, VALID, ID_WORD, FIELD_TYPES, ENTITIES, hasRules, fieldsOf, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
     RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

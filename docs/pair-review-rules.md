@@ -15,8 +15,9 @@ The rules have three layers:
 **Status**
 
 - **App: SOP n**: in the app, as that rule of the rule list. "App" alone: part of how values are compared.
-- **Log**: comes from a client's data quality log, written here in general form. Not in the app yet.
-- **Confirm**: proposed. Not in the app yet; it will start switched off. Check it against the client's SOP before switching it on. Where the app gives another result today, the status says so.
+- **Switch, off**: in the app as a proposed rule with this ID, off until the reviewer turns it on. Not confirmed against the SOP.
+- **Log**: comes from a client's data quality log, written here in general form. Not in the app yet, unless it also says Switch.
+- **Confirm**: proposed. Not in the app yet, unless it also says Switch; it will start switched off. Check it against the client's SOP before switching it on. Where the app gives another result today, the status says so.
 
 If a rule here differs from the client's SOP, the SOP wins.
 
@@ -39,20 +40,20 @@ If a rule here differs from the client's SOP, the SOP wins.
 | C2 | Treat the placeholder IDs and phone numbers in the client profile as blank | App: client profile |
 | C3 | Treat the placeholder dates in the client profile as blank | App: client profile |
 | C4 | Treat punctuation-only values such as "." or "," as blank, in every field | App |
-| C5 | Remove the noise words in the client profile from names | App: the tags in the client profile; more words from the log are not in it |
-| C6 | Remove the noise phrases in the client profile, as whole phrases only | Log |
+| C5 | Remove the noise words in the client profile from names | App: the tags in the client profile; add more words there, no switch needed |
+| C6 | Remove the noise phrases in the client profile, as whole phrases only | Log. Switch, off |
 | C7 | Ignore a salutation at the start of a name. In the middle, MR, MRS or SMT is a joint marker (S3). | App |
 | C8 | Keep the relative's name after S/O, D/O or C/O separate from the customer's name. For W/O and H/O, see S4. | App |
-| C9 | Compare IDs without spaces, hyphens or case: MH-12 77 equals MH1277 | App (licence); Confirm (others) |
+| C9 | Compare IDs without spaces, hyphens or case: MH-12 77 equals MH1277 | App (PAN, Aadhaar, passport, licence, voter ID). Customer, employee, vendor, account, card, collateral and GSTIN numbers: Switch, off |
 | C10 | Compare phone numbers without country code, on the number of digits in the client profile | App: last 10 digits |
-| C11 | Count identical home and mailing addresses as one piece of evidence | Log |
-| C12 | Treat gender O as unknown for non-individuals | Log |
+| C11 | Count identical home and mailing addresses as one piece of evidence | App: an address counts once, however many columns agree |
+| C12 | Treat gender O as unknown for non-individuals | Log. Switch, off |
 
 ## S. Wrong entity and joint names
 
 | ID | Rule | Suggest | Status |
 |---|---|---|---|
-| S1 | Person record is an internal account or a business (words listed in the client profile) | Maybe, flag "wrong entity" | Log; result to confirm |
+| S1 | Person record is an internal account or a business (words listed in the client profile) | Maybe, flag "wrong entity" | Log; result to confirm. Switch, off; asked after joint names, HUF and different PANs |
 | S2 | HUF compared with an individual | No | App: SOP 1 |
 | S3 | Joint name compared with a single holder, even with the same PAN | No | App: SOP 16 |
 | S4 | W/O or H/O name compared with the same person alone: genders same or blank | Continue with the normal rules | App |
@@ -101,14 +102,14 @@ Compared fields: name, PAN, date of birth, address, mobile, gender, other IDs (K
 | P1 | Same PAN, name agrees | Yes | App: SOP 9 |
 | P2 | Same PAN, names clearly different | Maybe (possible wrong PAN) | App: SOP 5 and 10 |
 | P3 | Different valid PANs | No | App: SOP 2 |
-| P4 | Same customer number, name agrees | Yes | Confirm |
-| P5 | Same customer number, names clearly different | Maybe | Confirm |
-| P6 | Same KYC, passport, licence or voter ID, same ID type, name agrees | Yes | Passport: App, SOP 9. The others: Confirm; the app also wants the same address or birth date |
-| P7 | Same number under two different ID types | Ignore the match | Confirm |
-| P8 | Different licence, passport or voter ID | Conflict, not No on its own (documents get reissued) | Confirm. Today SOP 7 gives No for different passports when no ID and no birth date is the same |
+| P4 | Same customer number, name agrees | Yes | Confirm. Switch, off; not when the genders or Aadhaar numbers differ |
+| P5 | Same customer number, names clearly different | Maybe | Confirm. Switch, off |
+| P6 | Same KYC, passport, licence or voter ID, same ID type, name agrees | Yes | Passport: App, SOP 9. The others: Confirm. Switch, off; without it the app also wants the same address or birth date |
+| P7 | Same number under two different ID types | Ignore the match | App: different kinds of ID are never compared |
+| P8 | Different licence, passport or voter ID | Conflict, not No on its own (documents get reissued) | Confirm. Today SOP 7 gives No for different passports when no ID and no birth date is the same. Switch, off: Maybe instead. Different licence or voter ID never gives No |
 | P9 | Same mobile and postal code, name agrees | Yes | App: SOP 12 and 15 |
 | P10 | Name and date of birth agree, plus mobile, email or address | Yes | App: SOP 11 |
-| P11 | Name and date of birth agree, nothing else to compare | Maybe | Confirm. Today SOP 11 gives Yes, Medium |
+| P11 | Name and date of birth agree, nothing else to compare | Maybe | Confirm. Today SOP 11 gives Yes, Medium. Switch, off |
 | P12 | Name agrees, date of birth differs by a likely typing error (day and month swapped, one digit) | Maybe | Not to be changed yet, being checked. Today one different digit is No, High (SOP 4), and a swapped day and month is neither a match nor a conflict |
 | P13 | Name agrees, real dates of birth clearly differ, no ID agrees | No | App: SOP 4 |
 | P14 | Same surname, address and date of birth, different given names (twins) | No | App: SOP 6 |
@@ -217,8 +218,8 @@ One profile per client, a JSON file loaded and saved on the Rules tab. It is nev
 | Placeholder IDs and phones | Values treated as blank | ABCDE1234F, 9876543210 | Yes |
 | Placeholder dates | Values treated as blank | 1900-01-01 | Yes |
 | Noise words | Removed from names | TESTREC, OLDREC | Yes, as tags |
-| Noise phrases | Removed as a whole phrase | COPY OF RECORD | Not yet |
-| Wrong-entity words | Flag a non-person record | PETTY CASH, SUNDRY ITEMS | Not yet |
+| Noise phrases | Removed as a whole phrase | COPY OF RECORD | Yes, `names.phrases`, empty; used by C6 |
+| Wrong-entity words | Flag a non-person record | PETTY CASH, SUNDRY ITEMS | Yes, `wrongEntity`, empty; used by S1 |
 | Joint and relation markers | Used by S3 to S6 | AND, &, JT, W/O, H/O | Yes |
 | Phone digits | Digits to compare | 10 | Fixed in the code |
 | Rules on or off | Choices for this client | From the client's SOP | Yes |

@@ -1433,7 +1433,7 @@
                 h("small", {}, `${plural(pairs, "pair")}, ${timeText(time)}${rules.usesScore(rule) ? ", uses the score" : ""}`)),
               badge(rule.value), button(`rule-undo:${i}`, "Undo rule", () => undoRule(rule)))))),
           profileBox()),
-        suggestions.ruleList());
+        suggestions.ruleList(), suggestions.proposedList());
     }
 
     // ---- fields: what the columns hold and what the pairs are about
@@ -1523,6 +1523,14 @@
       layout = labels.map((l) => ({ ...l, on: on.get(l.key) })).sort((a, b) => place.get(a.key) - place.get(b.key));
       suggestions.forget();
     }
+    const rulesOn = () => profile.rules.on || [];
+    // A cleaning rule changes what a comparison says, so then the pairs are compared again.
+    function setRules(off, on) {
+      const cleaned = rules.CLEANING.some((id) => on.includes(id) !== rulesOn().includes(id));
+      profile = { ...profile, rules: profiles.rulesOf(off, on) };
+      rules.useCleaning(on);
+      if (cleaned) compareWith(session.fields, session.entity);
+    }
     // The types of the profile win. A column it does not name keeps its type; without keep it gets the suggested one.
     function useProfile(next, keep) {
       const now = session || form, names = new Set(Object.keys(next.fields));
@@ -1530,6 +1538,7 @@
       profile = { ...next, entity };
       confirmed = keep ? Object.fromEntries(Object.entries(confirmed).filter(([name]) => !names.has(name))) : {};
       rules.useWords(profile.words);
+      rules.useCleaning(rulesOn());
       if (session) { compareWith(fields, entity); return; }
       Object.assign(form, { fields, entity, touched: new Set([...form.touched].filter((i) => keep && !names.has(form.columns[i]))) });
     }
@@ -1543,7 +1552,9 @@
         if (file.size > profiles.LIMITS.file) reason = "It is too large for a client profile.";
         else next = profiles.read(new TextDecoder("utf-8").decode(await file.arrayBuffer()));
         const wrong = next && next.rules.off.find((id) => !options.suggest.canSwitch(id));
+        const unknown = next && (next.rules.on || []).find((id) => !options.suggest.isProposed(id));
         if (wrong) { next = null; reason = `It turns off ${wrong}, which this app does not have or cannot turn off.`; }
+        else if (unknown) { next = null; reason = `It turns on ${unknown}, which this app does not have or cannot turn on.`; }
       } catch (error) {
         if (error && error.name === "PairProfileError") reason = error.message;
       }
@@ -1571,7 +1582,7 @@
     function profileDialog() {
       const name = h("input", { type: "text", maxlength: 80, value: profile.name, "aria-label": "Profile name", autocomplete: "off" });
       ask("Save client profile", [
-        h("p", {}, "The profile holds the column names of this file, what they hold, what the pairs are about, the word lists of the rules, and the rules that are off. It holds no value of a pair and no decision."),
+        h("p", {}, "The profile holds the column names of this file, what they hold, what the pairs are about, the word lists of the rules, and the rules that are turned on or off. It holds no value of a pair and no decision."),
         h("label", { class: "pr-reviewer" }, "Profile name", name),
         h("p", {}, "It belongs to the client: keep it with the client's files.")
       ], [["Cancel"], ["Save", () => saveProfile(name.value), true]]);
@@ -1588,7 +1599,7 @@
         h("label", { class: "pr-report-file" }, "Load profile ", h("input", { type: "file", accept: ".json", key: "profile-open", disabled: readingProfile,
           on: { change: (event) => loadProfile(event.target.files[0]) } })),
         session && button("profile-save", "Save profile", profileDialog),
-        button("profile-default", "Use the default", useDefault, { disabled: profile.name === usual.name && !profile.rules.off.length &&
+        button("profile-default", "Use the default", useDefault, { disabled: profile.name === usual.name && !profile.rules.off.length && !rulesOn().length &&
           now.entity === usual.entity && now.fields.every((field, i) => sameField(field, types[i])) })
       ];
     }
@@ -1609,7 +1620,7 @@
       reportBase: () => fileName.replace(/\.xls$/i, "").replace(/_reviewed$/i, ""), stamp: options.report.stamp,
       keep: (key, node) => { node.reviewKey = key; keyed.set(key, node); },
       say: (text) => say(text), accept, reportBox: () => reports.box(),
-      rulesOff: () => profile.rules.off, setRulesOff: (off) => { profile = { ...profile, rules: { off } }; }, ruleId: options.suggest.ruleId,
+      rulesOff: () => profile.rules.off, rulesOn, setRules, ruleId: options.suggest.ruleId,
       suggestion: (item) => suggestions.of(item), levelWord: options.suggest.LEVEL_WORD, ruleText: (rule) => rules.ruleText(rule, columnNames)
     };
     const thresholds = options.thresholds.createScreen(kit), suggestions = options.suggest.createScreen(kit), reports = options.report.createScreen(kit);

@@ -363,6 +363,12 @@ The Rules tab lists every rule in the order it is tried, with its ID ("SOP 8"), 
 - **Switching a rule changes suggestions, never decisions.** A decided pair also keeps the rule and reasons it was accepted with.
 - The switches are part of the client profile (section 4).
 
+**Proposed rules** have a list of their own below it. They come from `pair-review-rules.md`, are not confirmed against the SOP, and all start off. With all of them off every suggestion is the one of the SOP rules.
+- **Cleaning:** C6 noise phrases in names, C9 numbers without spaces and hyphens, C12 gender O as not known. Switching one compares all pairs again.
+- **Suggestions, for persons, all Medium:** S1 wrong entity, P4 and P5 same customer number, P6 same Aadhaar, licence or voter ID, P8 different passports are Maybe, P11 only name and birth date are Maybe.
+- Each stands just before the SOP rule it replaces: S1 before SOP 3, P5 before SOP 6, P8 before SOP 7, P4 and P6 before SOP 10, P11 before SOP 11. So a joint or spouse name, HUF and different PANs always come first, and different birth dates come before all but S1.
+- A proposed Yes is held back to Maybe by an SOP rule that is off, as above. Different Aadhaar numbers or genders stop P4 and P6.
+
 ### Joint and spouse names
 MDM matches one person with a couple by mistake: RAVI SHARMA and RAVI SHARMA MRS MEENA SHARMA. The SOP owner's decision is **No, High**, with the note "Apply False Positive Filter in MDM". The words are in `JOINT_NAMES`.
 
