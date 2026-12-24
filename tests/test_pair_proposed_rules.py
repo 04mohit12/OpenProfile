@@ -21,6 +21,7 @@ from test_pair_table import B
 pytestmark = needs_node
 
 IDS = ["C6", "C9", "C12", "S1", "P4", "P5", "P6", "P8", "P11"]
+ALL = [*IDS, "O5"]                                            # O5 is for entities without a preset
 RESULT = {"S1": "maybe", "P4": "yes", "P5": "maybe", "P6": "yes", "P8": "maybe", "P11": "maybe"}
 SAME_CUST = ["CIF-1001", "CIF-1001"]
 WORDS = """
@@ -39,9 +40,10 @@ const states = (role, type, pairs) => pairs.map((values) => { const fields = [{ 
 
 def test_every_proposed_rule_has_an_id_and_a_plain_text():
     got = page("return suggest.PROPOSED.map(({ id, result, text }) => [id, result || null, text]);")
-    assert [r[0] for r in got] == IDS
+    assert [r[0] for r in got] == ALL
     assert {r[0]: r[1] for r in got if r[1]} == RESULT
-    assert len({r[2] for r in got}) == len(IDS) and all(10 < len(r[2]) < 170 and r[2].isascii() for r in got)
+    assert "turns some No answers into Maybe" in dict((r[0], r[2]) for r in got)["S1"]
+    assert len({r[2] for r in got}) == len(ALL) and all(10 < len(r[2]) < 170 and r[2].isascii() for r in got)
 
 
 def test_the_rules_of_the_sop_are_still_the_sixteen():
@@ -213,6 +215,7 @@ def test_a_proposed_rule_never_overrules_a_no_that_the_owner_wants_kept():
     (["first_name", "passport"], "P6", "this file has no Aadhaar, driving licence or voter ID column"), (["first_name", "kyc"], "P6", ""),
     (["first_name"], "C9", "this file has no number column such as a customer or account number"), (["card_no"], "C9", ""),
     (["first_name"], "C12", "this file has no gender column"),
+    (["org_name", "pan"], "O5", "this file has no GSTIN column"), (["gstin"], "O5", ""),
     (["first_name"], "C6", "the client profile has no noise phrases"), (["first_name"], "S1", "the client profile has no words for a wrong entity"),
 ])
 def test_what_a_proposed_rule_misses(types, rule, expected):

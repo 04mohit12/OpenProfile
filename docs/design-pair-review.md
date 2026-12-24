@@ -365,20 +365,21 @@ The Rules tab lists every rule in the order it is tried, with its ID ("SOP 8"), 
 
 **Proposed rules** have a list of their own below it. They come from `pair-review-rules.md`, are not confirmed against the SOP, and all start off. With all of them off every suggestion is the one of the SOP rules.
 - **Cleaning:** C6 noise phrases in names, C9 numbers without spaces and hyphens, C12 gender O as not known. Switching one compares all pairs again.
-- **Suggestions, for persons, all Medium:** S1 wrong entity, P4 and P5 same customer number, P6 same Aadhaar, licence or voter ID, P8 different passports are Maybe, P11 only name and birth date are Maybe.
-- Each stands just before the SOP rule it replaces: S1 before SOP 3, P5 before SOP 6, P8 before SOP 7, P4 and P6 before SOP 10, P11 before SOP 11. So a joint or spouse name, HUF and different PANs always come first, and different birth dates come before all but S1.
+- **Suggestions, for persons, all Medium:** S1 wrong entity (it turns some No answers into Maybe), P4 and P5 same customer number, P6 same Aadhaar, licence or voter ID, P8 different passports are Maybe, P11 only name and birth date are Maybe.
+- **O5, for entities without a preset only:** two full GSTINs with the same PAN inside count as the same PAN. The reason reads "same PAN, different state registration", or "another registration in the same state".
+- Each rule for persons stands just before the SOP rule it replaces: S1 before SOP 3, P5 before SOP 6, P8 before SOP 7, P4 and P6 before SOP 10, P11 before SOP 11. So a joint or spouse name, HUF and different PANs always come first, and different birth dates come before all but S1.
 - A proposed Yes is held back to Maybe by an SOP rule that is off, as above. Different Aadhaar numbers or genders stop P4 and P6.
 
 ### General rules and layers
 The general rules G1 to G11 of `pair-review-rules.md` stand under every preset. They are asked after it and decide only the pairs it leaves undecided. They are on from the start, are not confirmed against the SOP, and the screen says so.
 - **The layers never switch each other off.** A preset rule or a cleaning rule that is on leaves every general rule on. One general rule can be switched off on the Rules tab, and is then held like an SOP rule.
 - **Person:** SOP 14 gives every pair that is left Maybe, so no pair of persons reaches the general rules. The Rules tab says this.
-- **Any other entity** has no preset yet, so the general rules decide. Every result is Medium. When none applies: Maybe, Low, "No rule applies: not enough information".
+- **Any other entity** has no preset yet, so the general rules decide. Every result is Medium, except G6, G7 and G8 for an account, card or collateral (Low). When none applies: Maybe, Low, "No rule applies: not enough information".
 - **Order:** G4, G3, G2, G1, G11, G9, G10, G5, G6, G7, G8. A conflict between IDs comes first.
-- **Strong IDs:** PAN, Aadhaar, GSTIN and the customer, employee, vendor, account, card and collateral numbers. Different customer, employee and vendor numbers are ignored. An account, card or collateral is known by its own number only; every other ID in its file is of the owner.
-- **GSTIN:** only a full GSTIN counts. Two with the same PAN inside are one company in two states: neither the same nor different.
+- **Strong IDs:** PAN, Aadhaar, GSTIN and the customer, employee, vendor, account, card and collateral numbers. Different customer, employee and vendor numbers are ignored. An account, card or collateral is known by its own number only; every other ID in its file is of the owner. Without that number, a match of the owner on G6 is Maybe, Low, not Yes.
+- **GSTIN:** only a full GSTIN counts. Two with the same PAN inside are one company registered twice: neither the same nor different, unless O5 is on.
 - **Dates:** birth date or date of incorporation. Different dates or genders stop G1 and G6.
-- **Clearly different names (G10):** another first name, or two companies that share no word.
+- **Clearly different names (G10):** another first name, or two companies that share no word once the noise words of the profile (`companyNoise`: PVT, LTD, INDIA, M/S, & and others) are left out. When nothing else is left of a name, G10 does not apply. The noise words change no other rule.
 - **The layer** ("Person preset", "General rules" or "No rule") stands beside the rule ID in the list, in the strip above a pair and in the review report.
 
 ### Joint and spouse names

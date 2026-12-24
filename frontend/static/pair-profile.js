@@ -66,6 +66,8 @@
     },
     // Words or phrases that say a record of a person is something else, such as an internal account. For rule S1.
     wrongEntity: [],
+    // Words that say nothing about which company it is. Rule G10 leaves them out before it asks whether two companies share a word.
+    companyNoise: ["PVT", "PRIVATE", "LTD", "LIMITED", "LLP", "CO", "COMPANY", "CORP", "CORPORATION", "INC", "INDIA", "ENTERPRISE", "ENTERPRISES", "M/S", "&", "AND", "THE"],
     // Real names that look alike. Two words in one row are different names, whatever their similarity.
     differentNames: [
       ["RAMESH", "RAJESH", "RAKESH", "MAHESH", "NARESH", "SURESH", "DINESH", "MUKESH", "RITESH", "HITESH"],
@@ -108,7 +110,7 @@
   const ID = [(text) => plainId(clean(text)), /^[A-Z0-9]+$/, "a number"];
   const PHRASE = [clean, /[\p{L}\p{N}]/u, "a word or phrase"], RULE = /^[A-Z]{1,6} ?\d{1,3}$/;
   const ENTRY = {
-    "names.phrases": PHRASE, "wrongEntity": PHRASE,
+    "names.phrases": PHRASE, "wrongEntity": PHRASE, "companyNoise": [clean, /^&$|[\p{L}\p{N}]/u, "a word or phrase, or &"],
     "placeholders.dob": [clean, /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "a date such as 1900-01-31"],
     "placeholders.postal": [clean, /./, "a value"],
     "placeholders.gender": [clean, /./, "a value"],

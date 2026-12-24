@@ -113,6 +113,17 @@ def test_a_person_never_reaches_them():
     ("vendor", {"org_name": ORG, "inc_date": ["2001-04-01", "01/04/2001"], "postal": ZIP}, ["G6", "yes", "medium"]),
     ("employee", {"full_name": ORG, "dob": SAME_DOB, "phone": SAME_PHONE, "gender": TWO_GENDERS}, NONE),
     ("employee", {"full_name": ORG, "dob": SAME_DOB}, NONE),
+    # G6 for an account, card or collateral: only the owner is the same, so Maybe, Low. Its own number decides
+    ("account", {"full_name": ORG, "dob": SAME_DOB, "phone": SAME_PHONE}, ["G6", "maybe", "low"]),
+    ("card", {"full_name": ORG, "dob": SAME_DOB, "postal": ZIP, "card_no": ["K-501", ""]}, ["G6", "maybe", "low"]),
+    ("collateral", {"org_name": ORG, "inc_date": SAME_DOB, "phone": SAME_PHONE}, ["G6", "maybe", "low"]),
+    ("account", {"full_name": ORG, "dob": SAME_DOB, "phone": SAME_PHONE, "customer_no": NO, "pan": SAME_PAN}, ["G6", "maybe", "low"]),
+    ("account", {"full_name": ORG, "dob": SAME_DOB, "phone": SAME_PHONE, "account_no": NO}, ["G1", "yes", "medium"]),
+    ("account", {"full_name": ORG, "dob": SAME_DOB, "phone": SAME_PHONE, "account_no": TWO_NOS}, ["G3", "no", "medium"]),
+    ("card", {"full_name": ORG, "dob": SAME_DOB, "phone": SAME_PHONE, "card_no": TWO_NOS, "customer_no": NO}, ["G3", "no", "medium"]),
+    ("collateral", {"full_name": ORG, "dob": SAME_DOB, "phone": SAME_PHONE, "collateral_no": TWO_NOS}, ["G3", "no", "medium"]),
+    ("account", {"full_name": ORG, "phone": SAME_PHONE}, ["G7", "maybe", "low"]),                             # less of the owner is the same
+    ("card", {"full_name": ORG}, ["G8", "maybe", "low"]),
     # G7: name and contact or address, no date and no ID to compare
     ("vendor", {"org_name": ORG, "phone": SAME_PHONE}, ["G7", "maybe", "medium"]),
     ("vendor", {"org_name": ORG, "postal": ZIP, "inc_date": ["2001-04-01", ""]}, ["G7", "maybe", "medium"]),
@@ -128,6 +139,12 @@ def test_a_person_never_reaches_them():
     ("vendor", {"org_name": TWO_ORGS, "postal": ZIP}, ["G10", "no", "medium"]),
     ("employee", {"full_name": ["RAVI NAIR", "ANIL RAO"], "phone": SAME_PHONE, "dob": SAME_DOB}, NONE),
     ("vendor", {"org_name": ["OAK MILLS", "OAK TRADERS"], "phone": SAME_PHONE}, NONE),                          # they share a word
+    ("vendor", {"org_name": ["M/S OAK MILLS PVT. LTD.", "ELM TRADERS PRIVATE LTD"], "phone": SAME_PHONE}, ["G10", "no", "medium"]),   # only noise words are shared
+    ("vendor", {"org_name": ["OAK & CO", "ELM & CO"], "phone": SAME_PHONE}, ["G10", "no", "medium"]),
+    ("vendor", {"org_name": ["OAK ENTERPRISES INDIA LIMITED", "ELM ENTERPRISES"], "postal": ZIP}, ["G10", "no", "medium"]),
+    ("vendor", {"org_name": ["M/S OAK MILLS PVT LTD", "OAK TRADERS LTD"], "phone": SAME_PHONE}, NONE),          # OAK is shared
+    ("vendor", {"org_name": ["OAK MILLS", "ELM INDIAN TRADERS"], "phone": SAME_PHONE}, ["G10", "no", "medium"]),  # whole words only
+    ("vendor", {"org_name": ["INDIA PVT LTD", "ELM TRADERS"], "phone": SAME_PHONE}, NONE),                      # no word is left on one side
     ("employee", {"full_name": ["RAVI NAIR", "RAVI RAO"], "phone": SAME_PHONE}, NONE),                         # the same first name
     # G11: only the ID of the owner
     ("account", {"customer_no": NO}, ["G11", "no", "medium"]),
@@ -140,6 +157,48 @@ def test_a_person_never_reaches_them():
 def test_a_general_rule(entity, given, expected):
     got = page(ASK + f"const g = {json.dumps(given)}; return [ask(g, '{entity}'), ask(turned(g), '{entity}')].map(short);")
     assert got == [expected, expected]
+
+
+STATES = ["27ABCPK1234L1Z5", "29ABCPK1234L1Z5"]             # two GSTINs, one PAN inside
+
+
+@pytest.mark.parametrize("entity, given, off, on", [
+    ("vendor", {"org_name": ORG, "gstin": STATES}, NONE, ["G1", "yes", "medium"]),
+    ("organization", {"gstin": STATES}, NONE, ["G1", "yes", "medium"]),
+    ("vendor", {"org_name": TWO_ORGS, "gstin": STATES}, NONE, ["G2", "maybe", "medium"]),
+    ("vendor", {"org_name": ORG, "gstin": STATES, "pan": TWO_PANS}, ["G3", "no", "medium"], ["G4", "maybe", "medium"]),
+    ("vendor", {"org_name": ORG, "gstin": STATES, "pan": SAME_PAN}, ["G1", "yes", "medium"], ["G1", "yes", "medium"]),
+    ("vendor", {"org_name": ORG, "gstin": ["27ABCPK1234L1Z5", "27ABCPR9876L1Z5"]}, ["G3", "no", "medium"], ["G3", "no", "medium"]),      # two PANs inside
+    ("vendor", {"org_name": ORG, "gstin": ["27ABCPK1234L1Z5", "29ABCPK1234L"]}, ["G8", "maybe", "medium"], ["G8", "maybe", "medium"]),   # not a full GSTIN
+    ("vendor", {"org_name": ORG, "gstin": GSTIN}, ["G1", "yes", "medium"], ["G1", "yes", "medium"]),
+    ("account", {"gstin": STATES}, NONE, ["G11", "no", "medium"]),                                               # the PAN is of the owner
+])
+def test_one_pan_in_two_gstins(entity, given, off, on):
+    got = page(ASK + f"const g = {json.dumps(given)}; return [ask(g, '{entity}'), ask(g, '{entity}', [], ['O5']), ask(turned(g), '{entity}', [], ['O5'])].map(short);")
+    assert got == [off, on, on]
+
+
+def test_the_reason_for_one_pan_in_two_gstins():
+    same_state = ["27ABCPK1234L1Z5", "27ABCPK1234L2Z3"]
+    got = page(ASK + f"""return {json.dumps([{"gstin": STATES}, {"gstin": STATES, "pan": SAME_PAN}, {"gstin": same_state}, {"gstin": GSTIN}])}.map((g) => ask(g, "vendor", [], ["O5"]).reasons.slice(1));""")
+    assert got == [["same PAN, different state registration"]] * 2 + [["same PAN, another registration in the same state"], ["same GSTIN"]]
+
+
+def test_the_noise_words_of_a_company_are_in_the_profile():
+    """They are left out for G10 only: whether two names match is decided as before."""
+    got = page(ASK + f"""const words = profiles.defaultProfile().words, before = words.companyNoise, g = {json.dumps({"org_name": ["OAK MILLS", "ELM MILLS"], "phone": SAME_PHONE})};
+      const first = short(ask(g, "vendor")); rules.useWords({{ ...words, companyNoise: ["mills"].map((w) => w.toUpperCase()) }}); const second = short(ask(g, "vendor"));
+      rules.useWords({{ ...words, companyNoise: [] }}); const none = short(ask({json.dumps({"org_name": ["OAK LTD", "ELM LTD"], "phone": SAME_PHONE})}, "vendor")); rules.useWords(words);
+      return [before, first, second, none, short(ask({json.dumps({"org_name": ["OAK MILLS PVT LTD", "OAK MILLS"]})}, "vendor"))];""")
+    assert {"PVT", "LTD", "LIMITED", "PRIVATE", "INDIA", "CO", "M/S", "&", "ENTERPRISES"} <= set(got[0]) and len(set(got[0])) == len(got[0])
+    assert got[1:] == [NONE, ["G10", "no", "medium"], NONE, ["G8", "maybe", "medium"]]
+
+
+@pytest.mark.parametrize("given, expected", [(["m/s", "&", "Pvt  Ltd"], ["M/S", "&", "PVT LTD"]), (["--"], "companyNoise: entry 1 must be a word or phrase, or &")])
+def test_a_profile_can_hold_other_noise_words(given, expected):
+    profile = {"format": "openprofile-pair-profile", "version": 1, "name": "Northwind", "words": {"companyNoise": given}}
+    got = page(f"try {{ const p = profiles.read({json.dumps(json.dumps(profile))}); return profiles.read(profiles.write(p)).words.companyNoise; }} catch (error) {{ return error.message; }}")
+    assert got == expected if isinstance(expected, list) else expected in got
 
 
 def test_the_reasons_name_the_rule_and_no_value():
@@ -199,6 +258,22 @@ def test_what_a_general_rule_misses(types, rule, entity, expected):
     assert got == expected
 
 
+def test_the_badge_of_g6_depends_on_the_entity():
+    got = page("return ['vendor', 'person', 'account', 'card', 'collateral'].map((e) => suggest.resultOf(suggest.GENERAL.find((r) => r.id === 'G6'), e));")
+    assert got == ["yes", "yes", "maybe", "maybe", "maybe"]
+
+
+def test_the_gstin_switch_stands_only_where_it_does_something():
+    """It starts off, is offered without a preset only, and works on the open file."""
+    types = ["org_name", "gstin"]
+    rows = [[["OAK MILLS", STATES[0]], ["OAK MILLS", STATES[1]]]]
+    got = page(TOOLS + f"""await start(rowsFor({json.dumps(types)}, {json.dumps(rows)}), {{ ...PROFILE({json.dumps(types)}), entity: "vendor" }});
+      const before = given(); show("Rules"); const box = at("rule-on:O5"), first = [box.checked, box.disabled]; flip("O5", true); const said = message(), after = given(); flip("O5", false);
+      return [before, first, said, after, JSON.stringify(given()) === JSON.stringify(before)];""")
+    assert "No rule" in got[0][0] and got[1] == [False, False] and got[2] == "Rule O5 is on. No decision was changed."
+    assert "G1" in got[3][0] and "same PAN, different state registration" in got[3][0] and got[4] is True
+
+
 # ---------------------------------------------------------------- the screen and the report, with two clients
 
 VENDORS = """source = blue; await app.openFile(fileOf()); const first = types(); pick("fields-entity", "vendor"); const said = text(); go(); """
@@ -234,7 +309,7 @@ def test_one_general_rule_can_be_switched_off_and_the_rest_stay():
     assert any("G1" in r and "Yes" in r for r in got[0]) and any("G7" in r for r in got[0])
     assert got[1] == "Rule G1 is off. No decision was changed."
     assert not any("G1" in r for r in got[2]) and any("G7" in r for r in got[2])
-    assert got[3:] == [True, [False, True], ["C6", "C9", "C12"]]
+    assert got[3:] == [True, [False, True], ["C6", "C9", "C12", "O5"]]
 
 
 @pytest.mark.parametrize("client", ["north", "blue"])

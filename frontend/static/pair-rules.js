@@ -17,7 +17,7 @@
   // The word lists of the client profile in use, at first the default one. What each list is for: pair-profile.js.
   const WORDS = profiles.defaultProfile().words;
   const { placeholders: PLACEHOLDERS, placeholderEmails: PLACEHOLDER_EMAILS, names: NAME_RULES, joint: JOINT_NAMES,
-    differentNames: KNOWN_DIFFERENT_NAMES, shortNames: SHORT_REAL_NAMES, wrongEntity: WRONG_ENTITY } = WORDS;
+    differentNames: KNOWN_DIFFERENT_NAMES, shortNames: SHORT_REAL_NAMES, wrongEntity: WRONG_ENTITY, companyNoise: COMPANY_NOISE } = WORDS;
   // Changes to the word lists of another profile. The lists themselves stay the same objects, so everyone who holds one sees the change.
   function useWords(words) {
     const replace = (to, from) => {
@@ -127,10 +127,16 @@
   // ---------------------------------------------------------------- names
 
   // The name before the first relation (S/O and so on), that relation, and the text after it.
+  const relationTests = new Map();                                                   // built once: every name is read several times
+  function relationTest(relation) {                                                  // also S / O and S/O.
+    if (!relationTests.has(relation)) relationTests.set(relation, new RegExp("(?<![\\p{L}\\p{N}])" + relation.split("/").join("\\s*/\\s*"), "u"));
+    return relationTests.get(relation);
+  }
   function splitRelation(text) {
     let first = { own: text, relation: "", rest: "" }, cut = -1;
-    for (const relation of NAME_RULES.relations) {                                   // also S / O and S/O.
-      const found = new RegExp("(?<![\\p{L}\\p{N}])" + relation.split("/").join("\\s*/\\s*"), "u").exec(text);
+    if (!text.includes("/")) return first;
+    for (const relation of NAME_RULES.relations) {
+      const found = relationTest(relation).exec(text);
       if (!found || (cut >= 0 && found.index >= cut)) continue;
       cut = found.index;
       first = { own: text.slice(0, cut), relation, rest: text.slice(cut + found[0].length) };
@@ -329,6 +335,13 @@
     });
     const names = [0, 1].map((m) => picked.filter((i) => i !== undefined).map((i) => text(m, i)).filter(Boolean).join(" "));
     return { picked, names, complete: picked[0] !== undefined && Boolean(text(0, picked[0]) && text(1, picked[0])) };
+  }
+
+  // Whether two companies share no word, once the noise words of the profile are left out. One without any other word says nothing.
+  function companiesApart(x, y) {
+    const noise = COMPANY_NOISE.filter((entry) => wordsOf(entry).length), rest = (name) => (noise.length ? clean(name).replace(phraseTest(noise), " ") : name);
+    const [a, b] = [x, y].map((name) => nameParts(rest(name)).words);
+    return a.length > 0 && b.length > 0 && alignNames(a, b).every((part) => ["different", "only"].includes(part[2]));
   }
 
   function compareNames(x, y) {
@@ -582,7 +595,7 @@
   }
 
   const api = {
-    useWords, useCleaning, CLEANING, NUMBERS, isRealNumber, plainNumber, holdsPhrase, WRONG_ENTITY, PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, NAME_RULES, JOINT_NAMES, personNames, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, VALID, ID_WORD, FIELD_TYPES, ENTITIES, hasRules, fieldsOf, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
+    useWords, useCleaning, CLEANING, NUMBERS, isRealNumber, plainNumber, holdsPhrase, companiesApart, WRONG_ENTITY, PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, NAME_RULES, JOINT_NAMES, personNames, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, VALID, ID_WORD, FIELD_TYPES, ENTITIES, hasRules, fieldsOf, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
     RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

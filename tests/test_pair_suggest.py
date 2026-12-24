@@ -5,6 +5,7 @@ small page of tests/js/pair_review_page.js. The review report has its own file, 
 """
 from __future__ import annotations
 
+import functools
 import json
 
 import pytest
@@ -20,7 +21,8 @@ const COLUMNS = ["PAN|numValue", "PASSPORT|numValue", "DOB|dayText", "GENDER|one
   "AADHAAR|numValue", "DRIVINGLICENSE|numValue", "VOTER|numValue", "XYZADDRESS|state", "XYZADDRESS|address1"];
 const KEYS = ["pan", "passport", "dob", "gender", "phone", "email", "name", "city", "zip", "district", "aadhaar", "licence", "voter", "state", "line"];
 const pairOf = (given) => ({ members: [0, 1].map((m) => ({ values: KEYS.map((k) => (given[k] ? given[k][m] : "")) })) });
-const judge = (given) => suggest.suggest(rules, rules.fieldsOf(COLUMNS), pairOf(given));
+const SOP_FIELDS = rules.fieldsOf(COLUMNS);                                     // once, as the page does for a file
+const judge = (given) => suggest.suggest(rules, SOP_FIELDS, pairOf(given));
 """
 
 
@@ -423,11 +425,21 @@ def test_the_same_gender_says_nothing():
         assert judge(**{**given, "gender": ["F", "F"]}) == judge(**{**given, "gender": ["", ""]})
 
 
+# In parts, so that a slow computer stays far from the time limit of one run.
+SOP_PARTS = 16
+
+
 @needs_node
-def test_every_suggestion_follows_the_sop_and_no_reason_holds_a_value():
-    # In four runs, so that a slow computer stays far from the time limit of one run. Together they judge every pair once.
+@pytest.mark.parametrize("part", range(SOP_PARTS))
+def test_one_part_of_every_suggestion_follows_the_sop(part):
+    judged, _, bad, turned, _, _ = sop_part(part)
+    assert (judged, bad, turned) == (86400 // SOP_PARTS, [], 0)
+
+
+@functools.lru_cache(maxsize=None)                            # each part runs once, for its own test and for the total
+def sop_part(part):
     script = PAIR + """
-const PART = %PART%, PARTS = 4;
+const PART = %PART%, PARTS = %PARTS%;
 const choices = {
   pan: [["", ""], ["ABCPK1234L", "ABCPK1234L"], ["ABCPK1234L", "ZZTPM9876Q"], ["NA", "NA"], ["ABC", "ABC"]],
   passport: [["", ""], ["K1234567", "K1234567"], ["K1234567", "M7654321"]],
@@ -497,8 +509,13 @@ for (let i = 0; i < list.length; i += 13) {
   if (JSON.stringify(judge(list[i])) !== JSON.stringify(judge(other))) turned += 1;
 }
 return [judged, yes, bad.slice(0, 3), turned, [...seen], checked];"""
-    runs = [page(script.replace("%PART%", str(part))) for part in range(4)]
-    judged, yes, bad, turned, seen, checked = zip(*runs)
+    return page(script.replace("%PARTS%", str(SOP_PARTS)).replace("%PART%", str(part)))
+
+
+@needs_node
+def test_every_suggestion_follows_the_sop_and_no_reason_holds_a_value():
+    """What the 16 parts found, added up. Together they judge every pair once."""
+    judged, yes, bad, turned, seen, checked = zip(*map(sop_part, range(SOP_PARTS)))
     assert (sum(judged), sum(bad, []), sum(turned), sorted(set(sum(seen, [])))) == (86400, [], 0, list(range(1, 17)))
     total = {what: sum(run[what] for run in checked) for what in checked[0]}
     assert sum(yes) > 0 and min(total.values()) >= 100, f"each ban, and the ways four and five, were really tried: {total}"

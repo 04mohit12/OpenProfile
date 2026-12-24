@@ -54,7 +54,7 @@ If a rule here differs from the client's SOP, the SOP wins.
 
 | ID | Rule | Suggest | Status |
 |---|---|---|---|
-| S1 | Person record is an internal account or a business (words listed in the client profile) | Maybe, flag "wrong entity" | Log; result to confirm. Switch, off; asked after joint names, HUF and different PANs |
+| S1 | Person record is an internal account or a business (words listed in the client profile) | Maybe, flag "wrong entity" | Log; result to confirm. Switch, off; turns some No answers into Maybe; asked after joint names, HUF and different PANs |
 | S2 | HUF compared with an individual | No | App: SOP 1 |
 | S3 | Joint name compared with a single holder, even with the same PAN | No | App: SOP 16 |
 | S4 | W/O or H/O name compared with the same person alone: genders same or blank | Continue with the normal rules | App |
@@ -82,11 +82,11 @@ Each column is mapped to one field type. These rules then work for any entity, i
 | G3 | Different valid strong IDs of the same type, except customer, employee and vendor numbers | No | App: general |
 | G4 | One strong ID agrees, another strong ID differs. A different passport, licence or voter ID does not count here: it never weakens a match on a strong ID | Maybe | App: general |
 | G5 | Only a weak ID differs | Maybe (a conflict, not No on its own) | App: general |
-| G6 | Name and date agree, plus contact or address | Yes | App: general |
-| G7 | Name and contact or address agree, no date or ID to compare | Maybe | App: general |
-| G8 | Name agrees, nothing else to compare | Maybe | App: general |
+| G6 | Name and date agree, plus contact or address | Yes. For an account, card or collateral: Maybe, Low, because only the owner is the same. Its own number decides: same is Yes, both present and different is No | App: general |
+| G7 | Name and contact or address agree, no date or ID to compare | Maybe (Low for an account, card or collateral) | App: general |
+| G8 | Name agrees, nothing else to compare | Maybe (Low for an account, card or collateral) | App: general |
 | G9 | Name agrees, real dates clearly differ, no ID agrees | No | App: general |
-| G10 | Only contact or address agrees, names clearly different | No | App: general |
+| G10 | Only contact or address agrees, names clearly different. Companies: no shared word once the profile's noise words are left out | No | App: general |
 | G11 | Only the parent ID agrees | No | App: general |
 
 **Different numbers of the same kind**
@@ -129,7 +129,7 @@ Compared fields: name, date of incorporation, PAN, CKYC, GST and LEI, email, add
 | O2 | Same PAN, CKYC, LEI or exchange client code, names clearly different | Maybe | Confirm |
 | O3 | Different valid PANs | No | Confirm |
 | O4 | Same GSTIN, name agrees | Yes | Confirm |
-| O5 | Same PAN, different GSTINs (another state or registration) | Maybe, until the SOP says whether branches are one entity | Confirm |
+| O5 | Same PAN, different GSTINs (another state or registration) | Counts as a matching PAN, reason "same PAN, different state registration", so G1, G2 or G4 decides | Confirm. Switch, off; only for entities without a preset. Off: neither the same nor different |
 | O6 | Characters 3 to 12 of the GSTIN do not equal the PAN on the same record | Flag a data error, do not trust either ID | Confirm |
 | O7 | Two business names share one individual PAN (4th character P) | Maybe | Log; result to confirm |
 | O8 | Name and incorporation date agree, plus address, phone or email | Yes | Confirm |
@@ -148,7 +148,7 @@ Compared fields: name, PAN, GST, vendor number, email, address, phone.
 | V1 | Same PAN or GSTIN, name agrees | Yes, unless V4 applies | Confirm |
 | V2 | Same PAN or GSTIN, names clearly different | Maybe | Confirm |
 | V3 | Different valid PANs | No | Confirm |
-| V4 | Same PAN, different GSTINs | Maybe, until the SOP says whether branches are one vendor | Confirm |
+| V4 | Same PAN, different GSTINs | As O5, the same switch | Confirm |
 | V5 | Characters 3 to 12 of the GSTIN do not equal the PAN on the same record | Flag a data error, do not trust either ID | Confirm |
 | V6 | Same vendor number, name agrees | Yes | Confirm |
 | V7 | Same vendor number, names clearly different | Maybe | Confirm |
@@ -220,6 +220,7 @@ One profile per client, a JSON file loaded and saved on the Rules tab. It is nev
 | Placeholder dates | Values treated as blank | 1900-01-01 | Yes |
 | Noise words | Removed from names | TESTREC, OLDREC | Yes, as tags |
 | Noise phrases | Removed as a whole phrase | COPY OF RECORD | Yes, `names.phrases`, empty; used by C6 |
+| Company noise words | Left out before G10 compares two companies | PVT, LTD, INDIA, M/S, &, ENTERPRISES | Yes, `companyNoise` |
 | Wrong-entity words | Flag a non-person record | PETTY CASH, SUNDRY ITEMS | Yes, `wrongEntity`, empty; used by S1 |
 | Joint and relation markers | Used by S3 to S6 | AND, &, JT, W/O, H/O | Yes |
 | Phone digits | Digits to compare | 10 | Fixed in the code |
