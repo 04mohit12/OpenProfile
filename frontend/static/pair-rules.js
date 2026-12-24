@@ -10,6 +10,7 @@
  */
 (function (root) {
   "use strict";
+  const { fieldsOf, roleOf, partOf } = typeof module !== "undefined" && module.exports ? require("./pair-fields.js") : root.OpenProfilePairFields;
 
   // Values that look filled in but say nothing. Two equal placeholders are still not evidence.
   // These lists can be edited: the help dialog shows them as they are here.
@@ -72,20 +73,6 @@
     others: ["BAI", "BANO", "BEGUM", "BEN", "BHAI", "BIBI", "CHAND", "DEVI", "KAUR", "KHATUN", "KR", "KUMAR", "KUMARI", "LAL", "NATH", "PRASAD", "RAM", "SINGH"],
     note: "Apply False Positive Filter in MDM"                          // for the review report and the export
   };
-  // Name columns about another person: they say nothing about the member.
-  const RELATIVE = /FATHER|MOTHER|SPOUSE|HUSBAND|WIFE|NOMINEE|GUARDIAN/i;
-
-  // What a column holds, from its SEGMENT|field name. The first match counts.
-  const ROLE_WORDS = [
-    // Any text counts as a driving licence, so the other fields beside the number must not be read as one.
-    ["other", /(DRIVING|LICEN[CS]E|(^|[^A-Z])DL).*\|.*(ISSU|EXP|TYPE|DATE|VALID|STATUS|COUNTRY|CLASS|CATEG|AUTHORITY)/],
-    ["place", /CITY|DISTRICT|STATE/], ["name", /NAME/], ["pan", /\bPAN\b|PANNO/], ["passport", /PASSPORT/],
-    ["aadhaar", /AA?DHAA?R|(^|[^A-Z])UID(AI)?([^A-Z]|NO|NUM|$)/], ["licence", /DRIVING|LICEN[CS]E|(^|[^A-Z])DL([^A-Z]|NO|NUM|$)/],
-    ["voter", /VOTER|(^|[^A-Z])EPIC/],
-    ["dob", /DOB|BIRTH/], ["gender", /GENDER|SEX/], ["phone", /PHONE|MOBILE|PHNUMBER/], ["email", /EMAIL/],
-    ["postal", /POSTAL|ZIP|PINCODE/], ["address", /ADDRESS\d|ADDRLINE/],
-    ["kyc", /KYC/]                       // an ID of any kind: the shape of the number says which
-  ];
   const VALID = {
     pan: /^[A-Z]{5}[0-9]{4}[A-Z]$/, passport: /^[A-Z][0-9]{7}$/, phone: /^[6-9][0-9]{9}$/,
     aadhaar: /^[2-9][0-9]{11}$/,         // and the check digit, see isAadhaar
@@ -117,11 +104,6 @@
   const ADDRESS_MIN_SHARED = 0.6;     // part of the words that must be the same
   const MARK_MIN_SHARED = 0.5;        // mark characters only when at least half of them agree
   const NOT_WORD = /[^\p{L}\p{M}\p{N}]+/u;
-
-  function roleOf(column) {
-    const found = ROLE_WORDS.find((r) => r[1].test(String(column).toUpperCase()));
-    return found ? found[0] : "other";
-  }
 
   const clean = (v) => String(v == null ? "" : v).trim().replace(/\s+/g, " ").toUpperCase();
   const wordsOf = (text) => text.split(NOT_WORD).filter(Boolean);
@@ -369,13 +351,12 @@
 
   // The name of a person can fill several columns. They are read as one name, first name first.
   // picked: the columns used (or undefined) for the first, middle and last name; names: the name of each member.
-  const namePart = (column) => (/LAST|SUR|FAMILY/i.test(column) ? 2 : /MIDDLE/i.test(column) ? 1 : 0);
-  function personNames(columns, members) {
+  function personNames(fields, members) {
     // A part such as NA or TEST is left out, like a blank one.
     const text = (m, i) => (isPlaceholder("name", clean(members[m].values[i])) ? "" : String(members[m].values[i] == null ? "" : members[m].values[i]).trim());
-    const own = columns.map((column, i) => ({ i, column })).filter((c) => roleOf(c.column) === "name" && !RELATIVE.test(c.column));
+    const own = fields.map((field, i) => ({ i, field })).filter((c) => roleOf(c.field) === "name" && !c.field.relative);
     const picked = [0, 1, 2].map((part) => {
-      const list = own.filter((c) => namePart(c.column) === part).map((c) => c.i);
+      const list = own.filter((c) => partOf(c.field) === part).map((c) => c.i);
       const found = list.find((i) => text(0, i) && text(1, i));
       return found !== undefined ? found : list.find((i) => text(0, i) || text(1, i));
     });
@@ -433,6 +414,7 @@
     const is = (state, note) => ({ state, note: note || "" });
     if (!a && !b) return is("none", "both blank");
     if (!a || !b) return is("none", "only member " + (a ? 1 : 2) + " has it");
+    if (role === "unused") return is("none", "column not used");
     const pa = isPlaceholder(role, a), pb = isPlaceholder(role, b);
     if (pa || pb) return is("none", pa && pb ? "placeholder" : "placeholder in member " + (pa ? 1 : 2));
     if (role === "name") return compareNames(a, b);
@@ -471,24 +453,24 @@
     return Object.assign({ huf: false, fits: false, firstDiffers: false }, judge(role, clean(x), clean(y)));
   }
 
-  // One result for each attribute column. `columns` are the names, `pair` comes from the reader.
-  // The role of a KYC column is the kind of ID, when both values are of one kind.
-  function comparePair(columns, pair) {
+  // One result for each attribute column. `fields` come from pair-fields.js, `pair` from the reader.
+  // The role of a column for any ID is the kind of ID, when both values are of one kind.
+  function comparePair(fields, pair) {
     const [one, two] = pair.members;
-    const results = columns.map((column, i) => {
-      const named = roleOf(column), kinds = named === "kyc" ? [kindOfId(one.values[i]), kindOfId(two.values[i])] : [];
+    const results = fields.map((field, i) => {
+      const named = roleOf(field), kinds = named === "kyc" ? [kindOfId(one.values[i]), kindOfId(two.values[i])] : [];
       const role = kinds[0] && kinds[0] === kinds[1] ? kinds[0] : named;
-      return Object.assign({ column, role }, compareValues(role, one.values[i], two.values[i]));
+      return Object.assign({ column: field.name, type: field.type, relative: field.relative, role }, compareValues(role, one.values[i], two.values[i]));
     });
-    markJoint(columns, pair.members, results);
+    markJoint(fields, pair.members, results);
     return results;
   }
 
   // The name columns of a false positive candidate are marked: those that differ, or else the first one.
-  function markJoint(columns, members, results) {
-    const { picked, names } = personNames(columns, members), used = picked.filter((i) => i !== undefined);
+  function markJoint(fields, members, results) {
+    const { picked, names } = personNames(fields, members), used = picked.filter((i) => i !== undefined);
     if (!names[0] || !names[1]) return;
-    if (!isJointPair(...names, results.some((r, i) => r.role === "gender" && r.state === "conflict" && !RELATIVE.test(columns[i])))) return;
+    if (!isJointPair(...names, results.some((r) => r.role === "gender" && r.state === "conflict" && !r.relative))) return;
     const differing = used.filter((i) => !["exact", "none"].includes(results[i].state));
     for (const i of differing.length ? differing : used.slice(0, 1)) Object.assign(results[i], { joint: true, state: "conflict", note: "possible joint or spouse name" });
   }
@@ -606,8 +588,8 @@
   const ruleText = (rule, columns) => rule.conditions.map((c) =>
     (c.column === "score" ? `Score ${SCORE_TESTS[c.test][0]} ${c.value}` : `${columns[c.column]} ${RULE_TESTS[c.test][0]}`)).join(" and ");
 
-  function starterRules(columns) {
-    const roles = columns.map(roleOf), rules = [];
+  function starterRules(fields) {
+    const roles = fields.map(roleOf), rules = [];
     for (const [name, value, wanted] of STARTER_RULES) {
       const conditions = wanted.map(([role, test, limit]) => {
         if (role === "score") return [{ column: "score", test, value: limit }];
@@ -620,7 +602,7 @@
   }
 
   const api = {
-    PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, NAME_RULES, JOINT_NAMES, RELATIVE, personNames, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, ROLE_WORDS, VALID, ID_WORD, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
+    PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, NAME_RULES, JOINT_NAMES, personNames, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, VALID, ID_WORD, fieldsOf, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
     RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

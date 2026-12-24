@@ -19,8 +19,8 @@
   }
 
   // The name columns are compared as one name. Without a first name on both sides nothing can be said about it.
-  function readName(rules, columns, members) {
-    const { picked, names: [one, two], complete } = rules.personNames(columns, members);
+  function readName(rules, fields, members) {
+    const { picked, names: [one, two], complete } = rules.personNames(fields, members);
     const missing = { missing: true, huf: false, fits: false, firstDiffers: false, sure: "", weak: "", compatible: "" };
     if (picked[0] === undefined) return missing;
     const found = rules.compareValues("name", one, two);
@@ -44,8 +44,8 @@
 
   // The address lines, read as one text: "match", "similar", "differs" or "none".
   // Only a real address counts: at least three words, with the same house or plot numbers on both sides.
-  function lineState(rules, columns, members, all) {
-    const [one, two] = members.map((member) => all.map((r, i) => (r.role === "address" && !rules.RELATIVE.test(columns[i]) && r.state !== "none" ? member.values[i] : ""))
+  function lineState(rules, members, all) {
+    const [one, two] = members.map((member) => all.map((r, i) => (r.role === "address" && !r.relative && r.state !== "none" ? member.values[i] : ""))
       .join(" ").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean));
     const numbers = (words) => words.filter((w) => /\d/.test(w)).sort().join(" ");
     if (Math.min(one.length, two.length) < 3 || !numbers(one)) return "none";
@@ -54,8 +54,8 @@
   }
 
   // Columns about a relative say nothing about the person.
-  function evidenceOf(rules, columns, pair, results) {
-    const all = results || rules.comparePair(columns, pair), list = all.filter((r, i) => !rules.RELATIVE.test(columns[i]));
+  function evidenceOf(rules, fields, pair, results) {
+    const all = results || rules.comparePair(fields, pair), list = all.filter((r) => !r.relative);
     const matching = (r) => r.state === "exact" || r.state === "similar";
     // "match", "differs" or "none". Blanks and placeholders such as 000000 are "none".
     const placeState = (found) => (found.some((r) => r.state === "exact") ? "match" : found.some((r) => r.state === "different") ? "differs" : "none");
@@ -65,9 +65,9 @@
       // Day and month swapped is neither a match nor a conflict.
       dob: roleState(list, "dob", (r) => r.state === "exact" || (r.state === "similar" && !/swapped/.test(r.note))),
       // The same gender is no evidence, so this is "conflict" or "none".
-      gender: roleState(list, "gender", () => false), name: readName(rules, columns, pair.members), joint: all.some((r) => r.joint),
-      city: placeState(list.filter((r) => r.role === "place" && /CITY/i.test(r.column))), region: placeState(list.filter((r) => r.role === "place" && /STATE/i.test(r.column))),
-      line: lineState(rules, columns, pair.members, all), postal: placeState(list.filter((r) => r.role === "postal"))
+      gender: roleState(list, "gender", () => false), name: readName(rules, fields, pair.members), joint: all.some((r) => r.joint),
+      city: placeState(list.filter((r) => r.type === "city")), region: placeState(list.filter((r) => r.type === "state")),
+      line: lineState(rules, pair.members, all), postal: placeState(list.filter((r) => r.role === "postal"))
     };
   }
 
@@ -94,8 +94,8 @@
     mixed: "Not in the SOP, so Maybe: strong evidence disagrees"
   };
 
-  function suggest(rules, columns, pair, results) {
-    const { ids, phone, email, dob, gender, name, joint, city, region, line, postal } = evidenceOf(rules, columns, pair, results);
+  function suggest(rules, fields, pair, results) {
+    const { ids, phone, email, dob, gender, name, joint, city, region, line, postal } = evidenceOf(rules, fields, pair, results);
     const { pan, passport, aadhaar } = ids, sameIds = ID_ROLES.filter((role) => ids[role] === "match");
     const id = sameIds.length ? rules.ID_WORD[sameIds[0]] : "";
     const otherIds = ID_ROLES.filter((role) => role !== "pan" && ids[role] === "conflict");     // different PANs are rule 2
@@ -212,7 +212,7 @@
     reset();
 
     function of(item) {
-      if (!known.has(item)) known.set(item, suggest(kit.rules, kit.session().columns, item.pair, item.results));
+      if (!known.has(item)) known.set(item, suggest(kit.rules, kit.session().fields, item.pair, item.results));
       return known.get(item);
     }
     const reasons = (s) => s.reasons.join("; ");

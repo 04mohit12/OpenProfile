@@ -72,9 +72,9 @@
   const noFilter = () => ({ status: "all", from: null, to: null, conflict: false, joint: false, by: "any" });
 
   function createSession(file, rules) {
-    const columns = file.attributes.map((a) => a.name);
+    const columns = file.attributes.map((a) => a.name), fields = rules.fieldsOf(columns);
     const items = file.pairs.map((pair, index) => {
-      const results = rules.comparePair(columns, pair);
+      const results = rules.comparePair(fields, pair);
       return {
         index, pair, results, number: String(pair.number),
         score: isBlank(pair.score) || !Number.isFinite(Number(pair.score)) ? null : Number(pair.score),
@@ -124,7 +124,7 @@
       && (filter.by === "any" || item.from === filter.by);
 
     const session = {
-      columns, items, scoreCounts: file.scoreCounts, goToNext: true,
+      columns, fields, items, scoreCounts: file.scoreCounts, goToNext: true,
 
       get filter() { return { ...filter }; },
       get filtered() {
@@ -280,10 +280,10 @@
   // ---------------------------------------------------------------- labels and rows
 
   // One entry per row of the grid, in file order. The key is what the browser remembers.
-  function labelsOf(columns, roleOf) {
+  function labelsOf(fields, roleOf) {
     const seen = new Map();
-    const labels = columns.map((name, index) => {
-      const role = roleOf(name), field = name.slice(name.lastIndexOf("|") + 1).trim() || name;
+    const labels = fields.map((given, index) => {
+      const name = given.name, role = roleOf(given), field = name.slice(name.lastIndexOf("|") + 1).trim() || name;
       const times = (seen.get(name) || 0) + 1;
       seen.set(name, times);
       let text = ROLE_LABEL[role];
@@ -593,7 +593,7 @@
       lastSave = saveProblem = "";
       saveEvery = SAVE_EVERY;
       remindAt = REMIND_AFTER;
-      labels = labelsOf(session.columns, rules.roleOf);
+      labels = labelsOf(session.fields, rules.roleOf);
       const saved = readLayout();
       layout = applyLayout(labels, saved);
       rowOrder = saved && ["mine", "differences"].includes(saved.rows) ? saved.rows : "file";
@@ -604,7 +604,7 @@
       suggestions.reset();
       reports.reset();
       columnNames = labels.filter((l) => l.index !== undefined).map((l) => l.key);
-      starters = rules.starterRules(session.columns);
+      starters = rules.starterRules(session.fields);
       draft = firstDraft();
       filters.replaceChildren(...filterBar());
     }

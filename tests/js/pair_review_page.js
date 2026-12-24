@@ -10,7 +10,7 @@ const [staticDir, pairFile] = process.argv.slice(2);
 const load = (name) => require(path.resolve(staticDir, name));
 const reader = load("pair-file.js"), rules = load("pair-rules.js"), review = load("pair-review.js");
 const thresholds = load("pair-thresholds.js"), suggest = load("pair-suggest.js"), reports = load("pair-report.js");
-const xlsx = load("xlsx-writer.js"), csv = load("profile-csv.js");
+const fieldTypes = load("pair-fields.js"), xlsx = load("xlsx-writer.js"), csv = load("profile-csv.js");
 
 class Node {
   constructor(tag) {
@@ -163,7 +163,7 @@ const mount = (more) => review.mount({
   now: () => state.time, toggleTheme: () => { state.theme += 1; }, ...more
 });
 
-const names = { fs, document, windowListeners, root, stored, storage, reader, rules, review, thresholds, suggest, reports, all, css, one, button, click, press,
+const names = { fs, document, windowListeners, root, stored, storage, reader, fieldTypes, rules, review, thresholds, suggest, reports, all, css, one, button, click, press,
   change, type, field, labelled, title, message, rowLabels, bytes, fileOf, fire, state, mount,
   downloads, onDisk, failure, decisionsIn, dialogBox, pause, until, saveState, notices };
 const { script } = JSON.parse(fs.readFileSync(0, "utf8"));

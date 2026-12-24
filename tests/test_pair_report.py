@@ -69,7 +69,7 @@ def test_a_score_rule_is_named_as_one():
     got = run("""const session = review.createSession(reader.open(first), rules);
 const named = (rule) => { const s = review.createSession(reader.open(first), rules); s.applyRule(rule, 1); return [...new Set(s.items.filter((i) => i.from === "rule").map((i) => reports.sourceOf(i)))]; };
 return [named({ value: "no", conditions: [{ column: "score", test: "max", value: 9 }] }), named(scoreless())];
-function scoreless() { return rules.starterRules(session.columns).find((r) => !rules.usesScore(r)) || { value: "yes", conditions: [] }; }""")
+function scoreless() { return rules.starterRules(session.fields).find((r) => !rules.usesScore(r)) || { value: "yes", conditions: [] }; }""")
     assert got[0] == ["Bulk rule with score"] and got[1] in (["Bulk rule"], [])
 
 

@@ -473,7 +473,7 @@ return [bad.slice(0, 5), states];
     ("KYC|idNumber", "kyc"), ("PERKYC|value", "kyc"), ("KYC|PAN", "pan"), ("KYC|passportNo", "passport"),
 ])
 def test_role_comes_from_the_column_name(column, role):
-    assert node("return R.roleOf(args[0]);", column) == role
+    assert node("return R.roleOf(R.fieldsOf([args[0]])[0]);", column) == role
 
 
 def verhoeff_digit(text):
@@ -503,7 +503,7 @@ def test_the_aadhaar_check_digit_is_verhoeff():
 
 def test_a_kyc_column_is_read_by_the_shape_of_the_number():
     got = node("""
-const read = (x, y) => { const r = R.comparePair(["KYC|idNumber"], { members: [{ values: [x] }, { values: [y] }] })[0]; return [r.role, r.state, r.note]; };
+const read = (x, y) => { const r = R.comparePair(R.fieldsOf(["KYC|idNumber"]), { members: [{ values: [x] }, { values: [y] }] })[0]; return [r.role, r.state, r.note]; };
 return args[0].map(([x, y]) => read(x, y));""", [
         ["ABCPK1234L", "ABCPK1234L"], ["ABCPK1234L", "ZZTPM9876Q"], ["K1234567", "K1234567"], ["ABX1234567", "ABX1234567"],
         ["MH12 20110012345", "MH1220110012345"], ["MH12", "MH12"], ["9999 4105 7058", "999941057058"], ["999941057058", "999971658847"], ["999941057059", "999941057059"],
@@ -601,7 +601,7 @@ def test_joint_and_spouse_names_are_found_whatever_the_order_of_the_members():
     got = node("""
 const columns = ["PERNAME|onmFirst", "GENDER|attrVal"];
 return args[0].map(([x, y, g, k]) => [[[x, g], [y, k]], [[y, k], [x, g]]].map((m) => {
-  const r = R.comparePair(columns, { members: m.map((values) => ({ values })) })[0]; return [Boolean(r.joint), r.state, r.note]; }));
+  const r = R.comparePair(R.fieldsOf(columns), { members: m.map((values) => ({ values })) })[0]; return [Boolean(r.joint), r.state, r.note]; }));
 """, JOINT_PAIRS)
     for case, (one, two) in zip(JOINT_PAIRS, got):
         assert one[0] == two[0] == case[4] and one[1] == two[1], (case, one, two)
@@ -619,7 +619,7 @@ def test_a_name_that_may_hold_two_people_does_not_fit_one_of_them():
 def test_a_joint_name_over_several_columns_is_marked_once_and_not_for_relatives():
     got = node("""
 const columns = ["PERNAME|onmFirst", "PERNAME|onmMiddle", "PERNAME|onmLast", "GENDER|attrVal", "FATHERNAME|onmFirst", "NOMINEE|gender"];
-const joint = (one, two) => R.comparePair(columns, { members: [{ values: one }, { values: two }] }).map((r) => (r.joint ? r.state : "-")).join(" ");
+const joint = (one, two) => R.comparePair(R.fieldsOf(columns), { members: [{ values: one }, { values: two }] }).map((r) => (r.joint ? r.state : "-")).join(" ");
 return [joint(["RAVI", "", "SHARMA MRS MEENA", "M", "", ""], ["RAVI", "", "SHARMA", "M", "", ""]),
   joint(["RAVI", "SHARMA", "MEENA", "F", "", ""], ["RAVI", "SHARMA", "", "M", "", ""]),
   joint(["RAVI", "", "SHARMA", "M", "MOHAN SHARMA MRS UMA SHARMA", ""], ["RAVI", "", "SHARMA", "M", "MOHAN SHARMA", ""]),
@@ -630,7 +630,7 @@ return [joint(["RAVI", "", "SHARMA MRS MEENA", "M", "", ""], ["RAVI", "", "SHARM
 def test_compare_pair_reads_a_file_from_the_reader():
     got = node("""
 const file = F.open(new Uint8Array(fs.readFileSync(args[0]))), names = file.attributes.map((a) => a.name);
-return file.pairs.map((p) => R.comparePair(names, p).map((r) => [r.column, r.role, r.state]));
+return file.pairs.map((p) => R.comparePair(R.fieldsOf(names), p).map((r) => [r.column, r.role, r.state]));
 """, str(FIXTURES / "pair_review_batch_b.xls"))
     assert len(got) > 50 and {len(rows) for rows in got} == {len(got[0])}
     assert {r[2] for rows in got for r in rows} == {"exact", "similar", "conflict", "different", "none"}
@@ -670,7 +670,7 @@ def test_marks_never_change_a_value_of_a_file():
 let checked = 0;
 for (const name of args) {
   const file = F.open(new Uint8Array(fs.readFileSync(name))), names = file.attributes.map((a) => a.name);
-  for (const p of file.pairs) R.comparePair(names, p).forEach((r, i) => {
+  for (const p of file.pairs) R.comparePair(R.fieldsOf(names), p).forEach((r, i) => {
     const v = p.members.map((m) => (m.values[i] == null ? "" : String(m.values[i])));
     R.differenceMarks(r, r.role, v[0], v[1]).forEach((parts, k) => { checked++; if (parts.map((q) => q[0]).join("") !== v[k]) throw new Error("changed " + p.number); });
   });

@@ -153,7 +153,7 @@ def test_speed_needs_five_decisions_and_leaves_breaks_out():
 
 LABELS = """
 const columns = ["DOB|dateVal", "PERNAME|onmFirst", "PERADDRESS|address1", "PERADDRESS|city", "PAN|idNumber", "PAN|idNumber", "NOTE"];
-const labels = review.labelsOf(columns, rules.roleOf);
+const labels = review.labelsOf(rules.fieldsOf(columns), rules.roleOf);
 const keys = (list) => list.map((l) => (l.on ? "" : "-") + l.key);
 """
 
@@ -184,7 +184,7 @@ def test_a_remembered_layout_fits_files_with_other_columns():
 @needs_node
 def test_row_orders():
     got = page(SMALL + """
-        const labels = review.labelsOf(session.columns, rules.roleOf);
+        const labels = review.labelsOf(session.fields, rules.roleOf);
         const mine = review.applyLayout(labels, { order: ["DOB|dateVal", "#source"], hidden: ["#more"] });
         const rows = (n, order) => review.gridRows(session.find(n), labels, mine, order).map((r) => r.label.text + ":" + r.state);
         return [rows("11", "file"), rows("11", "mine"), rows("11", "differences"), rows("14", "differences"), rows("21", "differences")];""")
@@ -547,7 +547,7 @@ def test_a_joint_pair_marked_no_gets_the_note_and_the_reviewer_can_remove_it():
 def test_every_way_to_no_adds_the_note():
     got = page(COUPLES + """const fresh = () => review.createSession(couples(), rules), noted = (s) => s.items.filter((i) => s.noteOf(i)).map((i) => i.number), out = [];
         let s = fresh(); s.mark(s.items, "no", 1); out.push(noted(s)); s = fresh();
-        s.accept(s.items, (i) => suggest.suggest(rules, s.columns, i.pair, i.results), 1); out.push(noted(s)); s = fresh();
+        s.accept(s.items, (i) => suggest.suggest(rules, s.fields, i.pair, i.results), 1); out.push(noted(s)); s = fresh();
         s.applyRule({ value: "no", conditions: [{ column: "score", test: "max", value: 10 }] }, 1); out.push(noted(s)); return out;""")
     assert got == [["1", "3", "4"], ["1", "4"], ["1", "4"]]
 

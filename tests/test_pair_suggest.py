@@ -20,7 +20,7 @@ const COLUMNS = ["PAN|idNumber", "PASSPORT|idNumber", "DOB|dateVal", "GENDER|att
   "AADHAAR|idNumber", "DRIVINGLICENSE|idNumber", "VOTER|idNumber", "PERADDRESS|state", "PERADDRESS|address1"];
 const KEYS = ["pan", "passport", "dob", "gender", "phone", "email", "name", "city", "zip", "district", "aadhaar", "licence", "voter", "state", "line"];
 const pairOf = (given) => ({ members: [0, 1].map((m) => ({ values: KEYS.map((k) => (given[k] ? given[k][m] : "")) })) });
-const judge = (given) => suggest.suggest(rules, COLUMNS, pairOf(given));
+const judge = (given) => suggest.suggest(rules, rules.fieldsOf(COLUMNS), pairOf(given));
 """
 
 
@@ -411,7 +411,7 @@ def test_a_placeholder_name_is_not_a_name():
     # in a file with one column for each part, a placeholder part is left out
     got = page("""const columns = ["PERNAME|onmFirst", "PERNAME|onmLast", "PAN|idNumber"];
         const pair = (one, two) => { const p = { members: [{ values: [...one, "ABCPK1234L"] }, { values: [...two, "ABCPK1234L"] }] };
-          return suggest.suggest(rules, columns, p); };
+          return suggest.suggest(rules, rules.fieldsOf(columns), p); };
         return [pair(["RAVI", "NA"], ["RAVI", "NA"]), pair(["RAVI", ""], ["RAVI", ""]), pair(["NA", "NAIR"], ["NA", "NAIR"]), pair(["", "NAIR"], ["", "NAIR"])];""")
     assert got[0] == got[1] and got[0]["decision"] == "yes"
     assert got[2] == got[3] and got[2]["decision"] == "maybe"
@@ -539,7 +539,7 @@ return [list.length, bad.slice(0, 3), Object.values(count).every((n) => n > 1000
 @needs_node
 def test_name_columns_are_read_as_one_name():
     got = page("""
-const judge = (columns, one, two) => { const s = suggest.suggest(rules, columns, { members: [{ values: one }, { values: two }] }); return [s.rule, s.decision, s.confidence, s.reasons.join("; ")]; };
+const judge = (columns, one, two) => { const s = suggest.suggest(rules, rules.fieldsOf(columns), { members: [{ values: one }, { values: two }] }); return [s.rule, s.decision, s.confidence, s.reasons.join("; ")]; };
 const parts = ["PERNAME|onmFirst", "PERNAME|onmMiddle", "PERNAME|onmLast", "PERPHONE|phNumber", "PERADDRESS|city"], mobile = "9812345670";
 return [
   judge(parts, ["RAVI", "", "SHARMA", mobile, "PUNE"], ["RAVI", "", "SHARMA", mobile, "PUNE"]),
@@ -564,12 +564,12 @@ return [
     (["PERNAME|onmFirst", "SPOUSEPAN|PAN"], ["RAVI SHARMA", "ABCPK1234L"], ["RAVI SHARMA", "ABCPK1234L"]),
 ])
 def test_the_columns_of_a_relative_are_not_evidence(columns, one, two):
-    got = page(f"return suggest.suggest(rules, {json.dumps(columns)}, {{ members: [{{ values: {json.dumps(one)} }}, {{ values: {json.dumps(two)} }}] }});")
+    got = page(f"return suggest.suggest(rules, rules.fieldsOf({json.dumps(columns)}), {{ members: [{{ values: {json.dumps(one)} }}, {{ values: {json.dumps(two)} }}] }});")
     assert [got["rule"], got["decision"]] == [14, "maybe"]
 
 
 COMPARED = """const file = reader.open(bytes()), columns = file.attributes.map((a) => a.name), counts = {};
-for (const p of file.pairs.filter((x) => x.decision)) { const s = suggest.suggest(rules, columns, p); const key = s.decision === p.decision ? "agree" : p.decision + " in the file: " + s.reasons.filter((r) => /^SOP|first name|full names|compatible/.test(r)).join("; "); counts[key] = (counts[key] || 0) + 1; }
+for (const p of file.pairs.filter((x) => x.decision)) { const s = suggest.suggest(rules, rules.fieldsOf(columns), p); const key = s.decision === p.decision ? "agree" : p.decision + " in the file: " + s.reasons.filter((r) => /^SOP|first name|full names|compatible/.test(r)).join("; "); counts[key] = (counts[key] || 0) + 1; }
 return counts;"""
 
 
@@ -804,7 +804,7 @@ return [words.size > 50, [...words].filter((w) => shownText.includes(w))];""", B
 
 def test_the_files_are_loaded_in_order_and_stay_in_the_browser():
     index = (STATIC / "index.html").read_text(encoding="utf-8")
-    places = [index.index(name) for name in ("pair-rules.js", "pair-suggest.js", "pair-report.js", "pair-review.js")]
+    places = [index.index(name) for name in ("pair-fields.js", "pair-rules.js", "pair-suggest.js", "pair-report.js", "pair-review.js")]
     assert places == sorted(places)
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "suggest: window.OpenProfilePairSuggest" in app and "report: window.OpenProfilePairReport" in app

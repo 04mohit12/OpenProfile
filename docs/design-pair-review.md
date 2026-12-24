@@ -164,7 +164,9 @@ const REMIND_AFTER = 25;       // unsaved decisions before the reminder
 Keys do nothing while typing in a field or with a dialog open. The letter and arrow keys can be switched off.
 
 ## 4. Comparing values
-Each attribute gets a role from its column name (name, PAN, Aadhaar, passport, driving licence, voter ID, birth date, gender, phone, email, postal code, address, city). In a KYC column the shape of each number says which ID it is. Unknown columns are compared as plain text.
+Each column has a field type: full, first, middle or last name, organization name, PAN, Aadhaar, passport, driving licence, voter ID, ID of any kind, birth date, gender, mobile, email, address line, city, district, state, postal code, a number such as the customer or account number, other text, or not used. `pair-fields.js` suggests the type from the column name. The rules read the type only, never the name. A field about another person (father, spouse, nominee) is marked and says nothing about the member.
+
+The type gives the role, which says how values are compared (name, PAN, Aadhaar, passport, driving licence, voter ID, birth date, gender, phone, email, postal code, address, city). In a column for an ID of any kind the shape of each number says which ID it is. Unknown columns are compared as plain text.
 
 | Result | Colour | When |
 |---|---|---|
@@ -447,6 +449,7 @@ No report contains customer names, IDs or contact values. They reuse `xlsx-write
 | File | Purpose |
 |---|---|
 | `frontend/static/pair-file.js` (new) | Read the `.xls`, edit the Same? cells, compare before saving |
+| `frontend/static/pair-fields.js` (new) | Field types, and the type suggested for a column name |
 | `frontend/static/pair-rules.js` (new) | Constants, comparison, name words, bulk rules |
 | `frontend/static/pair-thresholds.js` (new) | Suggested lines, what-if areas, chart and threshold report |
 | `frontend/static/pair-suggest.js` (new) | Suggestions, the Suggestions tab, accuracy |

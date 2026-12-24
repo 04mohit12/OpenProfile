@@ -99,7 +99,7 @@ def test_only_a_score_condition_makes_it_a_score_rule():
 
 @needs_node
 def test_starter_rules_are_found_by_role_and_skipped_without_their_columns():
-    got = page(f"""const text = (columns) => rules.starterRules(columns).map((s) => [s.name, s.value, rules.ruleText(s, columns)]);
+    got = page(f"""const text = (columns) => rules.starterRules(rules.fieldsOf(columns)).map((s) => [s.name, s.value, rules.ruleText(s, columns)]);
         return [text({COLUMNS}), text(["PASSPORT|idNumber", "FULLNAME|name", "BIRTHDT|dob"]), text(["PERNAME|onmFirst", "DOB|dateVal"]), text([])];""")
     assert [(name, value) for name, value, _ in got[0]] == [
         ("Different valid PANs", "no"), ("Same PAN and same name", "yes"), ("Different birth dates, no PAN to compare", "no"),
@@ -114,7 +114,7 @@ def test_starter_rules_are_found_by_role_and_skipped_without_their_columns():
 @needs_node
 def test_starter_rules_use_every_name_column_or_leave_the_rule_out():
     got = page("""const text = (n) => { const columns = ["PAN|idNumber", ...Array.from({ length: n }, (_, i) => `PERNAME|part${i}`)];
-          return rules.starterRules(columns).filter((s) => s.name === "Same PAN and same name").map((s) => rules.ruleText(s, columns)); };
+          return rules.starterRules(rules.fieldsOf(columns)).filter((s) => s.name === "Same PAN and same name").map((s) => rules.ruleText(s, columns)); };
         return [text(0), text(2), text(4), rules.MAX_CONDITIONS];""")
     assert got == [[], ["PAN|idNumber is exactly the same and PERNAME|part0 is the same or similar and PERNAME|part1 is the same or similar"], [], 4]
 
@@ -122,7 +122,7 @@ def test_starter_rules_use_every_name_column_or_leave_the_rule_out():
 @needs_node
 def test_starter_rules_on_a_realistic_file():
     got = page("""const session = review.createSession(reader.open(bytes()), rules);
-        return rules.starterRules(session.columns).map((s) => { const p = session.preview(s);
+        return rules.starterRules(session.fields).map((s) => { const p = session.preview(s);
           return [p.matching.length, p.open.length, p.open.slice(0, 3).map((i) => i.number)]; });""", B)
     assert got == [[35, 26, ["41", "44", "48"]], [49, 34, ["42", "43", "47"]], [7, 6, ["45", "53", "55"]], [15, 8, ["68", "73", "79"]]]
 
