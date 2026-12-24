@@ -34,7 +34,7 @@ PLACEHOLDERS = {
     "name": ["NA", "UNKNOWN", "TEST"],
     "dob": ["1900-01-01", "1901-01-01", "1970-01-01", "9999-12-31"], "postal": ["000000", "999999", "111111"],
     "gender": ["0", "U", "UNKNOWN", "NA"], "phone": ["0000000000", "9999999999", "1234567890", "0123456789", "123456789", "9876543210"],
-    "aadhaar": ["123456789012"], "pan": ["ABCDE1234F"], "email": ["ABC@ABC.COM"],
+    "aadhaar": ["123456789012"], "pan": ["ABCDE1234F"], "passport": [], "licence": [], "voter": [], "email": ["ABC@ABC.COM"],
     "any": ["NA", "N/A", "NULL", "NONE", "UNKNOWN", "-", "."],
 }
 EMAIL_NAMES = ["NA", "TEST", "NOEMAIL"]
@@ -309,7 +309,7 @@ def test_the_lists_are_named_constants_with_the_agreed_values():
     assert not set(surnames) & set(others) and all(w == w.upper() for w in surnames + others)
     # A word of these lists would hide a second person.
     assert not {"RAVI", "MEENA", "SALMA", "ASHA"} & set(surnames + others)
-    assert got[0] == {"titles": TITLES, "tags": TAGS, "relations": RELATIONS, "variants": VARIANTS, "optional": OPTIONAL}
+    assert got[0] == {"titles": TITLES, "tags": TAGS, "numbered": ["CODE"], "relations": RELATIONS, "variants": VARIANTS, "optional": OPTIONAL}
     assert got[1] == PLACEHOLDERS
     assert got[2] == {"names": EMAIL_NAMES, "domains": EMAIL_DOMAINS}
     assert got[3] == [["phone", "one digit repeated"], ["phone", "fewer than 10 digits"], ["aadhaar", "one digit repeated"],

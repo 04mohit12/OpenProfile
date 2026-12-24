@@ -234,3 +234,6 @@ backend/app/core/profiler.py.backup
 
 # Temporary authentication migration backup
 backend/app/main_before_auth.py
+
+# Client profiles of the Sample Pair Manager: they belong to a client
+*.pair-profile.json

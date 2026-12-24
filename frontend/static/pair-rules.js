@@ -2,8 +2,8 @@
  * Sample Pair Manager: compares the two members of a pair, value by value.
  *
  * Results: exact, similar, conflict, different, none (= not evidence).
- * The rules are section 4 of docs/design-pair-review.md. All word lists and
- * placeholder values are the constants below; edit them here only.
+ * The rules are section 4 of docs/design-pair-review.md. The word lists
+ * and placeholder values come from the client profile (pair-profile.js).
  *
  * Swapping the two members gives the same result. Values are only read.
  * Runs in the browser and in Node. No storage, no network.
@@ -12,21 +12,24 @@
   "use strict";
   const { fieldsOf, roleOf, partOf } = typeof module !== "undefined" && module.exports ? require("./pair-fields.js") : root.OpenProfilePairFields;
 
-  // Values that look filled in but say nothing. Two equal placeholders are still not evidence.
-  // These lists can be edited: the help dialog shows them as they are here.
-  const PLACEHOLDERS = {
-    name: ["NA", "UNKNOWN", "TEST"],                                       // when every word is one of these
-    dob: ["1900-01-01", "1901-01-01", "1970-01-01", "9999-12-31"],         // however the date is written
-    postal: ["000000", "999999", "111111"],
-    gender: ["0", "U", "UNKNOWN", "NA"],
-    phone: ["0000000000", "9999999999", "1234567890", "0123456789", "123456789", "9876543210"],
-    aadhaar: ["123456789012"],
-    pan: ["ABCDE1234F"],                                                    // the example on every form
-    email: ["ABC@ABC.COM"],
-    any: ["NA", "N/A", "NULL", "NONE", "UNKNOWN", "-", "."]
-  };
-  // An email is a placeholder by the part before the @, or by its domain.
-  const PLACEHOLDER_EMAILS = { names: ["NA", "TEST", "NOEMAIL"], domains: ["EXAMPLE.COM", "EXAMPLE.ORG", "EXAMPLE.NET", "EXAMPLE.IN"] };
+  const profiles = typeof module !== "undefined" && module.exports ? require("./pair-profile.js") : root.OpenProfilePairProfile;
+
+  // The word lists of the client profile in use, at first the default one. What each list is for: pair-profile.js.
+  const WORDS = profiles.defaultProfile().words;
+  const { placeholders: PLACEHOLDERS, placeholderEmails: PLACEHOLDER_EMAILS, names: NAME_RULES, joint: JOINT_NAMES,
+    differentNames: KNOWN_DIFFERENT_NAMES, shortNames: SHORT_REAL_NAMES } = WORDS;
+  // Changes to the word lists of another profile. The lists themselves stay the same objects, so everyone who holds one sees the change.
+  function useWords(words) {
+    const replace = (to, from) => {
+      for (const [key, value] of Object.entries(from)) {
+        if (Array.isArray(value)) to[key].splice(0, Infinity, ...value.map((entry) => (Array.isArray(entry) ? [...entry] : entry)));
+        else if (typeof value === "string") to[key] = value;
+        else replace(to[key], value);
+      }
+    };
+    replace(WORDS, words);
+  }
+
   // Placeholders with too many forms to list. Tested on the number without spaces and signs.
   const PLACEHOLDER_SHAPES = [
     { role: "phone", text: "one digit repeated", test: /^(\d)\1{9}$/ },
@@ -39,40 +42,6 @@
     { role: "voter", text: "only zeros", test: /^[A-Z]{3}0{7}$/ }
   ];
 
-  // The name word lists. Add a word or a row; nothing else has to change.
-  const NAME_RULES = {
-    titles: ["MR", "MRS", "MS", "SMT", "SHRI", "SH", "KUMARI", "DR"],   // left out; KUMARI only at the front of a name
-    tags: ["STAFF", "STF", "HUF", "CODE"],                              // left out and noted; CODE also takes the number after it
-    relations: ["S/O", "D/O", "W/O", "H/O", "C/O"],                     // left out together with all the text after them
-    variants: [                                                         // each row is one name
-      ["MOHD", "MD", "MOHAMMAD", "MOHAMMED", "MUHAMMAD"],
-      ["GH", "GHULAM"],
-      ["SK", "SHAIKH", "SHEIKH"],
-      ["BHAT", "BHATT", "BUTT"],
-      ["KR", "KUMAR"]
-    ],
-    optional: ["DEVI", "KUMARI"]                                        // may be missing on one side, unless it is the first word
-  };
-
-  // Joint and spouse names: one name that may hold a second person. MDM matches such pairs by mistake.
-  const JOINT_NAMES = {
-    titles: ["MRS", "MR", "SMT"],                                       // between two names
-    relations: ["W/O", "H/O"],                                          // the text after them is the husband or the wife
-    joiners: ["AND", "&"],                                              // between two names
-    alone: ["JT"],                                                      // joint, anywhere in a name
-    // Without such a word, a second given name must follow a surname: RAVI SHARMA MEENA. These are the surnames known
-    // for that; a word that stands twice in the name is one too. The words in others can be either, so they are neither.
-    surnames: [
-      "AGARWAL", "AGGARWAL", "AHMED", "ANSARI", "ARORA", "BANERJEE", "BHAT", "BHATIA", "BHATT", "BOSE", "BUTT", "CHATTERJEE", "CHAUDHARY", "CHAUHAN",
-      "CHOPRA", "CHOUDHARY", "CHOWDHURY", "DAR", "DAS", "DESAI", "DESHMUKH", "DESHPANDE", "DEY", "DUBEY", "FERNANDES", "GANDHI", "GARG", "GHOSH",
-      "GOEL", "GOYAL", "GUPTA", "IYENGAR", "IYER", "JADHAV", "JAIN", "JHA", "JOSHI", "KAPOOR", "KAUL", "KHAN", "KHANNA", "KULKARNI", "LONE",
-      "MALHOTRA", "MALIK", "MEHTA", "MENON", "MISHRA", "MUKHERJEE", "NAIDU", "NAIR", "PANDEY", "PATEL", "PATIL", "PAWAR", "PILLAI", "QURESHI",
-      "RAO", "RATHORE", "REDDY", "SAXENA", "SEN", "SETHI", "SHAH", "SHAIKH", "SHARMA", "SHINDE", "SHUKLA", "SIDDIQUI", "SINHA", "SRIVASTAVA",
-      "TIWARI", "TRIVEDI", "TRIPATHI", "VARMA", "VERMA", "WANI", "YADAV"
-    ],
-    others: ["BAI", "BANO", "BEGUM", "BEN", "BHAI", "BIBI", "CHAND", "DEVI", "KAUR", "KHATUN", "KR", "KUMAR", "KUMARI", "LAL", "NATH", "PRASAD", "RAM", "SINGH"],
-    note: "Apply False Positive Filter in MDM"                          // for the review report and the export
-  };
   const VALID = {
     pan: /^[A-Z]{5}[0-9]{4}[A-Z]$/, passport: /^[A-Z][0-9]{7}$/, phone: /^[6-9][0-9]{9}$/,
     aadhaar: /^[2-9][0-9]{11}$/,         // and the check digit, see isAadhaar
@@ -84,22 +53,6 @@
   // Two name words are similar from this Jaro-Winkler similarity on. Words under minLetters must be equal
   // or listed as variants, because one letter weighs too much in them: RAJ and RAJA reach 0.94.
   const SIMILAR_WORDS = { atLeast: 0.90, minLetters: 5 };
-  // Real names that look alike. Two words in one row are different names, whatever their similarity. Add rows or words here.
-  const KNOWN_DIFFERENT_NAMES = [
-    ["RAMESH", "RAJESH", "RAKESH", "MAHESH", "NARESH", "SURESH", "DINESH", "MUKESH", "RITESH", "HITESH"],
-    ["SUNIL", "SUSHIL"],
-    ["ANITA", "ANIKA", "ANKITA"],
-    ["SUDESH", "SURESH"],
-    ["VINOD", "VIJAY"],
-    ["PRIYA", "PRIYANKA"]
-  ];
-  // Real names of 2 or 3 letters (and short surnames, which can stand first). They are never read as initials,
-  // and they count as a full first name. Every other word of 2 or 3 letters could be initials: RK. Add names here.
-  const SHORT_REAL_NAMES = [
-    "OM", "JAI", "RAM", "RAJ", "ANU", "SAI", "DEV",
-    "ADI", "ALI", "AVI", "BAL", "EVA", "GUL", "HEM", "IRA", "JAY", "JOY", "LAL", "PAL", "RIA", "ROY", "RUP", "SAM", "TEJ", "UMA", "VED", "VIR", "ZIA",
-    "DAS", "DEY", "JHA", "RAO", "SEN"
-  ];
   const SAME_SOUND = [[/X/g, "KSH"]]; // read alike before measuring: LAXMI and LAKSHMI
   const ADDRESS_MIN_SHARED = 0.6;     // part of the words that must be the same
   const MARK_MIN_SHARED = 0.5;        // mark characters only when at least half of them agree
@@ -185,7 +138,7 @@
     for (let i = 0; i < all.length; i++) {
       let w = all[i];
       if (NAME_RULES.tags.includes(w)) {
-        if (w === "CODE" && /^\d+$/.test(all[i + 1] || "")) w += " " + all[++i];
+        if (NAME_RULES.numbered.includes(w) && /^\d+$/.test(all[i + 1] || "")) w += " " + all[++i];
         tags.push(w);
         continue;
       }
@@ -602,7 +555,7 @@
   }
 
   const api = {
-    PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, NAME_RULES, JOINT_NAMES, personNames, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, VALID, ID_WORD, fieldsOf, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
+    useWords, PLACEHOLDERS, PLACEHOLDER_EMAILS, PLACEHOLDER_SHAPES, NAME_RULES, JOINT_NAMES, personNames, SIMILAR_WORDS, KNOWN_DIFFERENT_NAMES, SHORT_REAL_NAMES, SAME_SOUND, VALID, ID_WORD, fieldsOf, roleOf, isAadhaar, masked, maskedMarks, nameParts, wordSimilarity, compatibleNames, compareValues, comparePair, differenceMarks,
     RULE_TESTS, SCORE_TESTS, MAX_CONDITIONS, STARTER_RULES, ruleMatches, usesScore, ruleText, starterRules
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

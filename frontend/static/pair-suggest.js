@@ -206,7 +206,9 @@
     const { h, button, badge, count, plural, select } = kit;
     let known, strip, from, kind, shown, countFile;
 
-    function reset() { known = new WeakMap(); strip = false; countFile = true; restart(); }
+    // The pairs were compared again: the suggestions are not what they were.
+    function forget() { known = new WeakMap(); }
+    function reset() { forget(); strip = false; countFile = true; restart(); }
     // Each visit of the tab starts at High only.
     function restart() { from = "high"; kind = "all"; shown = {}; }
     reset();
@@ -338,7 +340,7 @@
       ] }]);
     }
 
-    return { view, accuracy, strip: stripOf, stripToggle, of, reset, restart };
+    return { view, accuracy, strip: stripOf, stripToggle, of, forget, reset, restart };
   }
 
   const api = { suggest, agreement, LEVELS, LEVEL_WORD, createScreen };

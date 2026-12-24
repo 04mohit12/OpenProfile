@@ -71,15 +71,20 @@
 
   const noFilter = () => ({ status: "all", from: null, to: null, conflict: false, joint: false, by: "any" });
 
-  function createSession(file, rules) {
-    const columns = file.attributes.map((a) => a.name), fields = rules.fieldsOf(columns);
-    const items = file.pairs.map((pair, index) => {
+  // given: what the columns hold, or else what their names suggest.
+  function createSession(file, rules, given) {
+    const columns = file.attributes.map((a) => a.name), fields = [...(given || rules.fieldsOf(columns))];
+    const compared = (pair) => {
       const results = rules.comparePair(fields, pair);
+      // jointNow: a joint or spouse name, so a false positive candidate for MDM.
+      return { results, conflict: results.some((r) => r.state === "conflict"), jointNow: results.some((r) => r.joint) };
+    };
+    const items = file.pairs.map((pair, index) => {
+      const found = compared(pair);
       return {
-        index, pair, results, number: String(pair.number),
+        index, pair, ...found, number: String(pair.number),
         score: isBlank(pair.score) || !Number.isFinite(Number(pair.score)) ? null : Number(pair.score),
-        conflict: results.some((r) => r.state === "conflict"),
-        joint: results.some((r) => r.joint),      // a joint or spouse name: a false positive candidate for MDM
+        joint: found.jointNow,                    // the same, but as it was when the pair was decided
         noteOff: false,                           // the reviewer took the note for MDM away
         noteBy: "",                               // who set that: "person" here, or "report" for a report beside the file
         decision: pair.decision,
@@ -106,10 +111,10 @@
       if (!list.length) return list;
       history.push({ back, before: list.map((item) => ({ item, was: {
         decision: item.decision, from: item.from, time: item.time, rule: item.rule, bulk: item.bulk,
-        byScore: item.byScore, fromReport: item.fromReport, noteOff: item.noteOff, noteBy: item.noteBy
+        byScore: item.byScore, fromReport: item.fromReport, noteOff: item.noteOff, noteBy: item.noteBy, joint: item.joint
       } })) });
       for (const item of list) {
-        Object.assign(item, { decision: null, from: "", time: null, rule: null, bulk: false, byScore: false, fromReport: false, noteOff: false, noteBy: "" },
+        Object.assign(item, { decision: null, from: "", time: null, rule: null, bulk: false, byScore: false, fromReport: false, noteOff: false, noteBy: "", joint: item.jointNow },
           typeof to === "function" ? to(item) : to);
       }
       return list;
@@ -202,13 +207,22 @@
         items.forEach(clear);
         for (const step of history) for (const { was } of step.before) clear(was);
       },
+      // Compares all pairs again after another client profile was loaded. No decision changes, and a decided pair
+      // keeps its note for MDM. next: what the columns hold now.
+      compareAgain(next) {
+        fields.splice(0, fields.length, ...next);
+        for (const item of items) {
+          Object.assign(item, compared(item.pair));
+          if (!item.decision) item.joint = item.jointNow;
+        }
+      },
       get canUndo() { return history.length > 0; },
       get undoSize() { return history.length ? history[history.length - 1].before.length : 0; },
       // Takes the last step back. Returns its pairs, or null.
       undo() {
         const last = history.pop();
         if (!last) return null;
-        for (const { item, was } of last.before) Object.assign(item, was);
+        for (const { item, was } of last.before) Object.assign(item, was, was.decision ? {} : { joint: item.jointNow });
         if (last.back) chosen = last.back;
         return last.before.map((b) => b.item);
       },
@@ -354,7 +368,7 @@
    * isActive() (is this screen the one in use), storage (localStorage or null), now(), toggleTheme().
    */
   function mount(options) {
-    const { document: doc, root: host, reader, rules, xlsx, csv, isActive } = options;
+    const { document: doc, root: host, reader, rules, profiles, xlsx, csv, isActive } = options;
     const now = options.now || (() => Date.now());
 
     let session = null, fileName = "", busy = false, openMessage = "";
@@ -368,6 +382,8 @@
     let saveEvery = SAVE_EVERY, remindAt = REMIND_AFTER;
     let picking = false, pickerBlocked = false;
     // The table and the rules. draft: the rule being built; selected: the ticked pairs.
+    // The client profile in use, until the page is reloaded. It is never stored in the browser.
+    let profile = profiles.defaultProfile(), profileNote = "", readingProfile = false;
     let tab = "review", tableRows = TABLE_STEP, draft = null, columnNames = [], starters = [];
     const selected = new Set();
 
@@ -586,14 +602,20 @@
       busy = false;
       draw();
     }
+    // What follows from the types of the columns.
+    function readColumns() {
+      labels = labelsOf(session.fields, rules.roleOf);
+      columnNames = labels.filter((l) => l.index !== undefined).map((l) => l.key);
+      starters = rules.starterRules(session.fields);
+    }
     function start(file, name) {
-      session = createSession(file, rules);
+      session = createSession(file, rules, profiles.fieldsFor(profile, file.attributes.map((a) => a.name)));
       fileName = name;
       attempt = null;
       lastSave = saveProblem = "";
       saveEvery = SAVE_EVERY;
       remindAt = REMIND_AFTER;
-      labels = labelsOf(session.fields, rules.roleOf);
+      readColumns();
       const saved = readLayout();
       layout = applyLayout(labels, saved);
       rowOrder = saved && ["mine", "differences"].includes(saved.rows) ? saved.rows : "file";
@@ -603,8 +625,8 @@
       thresholds.reset();
       suggestions.reset();
       reports.reset();
-      columnNames = labels.filter((l) => l.index !== undefined).map((l) => l.key);
-      starters = rules.starterRules(session.fields);
+      profileNote = "";
+      readingProfile = false;
       draft = firstDraft();
       filters.replaceChildren(...filterBar());
     }
@@ -909,7 +931,7 @@
         h("ul", { class: "pr-rules" }, KEY_ROLES.concat("postal", "gender", "any").map((role) => {
           const values = shapes.filter((s) => s.role === role).map((s) => s.text).concat(
             role === "email" ? emails.names.map((n) => `${n}@`) : [], empty[role] || [], role === "email" ? emails.domains.map((d) => `@${d}`) : []);
-          return line(`${role === "any" ? "Any field" : ROLE_LABEL[role]}:`, values.join(", "));
+          return values.length > 0 && line(`${role === "any" ? "Any field" : ROLE_LABEL[role]}:`, values.join(", "));
         }), line("Also in any field:", "a value without a letter or a digit, such as a comma or dashes."))
       ], [["Close"]]);
     }
@@ -1389,7 +1411,79 @@
             : h("ul", { class: "pr-rule-list" }, used.map(({ rule, time, count: pairs }, i) => h("li", {},
               h("span", {}, rules.ruleText(rule, columnNames),
                 h("small", {}, `${plural(pairs, "pair")}, ${timeText(time)}${rules.usesScore(rule) ? ", uses the score" : ""}`)),
-              badge(rule.value), button(`rule-undo:${i}`, "Undo rule", () => undoRule(rule))))))));
+              badge(rule.value), button(`rule-undo:${i}`, "Undo rule", () => undoRule(rule)))))),
+          profileBox()));
+    }
+
+    // ---- client profile
+
+    // Decisions stay as they are; the pairs are compared again and get new suggestions.
+    function useProfile(next) {
+      profile = next;
+      rules.useWords(profile.words);
+      session.compareAgain(profiles.fieldsFor(profile, session.columns));
+      readColumns();
+      const place = new Map(layout.map((l, i) => [l.key, i])), on = new Map(layout.map((l) => [l.key, l.on]));
+      layout = labels.map((l) => ({ ...l, on: on.get(l.key) })).sort((a, b) => place.get(a.key) - place.get(b.key));
+      suggestions.forget();
+    }
+    async function loadProfile(file) {
+      if (!file || readingProfile) return;
+      const opened = session;
+      readingProfile = true;
+      draw();
+      let next = null, reason = "It could not be read.";
+      try {
+        if (file.size > profiles.LIMITS.file) reason = "It is too large for a client profile.";
+        else next = profiles.read(new TextDecoder("utf-8").decode(await file.arrayBuffer()));
+      } catch (error) {
+        if (error && error.name === "PairProfileError") reason = error.message;
+      }
+      if (session !== opened) return;      // the pair file was closed meanwhile
+      readingProfile = false;
+      if (next) {
+        useProfile(next);
+        profileNote = "";
+        say(`Client profile ${profile.name} loaded. No decision was changed.`);
+      } else profileNote = `${file.name} was not loaded. ${reason} Nothing changed.`;
+      draw();
+    }
+    function saveProfile(name) {
+      try {
+        profile = { ...profiles.withFields(profile, session.fields), name: profiles.readName(name) };
+        profileNote = "";
+        download(profiles.fileName(profile.name), profiles.write(profile), "application/json");
+        say(`Client profile ${profile.name} saved`);
+      } catch (error) {
+        if (!error || error.name !== "PairProfileError") throw error;
+        profileNote = `The profile was not saved. ${error.message}`;
+      }
+      draw();
+    }
+    function profileDialog() {
+      const name = h("input", { type: "text", maxlength: 80, value: profile.name, "aria-label": "Profile name", autocomplete: "off" });
+      ask("Save client profile", [
+        h("p", {}, "The profile holds the column names of this file, what they hold, and the word lists of the rules. It holds no value of a pair and no decision."),
+        h("label", { class: "pr-reviewer" }, "Profile name", name),
+        h("p", {}, "It belongs to the client: keep it with the client's files.")
+      ], [["Cancel"], ["Save", () => saveProfile(name.value), true]]);
+    }
+    function profileBox() {
+      const usual = profile.name === profiles.defaultProfile().name;
+      return h("section", { class: "pr-rule-box pr-profile" }, h("h2", {}, "Client profile"),
+        h("p", {}, "In use: ", h("strong", {}, profile.name), ". It says what the columns hold and which words the rules know. It stays until this page is reloaded; the browser does not store it."),
+        h("div", { class: "pr-rule-actions" },
+          h("label", { class: "pr-report-file" }, "Load profile ", h("input", { type: "file", accept: ".json", key: "profile-open", disabled: readingProfile,
+            on: { change: (event) => loadProfile(event.target.files[0]) } })),
+          button("profile-save", "Save profile", profileDialog),
+          button("profile-default", "Use the default", () => {
+            useProfile(profiles.defaultProfile());
+            profileNote = "";
+            say("The default profile is in use. No decision was changed.");
+            draw();
+          }, { disabled: usual })),
+        readingProfile && h("p", { class: "pr-report-note pr-profile-busy" }, "Reading the profile"),
+        profileNote && h("p", { class: "pr-report-note", role: "status" }, profileNote));
     }
 
     // What the other tabs get from this one.

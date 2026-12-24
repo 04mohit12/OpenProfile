@@ -10,7 +10,7 @@ const [staticDir, pairFile] = process.argv.slice(2);
 const load = (name) => require(path.resolve(staticDir, name));
 const reader = load("pair-file.js"), rules = load("pair-rules.js"), review = load("pair-review.js");
 const thresholds = load("pair-thresholds.js"), suggest = load("pair-suggest.js"), reports = load("pair-report.js");
-const fieldTypes = load("pair-fields.js"), xlsx = load("xlsx-writer.js"), csv = load("profile-csv.js");
+const fieldTypes = load("pair-fields.js"), profiles = load("pair-profile.js"), xlsx = load("xlsx-writer.js"), csv = load("profile-csv.js");
 
 class Node {
   constructor(tag) {
@@ -159,11 +159,11 @@ const notices = () => css("pr-notice").map((n) => n.textContent);
 
 const state = { active: true, time: 1766480000000, theme: 0 };
 const mount = (more) => review.mount({
-  document, window: windowListeners, root, reader, rules, thresholds, suggest, report: reports, xlsx, csv, storage, isActive: () => state.active,
+  document, window: windowListeners, root, reader, rules, profiles, thresholds, suggest, report: reports, xlsx, csv, storage, isActive: () => state.active,
   now: () => state.time, toggleTheme: () => { state.theme += 1; }, ...more
 });
 
-const names = { fs, document, windowListeners, root, stored, storage, reader, fieldTypes, rules, review, thresholds, suggest, reports, all, css, one, button, click, press,
+const names = { fs, document, windowListeners, root, stored, storage, reader, fieldTypes, profiles, rules, review, thresholds, suggest, reports, all, css, one, button, click, press,
   change, type, field, labelled, title, message, rowLabels, bytes, fileOf, fire, state, mount,
   downloads, onDisk, failure, decisionsIn, dialogBox, pause, until, saveState, notices };
 const { script } = JSON.parse(fs.readFileSync(0, "utf8"));

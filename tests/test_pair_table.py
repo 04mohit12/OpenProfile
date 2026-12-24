@@ -246,7 +246,7 @@ const tabs = all((n) => n.getAttribute("role") === "tab");
 return { out, names: tabs.map((t) => t.textContent), index: tabs.map((t) => t.getAttribute("tabindex")),
   list: one(all((n) => n.getAttribute("role") === "tablist")).getAttribute("aria-label"),
   panel: one(all((n) => n.getAttribute("role") === "tabpanel")).getAttribute("aria-label") };""")
-    assert got["out"] == [["Table", 0, 1, 0, False], ["Rules", 0, 0, 3, True], ["Review", 1, 0, 0, False]]
+    assert got["out"] == [["Table", 0, 1, 0, False], ["Rules", 0, 0, 4, True], ["Review", 1, 0, 0, False]]
     assert got["names"] == ["Review", "Table", "Rules", "Suggestions", "Thresholds", "Accuracy"] and got["index"] == ["0"] + ["-1"] * 5
     assert got["list"] and got["panel"] == "Review"
 

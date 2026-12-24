@@ -3666,6 +3666,7 @@ document.addEventListener("DOMContentLoaded", () => {
       root: $("pairReviewView"),
       reader: window.OpenProfilePairFile,
       rules: window.OpenProfilePairRules,
+      profiles: window.OpenProfilePairProfile,
       thresholds: window.OpenProfilePairThresholds,
       suggest: window.OpenProfilePairSuggest,
       report: window.OpenProfilePairReport,

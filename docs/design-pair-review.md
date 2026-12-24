@@ -29,7 +29,7 @@ Mock-up: `docs/mockups/pair-review.html`, on 120 made-up pairs. The comparison, 
 - Maybe has its own shade and no longer shares grey with "Not evidence" (section 3).
 - An earlier review report can be opened beside the `.xls`: pair numbers and "Decided by" only (section 8).
 - Reviewers get working files with only their pairs. Merge copies the decisions into the original `.xls`, and refuses files that do not match it (section 14).
-- The name word lists are one editable constant with your lists (section 4).
+- The word lists and placeholder values are a client profile that can be saved and loaded; yours are the default (section 4).
 
 The mock-up shows all of this. Files are not really read or written in it.
 
@@ -176,7 +176,7 @@ The type gives the role, which says how values are compared (name, PAN, Aadhaar,
 | Different | none | Different names, phones, emails or addresses. People have several, so this is not a conflict. |
 | Not evidence | grey | Blank on either side, a placeholder, or an ID with an invalid format. The same gender too: it is no identifier. **Two equal placeholders are grey, never green.** |
 
-All values are in one constants object, shown on screen as "How pairs are compared":
+All values are shown on screen as "How pairs are compared". The word lists and placeholder values come from the client profile (below); these are the ones of the default profile. The shapes and limits that fit any client stay in `pair-rules.js`.
 - **Placeholders**, in the named lists `PLACEHOLDERS`, `PLACEHOLDER_EMAILS` and `PLACEHOLDER_SHAPES`:
 
 | Field | Not evidence |
@@ -195,6 +195,16 @@ All values are in one constants object, shown on screen as "How pairs are compar
 - **Aadhaar** is shown with its last 4 digits only. "Show Aadhaar" reveals it until the file is closed; nothing about it is stored.
 - **Driving licence:** any value that is not a placeholder counts, compared without spaces and hyphens. Fields beside the number (issuer, type, dates) are not read as a licence. In a KYC column, which can hold any ID, only the 15-character form is read as a licence.
 - **Names:** `NAME_RULES`, below.
+
+### Client profile
+A profile is a JSON file (`<name>.pair-profile.json`) with the word lists, the placeholder values, the note for MDM, and the type of each column. It holds no value of a pair and no decision. `pair-profile.js` holds the default one and checks every file it reads.
+
+- **Load, save, use the default:** on the Rules tab. The profile in use stays until the page is reloaded and applies to the next files too. The browser does not store it.
+- **Loading with a file open** compares all pairs again and gives new suggestions. No decision changes, and a decided pair keeps its note for MDM.
+- **A list the file leaves out** keeps its default. An empty list is empty. A file with an unknown setting, field type or a wrong entry is refused, and nothing changes.
+- **A column the profile does not name** gets the type its name suggests.
+- **Never committed:** `.gitignore` leaves `*.pair-profile.json` out, because a profile belongs to a client.
+- To change a list, save the profile, edit the JSON file and load it. The app has no editor for the lists.
 
 ### Names, word by word
 Titles, tags and relation parts are taken off first. Each remaining word is then paired with one word of the other name. The strongest kind of pairing goes first:
@@ -450,6 +460,7 @@ No report contains customer names, IDs or contact values. They reuse `xlsx-write
 |---|---|
 | `frontend/static/pair-file.js` (new) | Read the `.xls`, edit the Same? cells, compare before saving |
 | `frontend/static/pair-fields.js` (new) | Field types, and the type suggested for a column name |
+| `frontend/static/pair-profile.js` (new) | The default client profile; reads, checks and writes profiles |
 | `frontend/static/pair-rules.js` (new) | Constants, comparison, name words, bulk rules |
 | `frontend/static/pair-thresholds.js` (new) | Suggested lines, what-if areas, chart and threshold report |
 | `frontend/static/pair-suggest.js` (new) | Suggestions, the Suggestions tab, accuracy |
@@ -553,6 +564,7 @@ From the MDM reviewer and the SOP owner, 2026-12-23:
 25. Any driving licence value counts, unless it is a placeholder. ABCDE1234F and 9876543210 are placeholders.
 26. A value without a letter or a digit is blank in every field. Before, a comma in the city and the state of both members counted as the same address, so a name and a mobile gave Yes, High.
 27. A different passport, licence or voter ID never weakens a match on a PAN or Aadhaar, because those documents are issued again with a new number.
+28. Client words and placeholder values are in a client profile, not in the rules. Today's values are the default profile. Profiles are never committed and never stored in the browser.
 
 ## 13. Borrowed ideas
 Added 2026-12-22, after trying another tool for reviewing pairs with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.
