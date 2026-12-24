@@ -341,6 +341,15 @@ The rules are listed in the order they are tried. The numbers are names only, so
 - **Different valid Aadhaar numbers stop every Yes:** a person has one for life. A different passport, driving licence or voter ID stops Yes unless another ID is the same, because these can be issued again.
 - **City and state count even when the postal codes differ.** The reason then says "different postal codes".
 
+### Rule list: switches and missing columns
+The Rules tab lists every rule in the order it is tried, with its ID ("SOP 8"), a plain description and its result.
+- **Each suggestion shows the ID of its rule**, in the list, on the pair and in the review report.
+- **A rule can be switched off, except SOP 14** ("anything else"), which every pair needs. All rules start on.
+- **A rule that is off never makes a pair Yes.** The pair gets Maybe, Low, or the result of a later No or Maybe rule. Otherwise switching off a No rule would let a later Yes rule decide the pair.
+- **A rule whose columns are missing is off by itself, and the list says why:** "Off: this file has no PAN column". It cannot fire in such a file.
+- **Switching a rule changes suggestions, never decisions.** A decided pair also keeps the rule and reasons it was accepted with.
+- The switches are part of the client profile (section 4).
+
 ### Joint and spouse names
 MDM matches one person with a couple by mistake: RAVI SHARMA and RAVI SHARMA MRS MEENA SHARMA. The SOP owner's decision is **No, High**, with the note "Apply False Positive Filter in MDM". The words are in `JOINT_NAMES`.
 
@@ -405,6 +414,8 @@ On synthetic batch A the rules agree with the intended answer for 114 of 120 pai
 | Some decisions are accepted suggestions or bulk rules | How many came from each source, always shown: these show what the rules think, not what a reviewer saw |
 | Some pairs were decided by a rule with a score condition | They are **left out by default**. A checkbox beside the chart says how many and includes them: "Include 11 pairs decided by rules that use the score" |
 
+| Many pairs were decided in bulk | The counts by hand, in bulk and not known are always shown. A checkbox leaves the bulk ones out; it is off at first |
+
 **Why score rules are left out:** a rule such as "score is at least 12, mark as Yes" would put the answer into the figures that are meant to find it. Bulk rules without a score condition count. The threshold report states which choice was used. For files saved and opened again, see section 8.
 
 ### What-if lines
@@ -438,6 +449,8 @@ Separate files, `.xlsx` or `.csv`. The MDM file never gets extra columns or shee
 |---|---|
 | Decided by | "Person", "Accepted suggestion", "Bulk rule", "Bulk rule with score", or "Already in the file" (its origin is not known) |
 | Rule | The rule's text, for a bulk rule |
+| Suggestion rule | The ID of the rule behind the suggestion, such as "SOP 9" |
+| How decided | "By hand" (one pair at a time) or "In bulk" (Accept all, a bulk rule, or several ticked pairs at once). "Not known" for decisions already in the file. |
 | Reviewer | The name or initials typed in the report dialog, or the reviewer number from a team file. Optional. |
 | Time | Local date and time of the last decision on the pair. "Not known" for decisions already in the file. |
 | Note | "Apply False Positive Filter in MDM" for a joint or spouse name that is No, unless the reviewer removed it. Else blank. |
@@ -447,6 +460,7 @@ Undo restores the earlier decision with its earlier "Decided by" and time.
 ### Opening a review report beside the file (optional)
 The MDM file can hold only Yes, No or Maybe. After saving and opening it again, every decision reads "Already in the file", and a score rule's pairs would count for the thresholds again. Browser storage is not an option, so the review report can be opened together with the `.xls`.
 - **Read are the pair number, "Decided by", and which notes were removed.** A note counts as removed when the report has the pair as a joint name, decided No, with an empty Note. No decision and no text is taken from the report.
+- "How decided" is read too, so bulk answers can still be left out of the thresholds.
 - It only marks decisions that are "Already in the file". It never sets, changes or removes a decision, and pairs that are undecided now are skipped.
 - The screen shows how many entries were used, and how many were not. "Remove these labels" takes them back, with the notes, in case it was the report of another file.
 - A note removed or added here by hand stays as it is. A report without a Note column changes no notes.
@@ -565,6 +579,8 @@ From the MDM reviewer and the SOP owner, 2026-12-23:
 26. A value without a letter or a digit is blank in every field. Before, a comma in the city and the state of both members counted as the same address, so a name and a mobile gave Yes, High.
 27. A different passport, licence or voter ID never weakens a match on a PAN or Aadhaar, because those documents are issued again with a new number.
 28. Client words and placeholder values are in a client profile, not in the rules. Today's values are the default profile. Profiles are never committed and never stored in the browser.
+29. How each pair was decided, by hand or in bulk, is stored, shown and written to the reports, so bulk answers can be left out of threshold work.
+30. Every rule except SOP 14 can be switched off. A rule that is off never makes a pair Yes, and switching never changes a decision.
 
 ## 13. Borrowed ideas
 Added 2026-12-22, after trying another tool for reviewing pairs with synthetic data only. Ideas were taken, not code. The mock-up shows all of it, and section 10 has the build steps.

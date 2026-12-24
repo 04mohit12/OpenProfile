@@ -33,7 +33,7 @@ const slider = (name) => one(all((n) => n.getAttribute("role") === "slider" && n
 const at = (name) => slider(name).getAttribute("aria-valuetext");
 const lineAt = () => [at("Clerical review from"), at("Autolink from")];
 const key = (name, k, times = 1) => { for (let i = 0; i < times; i++) { slider(name).focus(); press(k); } };
-const include = () => one(all((n) => n.tagName === "INPUT" && n.type === "checkbox", one(css("pr-thresholds"))));
+const include = () => one(all((n) => n.reviewKey === "threshold-include", one(css("pr-thresholds"))));
 const screenText = () => one(css("pr-thresholds")).textContent;
 const reopen = async () => {
   click(button("Close file"));

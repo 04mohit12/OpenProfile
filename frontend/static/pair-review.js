@@ -92,7 +92,8 @@
         saved: pair.decision,                     // the last save, in the file or in a downloaded copy
         from: pair.decision ? "file" : "", time: null,
         rule: null,                               // the bulk rule that decided it
-        bulk: false,                              // marked in the table together with others
+        bulk: null,                               // decided in bulk: true or false, null when that is not known
+        given: null,                              // the suggestion that was accepted, as it was then
         byScore: false,                           // decided by a bulk rule that uses the score
         fromReport: false                         // "Decided by" comes from a review report opened beside the file
       };
@@ -110,11 +111,11 @@
     function change(list, to, back) {
       if (!list.length) return list;
       history.push({ back, before: list.map((item) => ({ item, was: {
-        decision: item.decision, from: item.from, time: item.time, rule: item.rule, bulk: item.bulk,
+        decision: item.decision, from: item.from, time: item.time, rule: item.rule, bulk: item.bulk, given: item.given,
         byScore: item.byScore, fromReport: item.fromReport, noteOff: item.noteOff, noteBy: item.noteBy, joint: item.joint
       } })) });
       for (const item of list) {
-        Object.assign(item, { decision: null, from: "", time: null, rule: null, bulk: false, byScore: false, fromReport: false, noteOff: false, noteBy: "", joint: item.jointNow },
+        Object.assign(item, { decision: null, from: "", time: null, rule: null, bulk: null, given: null, byScore: false, fromReport: false, noteOff: false, noteBy: "", joint: item.jointNow },
           typeof to === "function" ? to(item) : to);
       }
       return list;
@@ -166,7 +167,7 @@
       decide(value, now) {
         const { list, item, at } = session.view();
         if (!item || (!value && !item.decision)) return null;
-        change([item], value ? { decision: value, from: "person", time: now } : {}, item);
+        change([item], value ? { decision: value, from: "person", time: now, bulk: false } : {}, item);
         chosen = (value && session.goToNext && list[at + 1]) || item;
         return item;
       },
@@ -175,17 +176,17 @@
       noteOf: (item) => (item.joint && item.decision === "no" && !item.noteOff ? rules.JOINT_NAMES.note : ""),
       setNote(item, on) { Object.assign(item, { noteOff: !on, noteBy: "person" }); },
       // Gives undecided pairs the decision their suggestion names. of(item) returns the suggestion.
-      // moveOn: go to the next pair, as after a decision on the Review tab.
-      accept(list, of, now, moveOn) {
+      // moveOn: go to the next pair, as after a decision on the Review tab. bulk: all suggestions of a group at once.
+      accept(list, of, now, moveOn, bulk = false) {
         const { list: shown, at } = session.view(), open = list.filter((item) => !item.decision);
         if (!open.length) return open;
-        change(open, (item) => ({ decision: of(item).decision, from: "suggestion", time: now }), moveOn ? open[0] : undefined);
+        change(open, (item) => { const given = of(item); return { decision: given.decision, from: "suggestion", time: now, bulk, given }; }, moveOn ? open[0] : undefined);
         if (moveOn) chosen = (session.goToNext && shown[at + 1]) || open[0];
         return open;
       },
       // Says who made decisions that are already in the file, and which of them lost the note for MDM, as a review
       // report has it. Changes no decision and is no step of Undo. A note set here by hand stays as it is.
-      // entryOf(item) returns {source: {from, byScore} or null, noteOff} or null. Returns how many pairs it used, and how many notes.
+      // entryOf(item) returns {source: {from, byScore, bulk} or null, noteOff} or null. Returns how many pairs it used, and how many notes.
       relabel(entryOf) {
         let used = 0, notes = 0;
         const mark = (item, marks) => {
@@ -201,7 +202,7 @@
       },
       unlabel() {
         const clear = (marks) => {
-          if (marks.fromReport) Object.assign(marks, { from: "file", byScore: false, fromReport: false });
+          if (marks.fromReport) Object.assign(marks, { from: "file", byScore: false, bulk: null, fromReport: false });
           if (marks.noteBy === "report") Object.assign(marks, { noteOff: false, noteBy: "" });
         };
         items.forEach(clear);
@@ -228,8 +229,9 @@
       },
 
       // Marks pairs chosen in the table. Pairs that already have this decision stay as they are.
-      mark(list, value, now) {
-        return change(list.filter((i) => i.decision !== value), { decision: value, from: "person", time: now, bulk: true });
+      // Two or more pairs at once are in bulk, also when only one of them changes.
+      mark(list, value, now, bulk = list.length > 1) {
+        return change(list.filter((i) => i.decision !== value), { decision: value, from: "person", time: now, bulk });
       },
       // The pairs a rule matches, whatever the filters show, and those of them it would mark.
       preview(rule) {
@@ -238,7 +240,7 @@
       },
       applyRule(rule, now) {
         const kept = { value: rule.value, conditions: rule.conditions.map((c) => ({ ...c })) };
-        const marked = change(session.preview(rule).open, { decision: rule.value, from: "rule", time: now, rule: kept, byScore: rules.usesScore(kept) });
+        const marked = change(session.preview(rule).open, { decision: rule.value, from: "rule", time: now, bulk: true, rule: kept, byScore: rules.usesScore(kept) });
         if (marked.length) used.push({ rule: kept, time: now });
         return marked;
       },
@@ -256,6 +258,11 @@
           if (item.decision !== item.saved) n.changed += 1;
         }
         return n;
+      },
+      // How the pairs were decided: one by one, in bulk, or not known, as for the decisions of the opened file.
+      ways() {
+        const decided = items.filter((i) => i.decision), of = (bulk) => decided.filter((i) => i.bulk === bulk).length;
+        return { hand: of(false), bulk: of(true), unknown: of(null) };
       },
       // What the opened file still lacks: pair number -> decision, as the writer takes it.
       toWrite() { return new Map(items.filter((i) => i.decision !== i.inFile).map((i) => [i.number, i.decision])); },
@@ -1258,7 +1265,7 @@
     function markSelected(items, value) {
       const undecided = items.filter((i) => !i.decision), decided = items.length - undecided.length, word = DECISION_WORD[value];
       const mark = (list) => {
-        const changed = session.mark(list, value, now()).length;
+        const changed = session.mark(list, value, now(), items.length > 1).length;
         selected.clear();
         if (changed) changedMany(`${plural(changed, "pair")} marked ${word}`);
         else { say(`Already marked ${word}`); draw(); }
@@ -1412,7 +1419,8 @@
               h("span", {}, rules.ruleText(rule, columnNames),
                 h("small", {}, `${plural(pairs, "pair")}, ${timeText(time)}${rules.usesScore(rule) ? ", uses the score" : ""}`)),
               badge(rule.value), button(`rule-undo:${i}`, "Undo rule", () => undoRule(rule)))))),
-          profileBox()));
+          profileBox()),
+        suggestions.ruleList());
     }
 
     // ---- client profile
@@ -1436,6 +1444,8 @@
       try {
         if (file.size > profiles.LIMITS.file) reason = "It is too large for a client profile.";
         else next = profiles.read(new TextDecoder("utf-8").decode(await file.arrayBuffer()));
+        const wrong = next && next.rules.off.find((id) => !options.suggest.canSwitch(id));
+        if (wrong) { next = null; reason = `It turns off ${wrong}, which this app does not have or cannot turn off.`; }
       } catch (error) {
         if (error && error.name === "PairProfileError") reason = error.message;
       }
@@ -1463,13 +1473,13 @@
     function profileDialog() {
       const name = h("input", { type: "text", maxlength: 80, value: profile.name, "aria-label": "Profile name", autocomplete: "off" });
       ask("Save client profile", [
-        h("p", {}, "The profile holds the column names of this file, what they hold, and the word lists of the rules. It holds no value of a pair and no decision."),
+        h("p", {}, "The profile holds the column names of this file, what they hold, the word lists of the rules, and the rules that are off. It holds no value of a pair and no decision."),
         h("label", { class: "pr-reviewer" }, "Profile name", name),
         h("p", {}, "It belongs to the client: keep it with the client's files.")
       ], [["Cancel"], ["Save", () => saveProfile(name.value), true]]);
     }
     function profileBox() {
-      const usual = profile.name === profiles.defaultProfile().name;
+      const usual = profile.name === profiles.defaultProfile().name && !profile.rules.off.length;
       return h("section", { class: "pr-rule-box pr-profile" }, h("h2", {}, "Client profile"),
         h("p", {}, "In use: ", h("strong", {}, profile.name), ". It says what the columns hold and which words the rules know. It stays until this page is reloaded; the browser does not store it."),
         h("div", { class: "pr-rule-actions" },
@@ -1493,12 +1503,13 @@
       reportBase: () => fileName.replace(/\.xls$/i, "").replace(/_reviewed$/i, ""), stamp: options.report.stamp,
       keep: (key, node) => { node.reviewKey = key; keyed.set(key, node); },
       say: (text) => say(text), accept, reportBox: () => reports.box(),
+      rulesOff: () => profile.rules.off, setRulesOff: (off) => { profile = { ...profile, rules: { off } }; }, ruleId: options.suggest.ruleId,
       suggestion: (item) => suggestions.of(item), levelWord: options.suggest.LEVEL_WORD, ruleText: (rule) => rules.ruleText(rule, columnNames)
     };
     const thresholds = options.thresholds.createScreen(kit), suggestions = options.suggest.createScreen(kit), reports = options.report.createScreen(kit);
 
-    function accept(list, moveOn) {
-      const accepted = session.accept(list, suggestions.of, now(), moveOn);
+    function accept(list, moveOn, bulk) {
+      const accepted = session.accept(list, suggestions.of, now(), moveOn, bulk);
       if (accepted.length) changedMany(accepted.length === 1 ? `Suggestion accepted for pair ${accepted[0].number}` : `${count(accepted.length)} suggestions accepted`);
     }
 

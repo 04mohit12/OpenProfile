@@ -84,7 +84,7 @@
   // ---------------------------------------------------------------- reading
 
   const copy = (value) => JSON.parse(JSON.stringify(value));
-  const defaultProfile = () => ({ name: "Default", fields: {}, words: copy(WORDS) });
+  const defaultProfile = () => ({ name: "Default", fields: {}, words: copy(WORDS), rules: { off: [] } });
 
   // For the person who opens the file: the text says what is wrong and where.
   const problem = (text) => Object.assign(new Error(text), { name: "PairProfileError" });
@@ -115,7 +115,8 @@
     "placeholderEmails.domains": [clean, /^[^@\s.]+(\.[^@\s.]+)+$/, "a domain such as EXAMPLE.COM"],
     "names.relations": [(text) => clean(text).replace(/\s/g, ""), /^\p{L}+(\/\p{L}+)+$/u, "letters with a slash, such as S/O"],
     "joint.relations": [(text) => clean(text).replace(/\s/g, ""), /^\p{L}+(\/\p{L}+)+$/u, "letters with a slash, such as W/O"],
-    "joint.joiners": [clean, /^([\p{L}\p{M}\p{N}]+|&)$/u, "one word, or &"]
+    "joint.joiners": [clean, /^([\p{L}\p{M}\p{N}]+|&)$/u, "one word, or &"],
+    "rules.off": [clean, /^[A-Z]{1,6} \d{1,3}$/, "the ID of a rule, such as SOP 8"]
   };
 
   function readList(list, where) {
@@ -166,6 +167,11 @@
   }
 
   // The profile in the text of a file. Throws PairProfileError; its message is for the user and holds no entry of the file.
+  // The rules that are turned off. pair-suggest.js knows which rules there are.
+  function readRules(given) {
+    known(given, ["off"], "rules");
+    return { off: has(given, "off") ? readList(given.off, "rules.off") : [] };
+  }
   function read(text) {
     let given;
     try {
@@ -175,16 +181,16 @@
     }
     if (!isObject(given) || given.format !== FORMAT) throw problem("It does not hold a client profile.");
     if (given.version !== VERSION) throw problem("It was saved by another version of this app.");
-    known(given, ["format", "version", "name", "fields", "words"], "The profile");
+    known(given, ["format", "version", "name", "fields", "words", "rules"], "The profile");
     const words = readWords(has(given, "words") ? given.words : {}, WORDS);
     const alone = words.names.numbered.find((word) => !words.names.tags.includes(word));
     if (alone !== undefined) throw problem("names.numbered: each word must be in names.tags too.");
-    return { name: readText(given.name, "name", LIMITS.text), fields: readFields(has(given, "fields") ? given.fields : {}), words };
+    return { name: readText(given.name, "name", LIMITS.text), fields: readFields(has(given, "fields") ? given.fields : {}), words, rules: readRules(has(given, "rules") ? given.rules : {}) };
   }
 
   // ---------------------------------------------------------------- saving and using
 
-  const write = (profile) => `${JSON.stringify({ format: FORMAT, version: VERSION, name: profile.name, fields: profile.fields, words: profile.words }, null, 2)}\n`;
+  const write = (profile) => `${JSON.stringify({ format: FORMAT, version: VERSION, name: profile.name, fields: profile.fields, words: profile.words, rules: profile.rules }, null, 2)}\n`;
   const fileName = (name) => `${name.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "client"}.pair-profile.json`;
 
   // The columns of a file: the type the profile gives, or else the type their name suggests.

@@ -3,9 +3,9 @@
 (function (root) {
   "use strict";
 
-  const HEADERS = ["Pair number", "Score", "Suggestion", "Confidence", "Reasons", "Final decision", "Decided by", "Rule", "Reviewer", "Time", "Note"];
+  const HEADERS = ["Pair number", "Score", "Suggestion", "Confidence", "Reasons", "Final decision", "Decided by", "Rule", "Reviewer", "Time", "Note", "Suggestion rule", "How decided"];
   const CANDIDATE_HEADERS = ["Pair number", "memrecno 1", "memrecno 2", "Note"];
-  const WORD = { yes: "Yes", no: "No", maybe: "Maybe" }, NOT_KNOWN = "Not known";
+  const WORD = { yes: "Yes", no: "No", maybe: "Maybe" }, NOT_KNOWN = "Not known", BY_HAND = "By hand", IN_BULK = "In bulk";
   // "Decided by" in a report -> what a pair is marked with.
   const SOURCES = {
     "Person": { from: "person", byScore: false },
@@ -27,13 +27,14 @@
   }
 
   const header = (names) => names.map((value) => ({ value, style: "header" }));
-  // tools: {suggestion(item), levelWord, ruleText(rule), noteOf(item)}
+  // tools: {suggestion(item), levelWord, ruleText(rule), noteOf(item), ruleId(rule)}
   function rows(items, tools, reviewer) {
     return [header(HEADERS), ...items.map((item) => {
       const s = tools.suggestion(item), here = Boolean(item.decision) && item.from !== "file" && !item.fromReport;
       return [item.pair.number, item.score === null ? "" : item.score, WORD[s.decision], tools.levelWord[s.confidence], s.reasons.join("; "),
         WORD[item.decision] || "Undecided", sourceOf(item), item.from !== "rule" ? "" : item.rule ? tools.ruleText(item.rule) : NOT_KNOWN,
-        here ? reviewer : "", !item.decision ? "" : item.time ? stamp(item.time) : NOT_KNOWN, tools.noteOf(item)];
+        here ? reviewer : "", !item.decision ? "" : item.time ? stamp(item.time) : NOT_KNOWN, tools.noteOf(item),
+        tools.ruleId(s.rule), !item.decision ? "" : item.bulk === null ? NOT_KNOWN : item.bulk ? IN_BULK : BY_HAND];
     })];
   }
 
@@ -43,7 +44,7 @@
     return [header(CANDIDATE_HEADERS), ...candidates(items).map(({ pair }) => [pair.number, ...pair.members.map((m) => (m.memrecno == null ? "" : m.memrecno)), note])];
   }
 
-  // ---- reading a report. Used are "Pair number" and "Decided by", and for a removed note
+  // ---- reading a report. Used are "Pair number", "Decided by" and "How decided", and for a removed note
   // "Reasons", "Final decision" and "Note". A decision or a text is never taken from it.
 
   function csvRows(text, separator) {
@@ -119,20 +120,22 @@
   }
 
   const same = (a, b) => String(a === undefined ? "" : a).trim().toLowerCase() === b.toLowerCase();
-  // Returns Map(pair number -> {by: the text of "Decided by", reasons}), or null when the table is not a review report.
+  // Returns Map(pair number -> {by: the text of "Decided by", bulk, reasons}), or null when the table is not a review report.
   // reasons: only for a No with an empty "Note"; a joint name among them lost its note.
   function entriesOf(table) {
     const top = table.findIndex((row) => row.some((c) => same(c, HEADERS[0])) && row.some((c) => same(c, HEADERS[6])));
     if (top < 0) return null;
-    const [number, reasons, final, by, note] = [0, 4, 5, 6, 10].map((n) => table[top].findIndex((c) => same(c, HEADERS[n])));
+    const [number, reasons, final, by, note, how] = [0, 4, 5, 6, 10, 12].map((n) => table[top].findIndex((c) => same(c, HEADERS[n])));
     const cell = (row, at) => String(row[at] === undefined ? "" : row[at]).trim();
     const entries = new Map();
     for (const row of table.slice(top + 1)) {
       const pair = cell(row, number), label = cell(row, by), before = entries.get(pair);
       if (!pair || !label) continue;              // an undecided pair has no "Decided by"
       const without = [reasons, final, note].every((at) => at >= 0) && same(cell(row, final), WORD.no) && !cell(row, note) ? cell(row, reasons) : "";
+      // An older report has no "How decided". Of its labels only a bulk rule says it.
+      const way = cell(row, how), source = sourceNamed(label), bulk = how < 0 ? (source && source.from === "rule") || null : same(way, IN_BULK) ? true : same(way, BY_HAND) ? false : null;
       // A pair listed twice with two answers has no known origin, and keeps its note.
-      entries.set(pair, { by: before && !same(before.by, label) ? "?" : label, reasons: before && !before.reasons ? "" : without });
+      entries.set(pair, { by: before && !same(before.by, label) ? "?" : label, bulk: before && before.bulk !== bulk ? null : bulk, reasons: before && !before.reasons ? "" : without });
     }
     return entries;
   }
@@ -163,9 +166,9 @@
     reset();
 
     function exportAs(type) {
-      const tools = { suggestion: kit.suggestion, levelWord: kit.levelWord, ruleText: kit.ruleText, noteOf: kit.session().noteOf };
+      const tools = { suggestion: kit.suggestion, levelWord: kit.levelWord, ruleText: kit.ruleText, noteOf: kit.session().noteOf, ruleId: kit.ruleId };
       kit.saveReport(`${kit.reportBase()}_review_report.${type}`,
-        [{ name: "Review report", rows: rows(kit.session().items, tools, reviewer.trim()), widths: [12, 10, 12, 12, 60, 15, 22, 40, 16, 18, 36], freezeRows: 1 }]);
+        [{ name: "Review report", rows: rows(kit.session().items, tools, reviewer.trim()), widths: [12, 10, 12, 12, 60, 15, 22, 40, 16, 18, 36, 16, 14], freezeRows: 1 }]);
     }
     function dialog() {
       kit.ask("Review report", [
@@ -205,9 +208,9 @@
       else {
         session.unlabel();
         const marked = session.relabel((item) => {
-          const entry = entries.get(item.number);
+          const entry = entries.get(item.number), source = entry && sourceNamed(entry.by);
           // The report itself must call the pair a joint name. Else it never had a note to remove.
-          return entry ? { source: sourceNamed(entry.by), noteOff: entry.reasons.includes(kit.rules.JOINT_NAMES.note) } : null;
+          return entry ? { source: source && { ...source, bulk: entry.bulk }, noteOff: entry.reasons.includes(kit.rules.JOINT_NAMES.note) } : null;
         });
         used = marked.used;
         const rest = entries.size - used;
@@ -225,8 +228,10 @@
       kit.draw();
     }
 
+    const howText = ({ hand, bulk, unknown }) => `Decided by hand: ${count(hand)}. In bulk: ${count(bulk)}. Not known: ${count(unknown)}.`;
     const box = () => h("section", { class: "pr-rule-box" }, h("h2", {}, "Review report"),
-      h("p", {}, "Pair numbers, suggestions, decisions and who decided, as a separate file. The .xls never gets extra columns."),
+      h("p", {}, "Pair numbers, suggestions, decisions, who decided, and whether by hand or in bulk, as a separate file. The .xls never gets extra columns."),
+      h("p", { class: "pr-how" }, howText(kit.session().ways())),
       h("div", { class: "pr-rule-actions" }, button("report-export", "Review report", dialog),
         button("joint-export", "False positive candidates", candidatesDialog, { disabled: !candidates(kit.session().items).length })),
       h("p", {}, "Opened a file that was reviewed before? Open its review report beside it, to see who decided what and which notes for MDM were removed. It changes no decision. Use the report of this file: the app cannot tell when it belongs to another one."),

@@ -111,21 +111,22 @@
     let state, facts, chart, parts, dragging, watcher = null;
 
     // In memory only, and gone with the file.
-    const reset = () => { state = { own: false, clerical: 0, autolink: 0, include: false, rule: { ...RULE } }; dragging = null; };
+    const reset = () => { state = { own: false, clerical: 0, autolink: 0, include: false, noBulk: false, rule: { ...RULE } }; dragging = null; };
     reset();
 
     function collect() {
       const session = kit.session(), scoreCounts = session.scoreCounts;
       const byScoreRule = (item) => Boolean(item.decision) && item.byScore;
       const scoreRuled = session.items.filter(byScoreRule).length;
-      const used = session.items.filter((item) => item.decision && (state.include || !byScoreRule(item)));
+      const usable = session.items.filter((item) => item.decision && (state.include || !byScoreRule(item))), bulk = usable.filter((item) => item.bulk).length;
+      const used = usable.filter((item) => !state.noBulk || !item.bulk), way = (value) => used.filter((item) => item.bulk === value).length;
       const kept = new Set(used);
       const pairs = session.items.map((item) => ({ score: item.score, decision: kept.has(item) ? item.decision : null }));
       const counts = scoreCounts && scoreCounts.scores.length ? scoreCounts.scores : null;
       const from = (source) => used.filter((item) => item.from === source).length;
       const list = bars(pairs, counts), suggested = suggestLines(pairs, counts, state.rule);
       facts = {
-        pairs, counts, scoreRuled, suggested, bars: list, used: used.length,
+        pairs, counts, scoreRuled, suggested, bars: list, used: used.length, bulk, ways: { hand: way(false), bulk: way(true), unknown: way(null) },
         file: from("file"), person: from("person"), suggestion: from("suggestion"), rule: from("rule"),
         undecided: session.items.filter((item) => !item.decision).length,
         withoutScore: used.filter((item) => item.score === null).length,
@@ -206,6 +207,10 @@
               facts.withoutScore > 0 && ` ${plural(facts.withoutScore, "reviewed pair")} without a score cannot be used.`),
             h("label", { class: "pr-check" }, h("input", { type: "checkbox", key: "threshold-include", checked: state.include && scoreRuled > 0, disabled: !scoreRuled,
               on: { change: (event) => { state.include = event.target.checked; kit.draw(); } } }), h("span", {}, includeText)),
+            h("p", {}, `How they were decided: ${count(facts.ways.hand)} by hand, ${count(facts.ways.bulk)} in bulk, ${count(facts.ways.unknown)} not known.`),
+            h("label", { class: "pr-check" }, h("input", { type: "checkbox", key: "threshold-bulk", checked: state.noBulk && facts.bulk > 0, disabled: !facts.bulk,
+              on: { change: (event) => { state.noBulk = event.target.checked; kit.draw(); } } }),
+              h("span", {}, facts.bulk ? `Leave out ${plural(facts.bulk, "pair")} decided in bulk` : "No pairs used here were decided in bulk")),
             facts.file > 0 && h("p", {}, `The .xls does not say who made the ${plural(facts.file, "decision")} already in it, so a score rule among them cannot be left out. Open the review report of this file on the Suggestions tab, if there is one.`)),
           box("Suggested lines",
             h("p", { class: "pr-suggested" }, suggestionText("Autolink", suggested.autolink, "yes")),
@@ -431,6 +436,9 @@
         ["By a person", facts.person],
         ["From accepted suggestions", facts.suggestion],
         ["By bulk rules", facts.rule],
+        ["Decided by hand", facts.ways.hand],
+        ["Decided in bulk", facts.bulk ? `${plural(facts.bulk, "pair")}, ${state.noBulk ? "left out" : "included"}` : "None"],
+        ["Hand or bulk not known", facts.ways.unknown],
         ["Undecided pairs, left out", facts.undecided],
         ["Decided by rules that use the score", facts.scoreRuled ? `${plural(facts.scoreRuled, "pair")}, ${state.include ? "included" : "left out"}` : "None"],
         ...(facts.withoutScore ? [["Reviewed pairs without a score, not used", facts.withoutScore]] : []),

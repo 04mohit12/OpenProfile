@@ -9,6 +9,8 @@
   const IDS_WORD = { aadhaar: "Aadhaar numbers", passport: "passports", licence: "driving licences", voter: "voter IDs" };
   const SHOWN = 6, SHOW_MORE = 25;                // pairs listed per confidence
 
+  const types = typeof module !== "undefined" && module.exports ? require("./pair-fields.js") : root.OpenProfilePairFields;
+
   // ---- the evidence of a pair
 
   // One word for all columns of a role: a match in any of them counts, then a conflict in any.
@@ -71,7 +73,7 @@
     };
   }
 
-  // ---- the rules of section 5. The first one that applies decides.
+  // ---- the rules of section 5. The first one that applies decides, and nothing else reads their numbers.
   // Reasons are fixed words: they never hold a value of the file. The first one names the SOP rule.
 
   const SOP = {
@@ -94,93 +96,165 @@
     mixed: "Not in the SOP, so Maybe: strong evidence disagrees"
   };
 
-  function suggest(rules, fields, pair, results) {
-    const { ids, phone, email, dob, gender, name, joint, city, region, line, postal } = evidenceOf(rules, fields, pair, results);
-    const { pan, passport, aadhaar } = ids, sameIds = ID_ROLES.filter((role) => ids[role] === "match");
+  // ---- what a rule needs from a file: one of its lists, and of that list everything.
+  // A column about a relative does not count. A column with IDs of any kind counts for each ID.
+
+  const ANY_ID = [...ID_ROLES, "kyc"], CONTACT = ["phone", "email"];
+  const NEEDS = {
+    name: ["name", (of) => of.name],
+    pan: ["PAN", (of) => of.role("pan", "kyc")],
+    passport: ["passport", (of) => of.role("passport", "kyc")],
+    strong: ["PAN or passport", (of) => of.role("pan", "passport", "kyc")],
+    id: ["ID", (of) => of.role(...ANY_ID)],
+    dob: ["birth date", (of) => of.role("dob")],
+    gender: ["gender", (of) => of.role("gender")],
+    contact: ["mobile or email", (of) => of.role(...CONTACT)],
+    place: ["postal code or city", (of) => of.role("postal") || of.type("city")],
+    contactOrPlace: ["mobile, email, postal code or city", (of) => of.role(...CONTACT, "postal") || of.type("city")],
+    address: ["address, postal code, or city and state", (of) => of.role("postal", "address") || (of.type("city") && of.type("state"))],
+    evidence: ["ID, birth date, mobile or email", (of) => of.role(...ANY_ID, "dob", ...CONTACT)]
+  };
+  // Why a rule cannot apply to a file with these columns, or "" when it can.
+  function missingFor(rule, fields) {
+    const used = fields.filter((f) => !f.relative && f.type !== "unused").map(({ type }) => ({ type, ...types.FIELD_TYPES[type] }));
+    const of = { name: used.some((f) => f.role === "name" && f.part === 0), role: (...roles) => used.some((f) => roles.includes(f.role)), type: (type) => used.some((f) => f.type === type) };
+    const missing = rule.needs.map((list) => list.filter((need) => !NEEDS[need][1](of))).sort((a, b) => a.length - b.length)[0];
+    return missing.length ? `this file has no ${missing.map((need) => `${NEEDS[need][0]} column`).join(" and no ")}` : "";
+  }
+
+  // ---- the facts of a pair, as the rules use them
+
+  function factsOf(rules, fields, pair, results) {
+    const found = evidenceOf(rules, fields, pair, results);
+    const { ids, phone, email, dob, name, city, region, line, postal } = found, sameIds = ID_ROLES.filter((role) => ids[role] === "match");
     const id = sameIds.length ? rules.ID_WORD[sameIds[0]] : "";
     const otherIds = ID_ROLES.filter((role) => role !== "pan" && ids[role] === "conflict");     // different PANs are rule 2
-    const differ = otherIds.map((role) => `different valid ${IDS_WORD[role]}`);
-    // A person has one Aadhaar for life. The others can be issued again, so another same ID outweighs them.
-    const idsDiffer = aadhaar === "conflict" || (otherIds.length > 0 && !id);
-    const contact = phone === "match" ? "mobile" : email === "match" ? "email" : "";
-    const sameDob = dob === "match";
-    // A different postal code is another locality, even in the same city.
-    const place = postal === "match" ? "postal code" : city === "match" && postal !== "differs" ? "city" : "";
-    // The address, for the definite match: the same postal code, the same city and state, or the same address line.
     const elsewhere = [postal, city, region].includes("differs");
-    const address = postal === "match" ? "postal code" : city === "match" && region === "match" ? "city and state"
-      : !elsewhere && (line === "match" || (line === "similar" && city === "match")) ? "address" : "";
-    const say = (rule, decision, confidence, ...reasons) => ({ rule, decision, confidence, reasons: reasons.filter(Boolean) });
-    const names = name.sure === "same" ? "same name" : name.sure === "variant" ? "listed variant of the name"
-      : name.compatible ? `name compatible (${name.compatible})` : name.weak === "spelling" ? "the first name is only similar" : name.weak === "initial" ? "the first name is only an initial"
-        : "the full names are not the same";
-    const noFit = name.missing ? "a name is missing" : "the names do not match well enough";
-    const same = sameIds.map((role) => `same ${rules.ID_WORD[role]}`);
-    const contacts = [phone === "match" && "same mobile", email === "match" && "same email"];
-    const reissued = otherIds.length > 0 && `the ${otherIds.map((role) => IDS_WORD[role]).join(" and ")} differ, but they can be issued again with a new number`;
+    return {
+      ...found, id, otherIds, note: rules.JOINT_NAMES.note,
+      differ: otherIds.map((role) => `different valid ${IDS_WORD[role]}`),
+      // A person has one Aadhaar for life. The others can be issued again, so another same ID outweighs them.
+      idsDiffer: ids.aadhaar === "conflict" || (otherIds.length > 0 && !id),
+      contact: phone === "match" ? "mobile" : email === "match" ? "email" : "",
+      sameDob: dob === "match",
+      // A different postal code is another locality, even in the same city.
+      place: postal === "match" ? "postal code" : city === "match" && postal !== "differs" ? "city" : "",
+      // The address, for the definite match: the same postal code, the same city and state, or the same address line.
+      address: postal === "match" ? "postal code" : city === "match" && region === "match" ? "city and state"
+        : !elsewhere && (line === "match" || (line === "similar" && city === "match")) ? "address" : "",
+      names: name.sure === "same" ? "same name" : name.sure === "variant" ? "listed variant of the name"
+        : name.compatible ? `name compatible (${name.compatible})` : name.weak === "spelling" ? "the first name is only similar" : name.weak === "initial" ? "the first name is only an initial"
+          : "the full names are not the same",
+      noFit: name.missing ? "a name is missing" : "the names do not match well enough",
+      same: sameIds.map((role) => `same ${rules.ID_WORD[role]}`),
+      contacts: [phone === "match" && "same mobile", email === "match" && "same email"],
+      reissued: otherIds.length > 0 && `the ${otherIds.map((role) => IDS_WORD[role]).join(" and ")} differ, but they can be issued again with a new number`
+    };
+  }
 
-    if (name.huf) {
-      return say(1, "no", pan === "conflict" ? "high" : "medium", SOP.huf, "a family account, not the person", pan === "conflict" && "different PANs");
-    }
+  // ---- the rules, in their order. run gives the suggestion, or nothing when the rule does not apply.
+
+  const say = (decision, confidence, ...reasons) => ({ decision, confidence, reasons: reasons.filter(Boolean) });
+  const RULES = [
+    { number: 1, result: "no", text: "HUF stands in the name on one side only: a family account, not the person.", needs: [["name"]],
+      run: ({ name, ids }) => name.huf && say("no", ids.pan === "conflict" ? "high" : "medium", SOP.huf, "a family account, not the person", ids.pan === "conflict" && "different PANs") },
     // MDM matched one person with a couple. It has number 16, but comes before rule 2: no matching ID outweighs it.
-    if (joint) {
-      // A joint record often carries the PAN of its primary holder, so the same PAN does not make them one person.
-      const although = id || contact || (sameDob ? "birth date" : "");
-      return say(16, "no", "high", SOP.joint, "one name may hold a second person",
-        pan === "match" ? "same PAN - likely the primary holder's" : although && `although the ${although} is the same`, gender === "conflict" && "different gender",
-        pan === "conflict" && "different valid PANs", dob === "conflict" && "different birth dates", ...differ, rules.JOINT_NAMES.note);
-    }
-    if (pan === "conflict") {
-      const agree = !name.fits ? "" : aadhaar === "match" ? "name and Aadhaar" : sameDob && contact ? `name, birth date and ${contact}` : "";
-      return say(2, "no", agree ? "low" : "high", SOP.id, "different valid PANs", agree && `although the ${agree} agree`,
-        dob === "conflict" && "different birth dates", name.firstDiffers && "different first names");
-    }
-    if (dob === "conflict") {
-      if (id) return say(3, "maybe", "low", SOP.mixed, `same ${id}, but different birth dates`);
-      const agree = name.fits && contact;
-      return say(4, "no", agree ? "medium" : "high", SOP.dob, "different birth dates, both real", agree && `although the ${contact} is the same`,
-        name.firstDiffers && "different first names");
-    }
-    if (name.firstDiffers) {
-      if (id) return say(5, "maybe", "low", SOP.mixed, `same ${id}, but different first names`);
-      // The same real birth date and the same mobile or email, both: too much for No. Different valid IDs still give No.
-      if (sameDob && contact && !otherIds.length) {
-        return say(5, "maybe", "low", SOP.mixed, `same birth date${phone === "match" && email === "match" ? ", mobile and email" : ` and ${contact}`}, but different first names`, gender === "conflict" && "different gender");
-      }
-      const more = gender === "conflict" || otherIds.length;
-      return say(6, "no", more ? "high" : "medium", SOP.first, contact && `same ${contact}: likely one family`,
-        gender === "conflict" && "different gender", ...differ);
-    }
-    if (passport === "conflict" && !id && !sameDob) return say(7, "no", "medium", SOP.id, "different valid passports");
-    if (name.fits && gender === "conflict" && (id || contact || sameDob)) {
-      return say(8, "maybe", "low", SOP.mixed, `same ${id || contact || "birth date"}, but different gender`);
-    }
+    { number: 16, result: "no", text: "One name may hold a second person: a joint or spouse name.", needs: [["name"]],
+      run({ joint, ids, id, contact, sameDob, gender, dob, differ, note }) {
+        if (!joint) return null;
+        // A joint record often carries the PAN of its primary holder, so the same PAN does not make them one person.
+        const although = id || contact || (sameDob ? "birth date" : "");
+        return say("no", "high", SOP.joint, "one name may hold a second person",
+          ids.pan === "match" ? "same PAN - likely the primary holder's" : although && `although the ${although} is the same`, gender === "conflict" && "different gender",
+          ids.pan === "conflict" && "different valid PANs", dob === "conflict" && "different birth dates", ...differ, note);
+      } },
+    { number: 2, result: "no", text: "Different valid PANs.", needs: [["pan"]],
+      run({ ids, name, sameDob, contact, dob }) {
+        if (ids.pan !== "conflict") return null;
+        const agree = !name.fits ? "" : ids.aadhaar === "match" ? "name and Aadhaar" : sameDob && contact ? `name, birth date and ${contact}` : "";
+        return say("no", agree ? "low" : "high", SOP.id, "different valid PANs", agree && `although the ${agree} agree`,
+          dob === "conflict" && "different birth dates", name.firstDiffers && "different first names");
+      } },
+    { number: 3, result: "maybe", text: "Different real birth dates, but the same ID.", needs: [["dob", "id"]],
+      run: ({ dob, id }) => dob === "conflict" && id && say("maybe", "low", SOP.mixed, `same ${id}, but different birth dates`) },
+    { number: 4, result: "no", text: "Different real birth dates.", needs: [["dob"]],
+      run({ dob, id, name, contact }) {
+        if (dob !== "conflict" || id) return null;
+        const agree = name.fits && contact;
+        return say("no", agree ? "medium" : "high", SOP.dob, "different birth dates, both real", agree && `although the ${contact} is the same`,
+          name.firstDiffers && "different first names");
+      } },
+    { number: 5, result: "maybe", text: "Different first names, but the same ID, or the same birth date and the same mobile or email.", needs: [["name", "id"], ["name", "dob", "contact"]],
+      run({ name, id, sameDob, contact, otherIds, phone, email, gender }) {
+        if (!name.firstDiffers) return null;
+        if (id) return say("maybe", "low", SOP.mixed, `same ${id}, but different first names`);
+        // The same real birth date and the same mobile or email, both: too much for No. Different valid IDs still give No.
+        return sameDob && contact && !otherIds.length && say("maybe", "low", SOP.mixed,
+          `same birth date${phone === "match" && email === "match" ? ", mobile and email" : ` and ${contact}`}, but different first names`, gender === "conflict" && "different gender");
+      } },
+    { number: 6, result: "no", text: "Different first names. The same mobile or email is then likely one family.", needs: [["name"]],
+      run: ({ name, id, gender, otherIds, contact, differ }) => name.firstDiffers && !id && say("no", gender === "conflict" || otherIds.length ? "high" : "medium", SOP.first,
+        contact && `same ${contact}: likely one family`, gender === "conflict" && "different gender", ...differ) },
+    { number: 7, result: "no", text: "Different valid passports, without another same ID or the same birth date.", needs: [["passport"]],
+      run: ({ ids, id, sameDob }) => ids.passport === "conflict" && !id && !sameDob && say("no", "medium", SOP.id, "different valid passports") },
+    { number: 8, result: "maybe", text: "The names match and an ID, mobile, email or birth date is the same, but the gender differs.", needs: [["name", "gender", "evidence"]],
+      run: ({ name, gender, id, contact, sameDob }) => name.fits && gender === "conflict" && (id || contact || sameDob)
+        && say("maybe", "low", SOP.mixed, `same ${id || contact || "birth date"}, but different gender`) },
     // The definite match. It has number 15, but comes before rule 9. An address alone never gets here.
-    if ((name.sure || name.compatible) && (id || sameDob || contact) && address && !idsDiffer) {
-      return say(15, "yes", "high", SOP.yesAddress, ...same, ...contacts, sameDob && "same birth date", `same ${address}`, names,
-        address !== "postal code" && postal === "differs" && "different postal codes", reissued);
+    { number: 15, result: "yes", text: "Same, variant or compatible name, the same address, and the same ID, birth date, mobile or email.", needs: [["name", "evidence", "address"]],
+      run: ({ name, id, sameDob, contact, address, idsDiffer, same, contacts, names, postal, reissued }) => (name.sure || name.compatible) && (id || sameDob || contact) && address && !idsDiffer
+        && say("yes", "high", SOP.yesAddress, ...same, ...contacts, sameDob && "same birth date", `same ${address}`, names,
+          address !== "postal code" && postal === "differs" && "different postal codes", reissued) },
+    { number: 9, result: "yes", text: "Same PAN or passport, and the names match.", needs: [["name", "strong"]],
+      run: ({ ids, name, idsDiffer, same, contacts, sameDob, names, reissued }) => (ids.pan === "match" || ids.passport === "match") && name.fits && !idsDiffer
+        && say("yes", "high", SOP.yesId, ...same, ...contacts, sameDob && "same birth date", names, reissued) },
+    { number: 10, result: "maybe", text: "Same ID, but a name is missing or the names do not match well enough.", needs: [["id"]],
+      run: ({ id, name, noFit }) => id && !name.fits && say("maybe", "low", SOP.mixed, `same ${id}, but ${noFit}`) },
+    { number: 11, result: "yes", text: "Same or variant name, and the same real birth date.", needs: [["name", "dob"]],
+      run: ({ name, sameDob, idsDiffer, contact, id, same, contacts, names }) => name.sure && sameDob && !idsDiffer
+        && say("yes", contact || id ? "high" : "medium", SOP.yesDob, "same birth date", ...same, ...contacts, names) },
+    { number: 12, result: "yes", text: "Same or variant name, the same mobile or email, and the same city or postal code.", needs: [["name", "contact", "place"]],
+      run: ({ name, contact, place, idsDiffer, same, contacts, names }) => name.sure && contact && place && !idsDiffer
+        && say("yes", "medium", SOP.yesMobile, ...same, ...contacts, `same ${place}`, names) },
+    { number: 13, result: "yes", text: "Compatible name, the same real birth date, and the same mobile, email, city or postal code.", needs: [["name", "dob", "contactOrPlace"]],
+      run: ({ name, sameDob, contact, place, idsDiffer, same, contacts, names }) => !name.sure && name.compatible && sameDob && (contact || place) && !idsDiffer
+        && say("yes", "medium", SOP.yesCompatible, names, "same birth date", ...same, ...contacts, place && `same ${place}`) },
+    { number: 14, result: "maybe", text: "Everything else: a partial match, or nothing to compare.", needs: [[]], always: true,
+      run({ name, id, sameDob, contact, contacts, idsDiffer, address, place, postal, city, gender, differ, same, names, noFit }) {
+        const compatible = !name.sure && name.compatible, matched = id || (sameDob ? "birth date" : contact), mixed = name.fits && idsDiffer && matched;
+        const sop = mixed ? SOP.mixed : id && !address ? SOP.otherId : compatible && sameDob ? SOP.dobOnly : compatible && contact ? SOP.noDob : !name.fits || !contact || sameDob ? SOP.partial : name.weak ? SOP.fuzzy
+          : !name.sure ? SOP.partial : SOP.noPlace;
+        return say("maybe", name.fits && !name.weak && !idsDiffer ? "medium" : "low", sop,
+          mixed && `same ${matched}, but ${differ.join(" and ")}`, ...(mixed ? [] : same),
+          ...(id && !contact ? [names] : !contact ? ["no PAN, passport, mobile or email matches", name.fits ? names : noFit] : name.fits ? [...contacts, names] : [`same ${contact}, but ${noFit}`]),
+          sameDob && !mixed && "same birth date", contact && !place && (postal === "differs" ? "different postal codes" : city === "differs" && "different cities"),
+          gender === "conflict" && "different gender", ...(mixed ? [] : differ));
+      } }
+  ];
+  const ruleId = (rule) => (typeof rule === "number" ? `SOP ${rule}` : rule);
+  for (const rule of RULES) rule.id = ruleId(rule.number);
+  const ruleNamed = (id) => RULES.find((rule) => rule.id === id);
+  const ruleText = (id) => (ruleNamed(id) || { text: "" }).text;
+  const canSwitch = (id) => Boolean(ruleNamed(id)) && !ruleNamed(id).always;
+
+  // off: the IDs of the rules that are turned off. Such a rule is skipped, and the next one that applies decides.
+  // But when it said No or Maybe, its evidence is still there: a rule that is off never makes a pair Yes.
+  function suggest(rules, fields, pair, results, off = []) {
+    const facts = factsOf(rules, fields, pair, results);
+    let held = null;
+    for (const rule of RULES) {
+      const found = rule.run(facts);
+      if (!found) continue;
+      if (!rule.always && off.includes(rule.id)) {
+        if (found.decision !== "yes") held = held || rule;
+        continue;
+      }
+      if (held && found.decision === "yes") {
+        return { rule: 14, ...say("maybe", "low", `Not in the SOP, so Maybe: rule ${held.id} is off, and a rule that is off never makes a pair Yes`, ...found.reasons.slice(1)) };
+      }
+      return { rule: rule.number, ...found };
     }
-    if ((pan === "match" || passport === "match") && name.fits && !idsDiffer) {
-      return say(9, "yes", "high", SOP.yesId, ...same, ...contacts, sameDob && "same birth date", names, reissued);
-    }
-    if (id && !name.fits) return say(10, "maybe", "low", SOP.mixed, `same ${id}, but ${noFit}`);
-    if (name.sure && sameDob && !idsDiffer) return say(11, "yes", contact || id ? "high" : "medium", SOP.yesDob, "same birth date", ...same, ...contacts, names);
-    if (name.sure && contact && place && !idsDiffer) {
-      return say(12, "yes", "medium", SOP.yesMobile, ...same, ...contacts, `same ${place}`, names);
-    }
-    const compatible = !name.sure && name.compatible;
-    if (compatible && sameDob && (contact || place) && !idsDiffer) {
-      return say(13, "yes", "medium", SOP.yesCompatible, names, "same birth date", ...same, ...contacts, place && `same ${place}`);
-    }
-    const matched = id || (sameDob ? "birth date" : contact);
-    const mixed = name.fits && idsDiffer && matched;
-    const sop = mixed ? SOP.mixed : id && !address ? SOP.otherId : compatible && sameDob ? SOP.dobOnly : compatible && contact ? SOP.noDob : !name.fits || !contact || sameDob ? SOP.partial : name.weak ? SOP.fuzzy
-      : !name.sure ? SOP.partial : SOP.noPlace;
-    return say(14, "maybe", name.fits && !name.weak && !idsDiffer ? "medium" : "low", sop,
-      mixed && `same ${matched}, but ${differ.join(" and ")}`, ...(mixed ? [] : same),
-      ...(id && !contact ? [names] : !contact ? ["no PAN, passport, mobile or email matches", name.fits ? names : noFit] : name.fits ? [...contacts, names] : [`same ${contact}, but ${noFit}`]),
-      sameDob && !mixed && "same birth date", contact && !place && (postal === "differs" ? "different postal codes" : city === "differs" && "different cities"),
-      gender === "conflict" && "different gender", ...(mixed ? [] : differ));
+    return null;                                  // never: the last rule always applies
   }
 
   // list: [{suggested, confidence, decision}]. Counts only.
@@ -213,11 +287,14 @@
     function restart() { from = "high"; kind = "all"; shown = {}; }
     reset();
 
+    // An accepted suggestion stays as it was given: rules that change later do not touch a decided pair.
     function of(item) {
-      if (!known.has(item)) known.set(item, suggest(kit.rules, kit.session().fields, item.pair, item.results));
+      if (item.from === "suggestion" && item.given) return item.given;
+      if (!known.has(item)) known.set(item, suggest(kit.rules, kit.session().fields, item.pair, item.results, kit.rulesOff()));
       return known.get(item);
     }
     const reasons = (s) => s.reasons.join("; ");
+    const ruleTag = (s) => h("span", { class: "pr-suggestion-rule", title: ruleText(ruleId(s.rule)) }, ruleId(s.rule));
     // One click accepts one pair: a double click, or a key held down, must not take the next one too.
     const acceptButton = (key, item, label, moveOn) => button(key, "Accept", undefined, { "aria-label": label, on: {
       click: (event) => { if (!(event.detail > 1)) kit.accept([item], moveOn); },
@@ -235,7 +312,7 @@
       kit.ask(`Accept ${plural(items.length, "suggestion")}?`, [
         h("p", { class: "pr-legend" }, KINDS.map((value) => badge(value, `${WORD[value]} ${count(n(value))}`))),
         h("p", {}, "They are marked as accepted suggestions in the review report. Pairs that already have a decision are not changed. Undo takes them all back.")
-      ], [["Cancel"], ["Accept", () => { restart(); kit.accept(items); }, true]]);
+      ], [["Cancel"], ["Accept", () => { restart(); kit.accept(items, false, true); }, true]]);
     }
 
     function group(level, list) {
@@ -246,7 +323,7 @@
           const s = of(item);
           return h("li", { class: "pr-suggestion-row" },
             h("span", { class: "pr-suggestion-pair" }, "Pair ", kit.openPair(item, "suggestion"), h("small", {}, `Score ${kit.scoreText(item.score)}`)),
-            badge(s.decision), h("span", { class: "pr-suggestion-why" }, reasons(s)),
+            badge(s.decision), ruleTag(s), h("span", { class: "pr-suggestion-why" }, reasons(s)),
             acceptButton(`accept:${level}:${i}`, item, `Accept suggestion for pair ${item.number}`, false));
         })),
         rest > 0 && h("p", {}, `and ${count(rest)} more. `, button(`suggest-more:${level}`, `Show ${Math.min(rest, SHOW_MORE)} more`,
@@ -273,12 +350,30 @@
     function stripOf(item) {
       if (!strip) return null;
       const s = of(item);
-      return h("div", { class: "pr-suggestion" }, h("span", {}, "Suggestion"), badge(s.decision), h("b", {}, `${LEVEL_WORD[s.confidence]} confidence`),
+      return h("div", { class: "pr-suggestion" }, h("span", {}, "Suggestion"), badge(s.decision), h("b", {}, `${LEVEL_WORD[s.confidence]} confidence`), ruleTag(s),
         h("span", { class: "pr-suggestion-why" }, reasons(s)),
         item.decision ? h("span", {}, item.decision === s.decision ? "Same as the decision" : "The decision is different")
           : acceptButton("suggest-accept", item, undefined, true));
     }
     const stripToggle = () => kit.toggle("suggest-strip", "Suggestion", strip, () => { strip = !strip; kit.draw(); });
+
+    // ---- the list of rules, on the Rules tab
+
+    function ruleList() {
+      const off = kit.rulesOff(), fields = kit.session().fields;
+      const turn = (ids, text) => { kit.setRulesOff(ids); forget(); kit.say(`${text} No decision was changed.`); kit.draw(); };
+      const row = ({ id, text, result, always, ...rule }) => {
+        const missing = missingFor(rule, fields), on = !missing && !off.includes(id);
+        return h("li", { class: on ? undefined : "pr-sop-off" },
+          h("input", { type: "checkbox", key: `rule-on:${id}`, checked: on, disabled: Boolean(always || missing), "aria-label": `Rule ${id}: ${text}`, on: {
+            change: (event) => (event.target.checked ? turn(off.filter((other) => other !== id), `Rule ${id} is on.`) : turn([...off, id], `Rule ${id} is off.`)) } }),
+          h("b", {}, id), h("span", {}, text, missing ? h("small", {}, `Off: ${missing}`) : always && h("small", {}, "Always on")), badge(result));
+      };
+      return h("section", { class: "pr-rule-box pr-sop" }, h("h2", {}, "Rules for suggestions"),
+        h("p", {}, "The first rule that applies gives the suggestion. Turning a rule on or off never changes a decision. A pair that a rule kept from Yes stays Maybe when that rule is off."),
+        off.length > 0 && h("div", { class: "pr-rule-actions" }, button("rules-all-on", "Turn all on", () => turn([], "All rules are on."))),
+        h("ul", { class: "pr-rule-list pr-sop-list" }, RULES.map(row)));
+    }
 
     // ---- accuracy: only decisions people made. What the rules decided cannot test the rules.
 
@@ -340,10 +435,10 @@
       ] }]);
     }
 
-    return { view, accuracy, strip: stripOf, stripToggle, of, forget, reset, restart };
+    return { view, accuracy, ruleList, strip: stripOf, stripToggle, of, forget, reset, restart };
   }
 
-  const api = { suggest, agreement, LEVELS, LEVEL_WORD, createScreen };
+  const api = { suggest, agreement, LEVELS, LEVEL_WORD, RULES, ruleId, ruleText, canSwitch, missingFor, createScreen };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenProfilePairSuggest = api;
 })(typeof self !== "undefined" ? self : this);
